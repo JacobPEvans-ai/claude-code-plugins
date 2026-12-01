@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, EXECUTOR_TABLE, ROUTED_CHILD_TIMEOUT_MS, codexArgv, eligibleRows, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseSensitivityVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult, secretMaterial, SENSITIVITY, SENSITIVITY_ALIAS, SENSITIVITY_OUTPUT_TOKENS, SENSITIVITY_TIMEOUT_MS } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, EXECUTOR_TABLE, ROUTED_CHILD_TIMEOUT_MS, agyArgv, codexArgv, eligibleRows, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseSensitivityVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult, secretMaterial, SENSITIVITY, SENSITIVITY_ALIAS, SENSITIVITY_OUTPUT_TOKENS, SENSITIVITY_TIMEOUT_MS } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 import type { HarnessMcpConfig } from './lib/policy'
@@ -31,6 +31,7 @@ type World = {
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean
+  agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; gatewayThrows?: boolean; classifierTimeout?: boolean
   quotaUrl?: string | null; quotaTimeout?: boolean; quotaText?: string; quotaSampleAge?: number; quotaStatus?: number
@@ -183,7 +184,13 @@ function world(w: World = {}) {
         return { ...RAN, exitCode: w.githubAuthDenied ? 1 : 0, stdout: JSON.stringify(value) }
       }
       if (argv[0] === 'tail') return { ...RAN, isStdoutTruncated: w.tailTruncated ?? false, stdout: (w.logTail ?? []).map((l) => typeof l === 'string' ? l : JSON.stringify(l)).join('\n') }
-      if (argv[0] === 'which') return { ...RAN, exitCode: w.zcodeAvailable === false ? 1 : 0 }
+      if (argv[0] === 'which') {
+        if (argv[1] === 'agy') return { ...RAN, exitCode: w.agyAvailable === true ? 0 : 1 }
+        return { ...RAN, exitCode: w.zcodeAvailable === false ? 1 : 0 }
+      }
+      if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
+        return { ...RAN, exitCode: w.agySignal ? -1 : w.agyExit ?? 0, signal: w.agySignal, stdout: w.agyAnswer ?? 'agy result', stderr: w.agyStderr ?? '' }
+      }
       if (argv[0] === 'zcode-job') {
         if (w.zcodeThrows) throw new Error('dispatch failed')
         if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
@@ -303,7 +310,9 @@ const NETWORK_NO_EXECUTOR_REASON = 'network work: no harness executor answered'
 const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no harness executor answered'
 const TRACKER_MCP_SERVERS = 'mcpServers:\n  - tracker: { type: stdio, command: /usr/bin/tracker }'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
-const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`
+const AGY_LADDER = 'agy: not installed'
+const errorRefusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`
+const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}]\n\n[routing stopped]`
 const networkRefusedText = `FAIL | router | ${NETWORK_NO_EXECUTOR}\n\n[routing stopped]`
 const refusedRoute = { chosen: 'stopped', reason: NO_EXECUTOR_REASON }
 const networkRefusedRoute = { chosen: 'stopped', reason: NETWORK_NO_EXECUTOR_REASON }
@@ -311,7 +320,7 @@ const networkRefusedRoute = { chosen: 'stopped', reason: NETWORK_NO_EXECUTOR_REA
 const HARNESS_EOF = 'harness invocation failed: JSON Parse error: Unexpected EOF'
 const HARNESS_LADDER = `homelab-harness: ${HARNESS_EOF}; host-harness: ${HARNESS_EOF}`
 const SANDBOX_LADDER = 'qwen: not installed; zcode: not installed; opencode-go: not installed; cursor: not installed'
-const refusedWith = (note: string, text: string = NO_EXECUTOR): string => `FAIL | router | ${text}\n\n[fell through: ${note}]\n\n[routing stopped]`
+const refusedWith = (note: string, text: string = NO_EXECUTOR, includeAgy = text === NO_EXECUTOR): string => `FAIL | router | ${text}\n\n[fell through: ${includeAgy ? `${note}; ${AGY_LADDER}` : note}]\n\n[routing stopped]`
 const runs = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'codex' && c.argv[1] === 'exec')
 const gateways = { LITELLM_LOCAL_BASE_URL: 'http://localhost:8000', AGENT_ROUTE_GLM_MODEL: 'configured-glm', AGENT_ROUTE_OPENCODE_GO_MODEL: 'configured-go' }
 const coding = { description: '[class: public] [repo: owner/project] [task: code]', prompt: 'Implement the change.' }
@@ -533,7 +542,7 @@ describe('policy', () => {
       .toEqual({ ok: false, reason: 'harness answer contains chat-template syntax' })
   })
   test('the executor table carries only valid rows and harness ranks first', () => {
-    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor'])
+    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
   })
   test('harness rows remain ahead of unscored subscription rows', () => {
@@ -543,12 +552,12 @@ describe('policy', () => {
     expect(rankRows(EXECUTOR_TABLE, {}, now).order.slice(0, 2)).toEqual(['homelab-harness', 'host-harness'])
     expect(rankRows(EXECUTOR_TABLE, scores, now).order.slice(0, 2)).toEqual(['host-harness', 'qwen'])
     expect(rankRows(EXECUTOR_TABLE, { ...scores, codex: atDistance(30) }, now).order.slice(0, 2)).toEqual(['host-harness', 'codex'])
-    expect(rankRows(EXECUTOR_TABLE, { ...scores, qwen: atDistance(-1), codex: atDistance(1), cursor: { exhausted: true } }, now).order).toEqual(['host-harness', 'codex', 'zcode', 'opencode-go', 'qwen'])
+    expect(rankRows(EXECUTOR_TABLE, { ...scores, qwen: atDistance(-1), codex: atDistance(1), cursor: { exhausted: true } }, now).order).toEqual(['host-harness', 'codex', 'zcode', 'opencode-go', 'qwen', 'agy'])
   })
   test('unknown scores keep table order and private work reaches trusted executors only', () => {
     const now = Date.parse('2026-11-14T12:00:00Z')
-    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex'])
-    expect(rankRows(EXECUTOR_TABLE, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 }, zcode: { score: 9, exhausted: false, used: 0, line: 50, distance: 50 } }, now).order).toEqual(['homelab-harness', 'host-harness', 'zcode', 'codex', 'qwen', 'opencode-go', 'cursor'])
+    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 }, zcode: { score: 9, exhausted: false, used: 0, line: 50, distance: 50 } }, now).order).toEqual(['homelab-harness', 'host-harness', 'zcode', 'codex', 'qwen', 'opencode-go', 'cursor', 'agy'])
     expect(rankRows(EXECUTOR_TABLE, {}, now).skipped).toEqual({})
   })
   test('the operator retired map matches a spawn by its plain name, namespace or not', () => {
@@ -928,7 +937,7 @@ describe('Codex rung', () => {
   test('known at-pace Codex ranks ahead of unknown sandboxes for tagged public coding', async () => {
     const w = world({ env: gateways })
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'], scores: { codex: { used: 50, line: 50 } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'], scores: { codex: { used: 50, line: 50 } } })
     expect(runs(w)).toHaveLength(1)
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.map((f) => f.url)).toEqual(['https://api.github.com/repos/owner/project', 'http://localhost:8000/v1/chat/completions', 'http://localhost:8000/v1/chat/completions'])
@@ -974,19 +983,19 @@ describe('Codex rung', () => {
     expect(runs(w)[0].argv.slice(0, 4)).toEqual(['codex', 'exec', '-C', '/tmp/worktree'])
     expect(w.nextCalls).toEqual([])
   })
-  for (const [options, note] of [
-    [{ worktreeExit: 1 }, 'codex: temporary worktree was not created'],
-    [{ temporaryExit: 1 }, 'codex: could not create final-message file (exit 1)'],
-    [{ cache: false }, 'codex: codex exec invocation or output read failed: codex model must be the luna family, got none'],
-    [{ answer: '' }, 'codex: codex exec returned an empty final message'],
-    [{ codexExit: 7 }, 'codex: exit 7'],
+  for (const [options, note, agyReason] of [
+    [{ worktreeExit: 1 }, 'codex: temporary worktree was not created', 'temporary worktree was not created'],
+    [{ temporaryExit: 1 }, 'codex: could not create final-message file (exit 1)', 'not installed'],
+    [{ cache: false }, 'codex: codex exec invocation or output read failed: codex model must be the luna family, got none', 'not installed'],
+    [{ answer: '' }, 'codex: codex exec returned an empty final message', 'not installed'],
+    [{ codexExit: 7 }, 'codex: exit 7', 'not installed'],
   ] as const) {
     test(`a Codex failure refuses the spawn instead of running it on a Claude model: ${JSON.stringify(options)}`, async () => {
       const w = world(options)
       const isolation = 'worktreeExit' in options ? 'worktree' : undefined
       const issued = { description: '[class: standard]', prompt: 'Implement the change.', ...(isolation ? { isolation } : {}) }
-      expect(text(await w.agent(issued))).toBe(refusedWith(note))
-      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex'], reasons: { codex: note.replace(/^codex: /, '') } })
+      expect(text(await w.agent(issued))).toBe(refusedWith(`${note}; agy: ${agyReason}`, NO_EXECUTOR, false))
+      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex', 'agy'], reasons: { codex: note.replace(/^codex: /, ''), agy: agyReason } })
       expect(w.nextCalls).toEqual([])
       expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     })
@@ -995,7 +1004,7 @@ describe('Codex rung', () => {
     test(`unknown quota and an absent native read skip Codex as quota_unknown: ${JSON.stringify(options)}`, async () => {
       const w = world(options)
       expect(text(await w.agent())).toBe(refusedText)
-      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'quota_unknown' }, eligible: ['codex'], scores: { codex: { used: null, line: null } } })
+      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'quota_unknown', agy: 'not_installed' }, eligible: ['codex', 'agy'], scores: { codex: { used: null, line: null } } })
     })
   }
 })
@@ -1224,18 +1233,18 @@ describe('capped ladder', () => {
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     expect(w.nextCalls).toEqual([])
   })
-  for (const [task, note] of [
-    [{ description: '[class: standard]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER],
-    [coding, SANDBOX_LADDER],
-    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER],
-    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, HARNESS_LADDER],
-    [{ description: '[class: text] [task: code]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER],
-    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER],
-    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, HARNESS_LADDER],
+  for (const [task, note, includeAgy] of [
+    [{ description: '[class: standard]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
+    [coding, SANDBOX_LADDER, true],
+    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER, true],
+    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, `${AGY_LADDER}; ${HARNESS_LADDER}`, false],
+    [{ description: '[class: text] [task: code]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
+    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER, true],
+    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, `${AGY_LADDER}; ${HARNESS_LADDER}`, false],
   ] as const) {
     test(`tool-dependent tasks skip chat gateways and are refused when nothing answers: ${task.prompt}`, async () => {
       const w = world({ quota: 1, zcodeAvailable: false, env: gateways })
-      expect(text(await w.agent(task))).toBe(refusedWith(note))
+      expect(text(await w.agent(task))).toBe(refusedWith(note, NO_EXECUTOR, includeAgy))
       expect(nonGithub(w).filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f) && !sensitivityCalls(w).includes(f))).toEqual([])
       expect(w.nextCalls).toEqual([])
     })
@@ -1260,7 +1269,7 @@ describe('capped ladder', () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_ZCODE_TOOLS: 'opencode-qwen' } })
     expect(text(await w.agent(coding))).toContain('[routed: Qwen sandbox;')
     expect(w.calls.find((c) => c.argv[0] === 'zcode-job')?.argv.slice(0, 4)).toEqual(['zcode-job', 'start', '--tool', 'opencode-qwen'])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
   })
   test('an untagged new file under a repository path infers the repository from its origin', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
@@ -1268,7 +1277,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Create /tmp/example/repo/new-feature.ts with the helper.' })
     expect(w.calls.find((c) => c.argv[0] === 'zcode-job')?.argv.slice(0, 5)).toEqual(['zcode-job', 'start', '--tool', 'opencode-qwen', 'example-org/example-repo'])
     expect(w.fetches).toContainEqual({ url: 'https://api.github.com/repos/example-org/example-repo', body: undefined })
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
   })
   test('a path whose nearest existing parent is outside any repository is not inferred', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
@@ -1276,7 +1285,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Create /tmp/example/absent/child/new.ts and run the checks.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
   })
   test('paths in two repositories leave the repository uninferred', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
@@ -1285,7 +1294,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Update /tmp/example/repo/src/main.ts and /tmp/example/other/notes.md.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
   })
   test('a relative prompt path resolves against the session directory and infers the repository', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'git@github.com:example-org/example-repo.git', pathGitRoots: { '/workspace': '/workspace' } })
@@ -1521,7 +1530,7 @@ describe('harness executor', () => {
     const w = world({ quota: 1, env: gateways, harnessAnswer: 'done', repository: { visibility: 'private', private: true } })
     await w.agent(coding)
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'tag' }, eligible: ['homelab-harness', 'host-harness', 'codex'], chosen: 'homelab-harness' })
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'tag' }, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], chosen: 'homelab-harness' })
     expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(true)
   })
   test('a read-only spawn gets a sandboxed harness and a successful answer routes', async () => {
@@ -1776,14 +1785,14 @@ describe('untagged kind classification', () => {
     await w.agent({ description: undefined, prompt: 'Update src/main.ts.' })
     expect(w.calls.find((c) => c.argv[0] === 'zcode-job')?.argv.slice(0, 5)).toEqual(['zcode-job', 'start', '--tool', 'opencode-qwen', 'example-org/example-repo'])
     expect(w.fetches).toContainEqual({ url: 'https://api.github.com/repos/example-org/example-repo', body: undefined })
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', kind: { value: 'code', source: 'classifier' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', kind: { value: 'code', source: 'classifier' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
   })
 
   test('a code reply with a private repository keeps the sandbox rows ineligible', async () => {
     const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: 'code' }, repository: { visibility: 'private', private: true }, ...inference })
     await w.agent({ description: undefined, prompt: 'Update src/main.ts.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'classifier' }, eligible: ['homelab-harness', 'host-harness', 'codex'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'classifier' }, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'] })
   })
 
   test('an other reply, a timeout, a non-OK status and an unparsable body route as an untagged spawn', async () => {
@@ -1838,7 +1847,7 @@ describe('untagged kind classification', () => {
     await w.agent({ description: undefined, prompt: 'Update src/main.ts.' })
     const event = routeEvents(w).at(-1)
     expect(event.kind).toEqual({ value: 'other', source: 'classifier' })
-    expect(event.eligible).toEqual(['homelab-harness', 'host-harness', 'codex'])
+    expect(event.eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/'))).toBe(false)
   })
@@ -1946,7 +1955,8 @@ describe('judge and session policy', () => {
       const policy = r.sections[0].text
       expect(policy).not.toContain('Check codex-quota first')
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Delegation routing', 'Tag work that needs network or GitHub writes [needs: network]', 'only on the harness executors, never an executor sandbox', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor', 'Antigravity stays a second-opinion reviewer']) expect(policy).toContain(fragment)
+      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs network or GitHub writes [needs: network]', 'only on the harness executors, never an executor sandbox', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
+      expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
       expect(policy).toContain('headless harness')
       expect(policy).toContain('MCP-declaring custom agents run only on harness rows')
     })
@@ -1954,9 +1964,9 @@ describe('judge and session policy', () => {
 })
 
 describe('scoring and eligibility policy', () => {
-  test('eligibility: sandbox tools see public code only; Codex sees everything', () => {
-    expect(eligibleRows(EXECUTOR_TABLE, true, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor'])
-    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex'])
+  test('eligibility: sandbox tools see public code only; Codex and Antigravity see everything', () => {
+    expect(eligibleRows(EXECUTOR_TABLE, true, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
     expect(eligibleRows(EXECUTOR_TABLE, false, 0).skipped).toEqual({ qwen: 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
     expect(validRow(EXECUTOR_TABLE[0])).toBeTruthy()
   })
@@ -2097,7 +2107,7 @@ describe('usage pace ranking', () => {
     const w = world({ quotaUrl: null, env: gateways })
     await w.agent(coding)
     const event = routeEvents(w).at(-1)
-    expect(event.eligible).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'])
+    expect(event.eligible).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(event.chosen).toBe('qwen')
     for (const row of EXECUTOR_TABLE.filter((row) => row.transport !== 'harness')) expect(event.scores[row.id]).toMatchObject({ used: null, line: null })
   })
@@ -2136,7 +2146,7 @@ describe('routing batch', () => {
     const w = world({ quota: 1, env: gateways })
     const call = { description: '[class: text]', prompt: `Classify: ${'a'.repeat(700_000)}` }
     expect(text(await w.agent(call))).toBe(refusedText)
-    expect(w.fetches.map((f) => f.url)).toEqual(['http://localhost:8000/model/info'])
+    expect(w.fetches.filter((f) => !labelClassifyCalls(w).includes(f)).map((f) => f.url)).toEqual(['http://localhost:8000/model/info'])
     expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, local: { alias: null } })
     expect(w.nextCalls).toEqual([])
   })
@@ -2144,19 +2154,19 @@ describe('routing batch', () => {
     test(`4: local ${name} is refused rather than run on a Claude model`, async () => {
       const w = world({ quota: 1, env: gateways, ...options })
       expect(text(await w.agent(textTask))).toBe(refusedWith('local small: no checked answer'))
-      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['local small'], reasons: { 'local small': 'no checked answer' } })
+      expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['local small', 'agy'], reasons: { 'local small': 'no checked answer', agy: 'not installed' } })
       expect(w.nextCalls).toEqual([])
     })
   }
   test('5: public-repo code with unknown sandbox quota takes Qwen by static order', async () => {
     const w = world({ quota: 1, env: gateways })
     expect(text(await w.agent(coding))).toContain('[routed: Qwen sandbox;')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', kind: { value: 'code', source: 'tag' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', kind: { value: 'code', source: 'tag' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
   })
   test('a router brief in a verified public repository keeps the sandbox rows eligible after a public model verdict', async () => {
     const w = world({ quota: 1, env: gateways, gatewayAnswer: { [SENSITIVITY_ALIAS]: JSON.stringify({ verdict: 'public', reason: 'The routing changes concern ordinary public code.' }) } })
     await w.agent({ ...coding, prompt: 'Implement the router routing change for the memory cluster.' })
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', sensitivity: { verdict: 'public', source: 'model' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', sensitivity: { verdict: 'public', source: 'model' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
   })
   test('the self-hosted sensitivity model allows harmless credential words in public code', async () => {
     const reason = 'The terms are only constraints and a check name.'
@@ -2167,7 +2177,7 @@ describe('routing batch', () => {
     expect(JSON.parse(sensitivityCalls(w)[0].body!).model).toBe(SENSITIVITY_ALIAS)
     expect(JSON.parse(sensitivityCalls(w)[0].body!)).toMatchObject({ max_tokens: SENSITIVITY_OUTPUT_TOKENS, chat_template_kwargs: { enable_thinking: false } })
     expect(sensitivityCalls(w)[0].url).toBe('http://localhost:8000/v1/chat/completions')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', sensitivity: { verdict: 'public', source: 'model' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', sensitivity: { verdict: 'public', source: 'model' }, eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'] })
     expect(w.writes.join('')).not.toContain(reason)
   })
   test('a private sensitivity verdict removes sandbox eligibility and does not log its reason', async () => {
@@ -2264,7 +2274,7 @@ describe('routing batch', () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true } })
     expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: ['homelab-harness', 'host-harness', 'codex'], scores: { codex: { exhausted: true } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], scores: { codex: { exhausted: true } } })
     expect(w.nextCalls).toEqual([])
   })
   test('8: private-repo code with Codex quota to spare lands on Codex', async () => {
@@ -2290,7 +2300,7 @@ describe('routing batch', () => {
       ])
       if (quota === 0) expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
       else {
-        expect(text(r)).toBe(refusedWith(HARNESS_LADDER))
+        expect(text(r)).toBe(refusedWith(`${AGY_LADDER}; ${HARNESS_LADDER}`, NO_EXECUTOR, false))
         expect(w.nextCalls).toEqual([])
       }
     })
@@ -2574,7 +2584,7 @@ describe('quota from the metrics store', () => {
     for (const env of envs) {
       const w = world({ quotaUrl: null, env })
       await w.agent({ description: '[class: standard]' })
-      expect(w.calls.filter((c) => /meter|^which /.test(c.argv.join(' ')))).toEqual([])
+      expect(w.calls.filter((c) => /meter|^which zcode-job/.test(c.argv.join(' ')))).toEqual([])
       expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
       expect(runs(w)).toEqual([])
       expect(w.quotaFetches).toEqual([])
@@ -2651,7 +2661,7 @@ describe('cursor executor', () => {
   test('Codex fails before unknown executors and nothing falls back to a Claude model', async () => {
     const w = world({ codexExit: 7, zcodeAvailable: false, env: gateways })
     expect(text(await w.agent(coding))).toBe(refusedWith(`codex: exit 7; ${SANDBOX_LADDER}`))
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex', 'qwen', 'zcode', 'opencode-go', 'cursor'], scores: { codex: { used: 50, line: 50 } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex', 'qwen', 'zcode', 'opencode-go', 'cursor', 'agy'], scores: { codex: { used: 50, line: 50 } } })
     expect(w.nextCalls).toEqual([])
   })
   test('at-pace Codex ranks before unknown Cursor', () => {
@@ -2665,7 +2675,7 @@ describe('cursor executor', () => {
     expect(routeEvents(lead).at(-1).scores.cursor.exhausted).toBe(false)
     const out = world({ quota: 1, zcodeAvailable: false, env: gateways, cursorWindows: at(100) })
     expect(text(await out.agent(coding))).toBe(refusedWith('qwen: not installed; zcode: not installed; opencode-go: not installed'))
-    expect(routeEvents(out).at(-1)).toMatchObject({ ...refusedRoute, scores: { cursor: { exhausted: true } }, fell_through_from: ['qwen', 'zcode', 'opencode-go'] })
+    expect(routeEvents(out).at(-1)).toMatchObject({ ...refusedRoute, scores: { cursor: { exhausted: true } }, fell_through_from: ['qwen', 'zcode', 'opencode-go', 'agy'] })
     expect(out.nextCalls).toEqual([])
   })
   test('a failed Cursor quota row leaves its score unknown', async () => {
@@ -2677,7 +2687,7 @@ describe('cursor executor', () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, cursorWindows: at(10) })
     expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex'], ...refusedRoute })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], ...refusedRoute })
     expect(w.nextCalls).toEqual([])
   })
 })
@@ -2686,10 +2696,11 @@ describe('executor table', () => {
   const OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
   const promo = { id: 'promo-free', transport: 'sandbox', tool: 'opencode-free', trust: 'sandbox-public', private_ok: false, price: 0, kind: 'promotion' }
   test('the built-in table holds every row and validates', () => {
-    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor'])
+    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
     expect(EXECUTOR_TABLE[0]).toEqual({ id: 'homelab-harness', transport: 'harness', model: 'medium-homelab', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 })
     expect(EXECUTOR_TABLE[5]).toEqual({ id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 })
+    expect(EXECUTOR_TABLE[7]).toEqual({ id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 })
   })
   test('validation: only subscription-trusted rows may take private work; ids and promotions are strict', () => {
     const sandbox = EXECUTOR_TABLE[2]
@@ -2708,7 +2719,7 @@ describe('executor table', () => {
     expect(validRow({ ...forged, trust: 'sandbox-public' })).toBeUndefined()
     const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [forged, { id: 'zcode', trust: 'subscription-trusted', private_ok: true }])
     expect(rejected).toEqual(['sandbox-private', 'zcode'])
-    expect(rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor'])
+    expect(rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(rows.find((r) => r.id === 'zcode')).toMatchObject({ trust: 'sandbox-public', private_ok: false })
   })
   test('merge: rows override by id, new ids append, invalid rows are rejected by name', () => {
@@ -2735,16 +2746,16 @@ describe('executor table', () => {
       cursor: { exhausted: true },
     }
     const r = rankRows(rows, scores, peakMonday)
-    expect(r.order).toEqual(['promo-free', 'homelab-harness', 'host-harness', 'codex', 'opencode-go', 'qwen', 'zcode'])
+    expect(r.order).toEqual(['promo-free', 'homelab-harness', 'host-harness', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy'])
     expect(r.effective).toMatchObject({ zcode: 5, 'opencode-go': 5, codex: 8 })
     expect(r.skipped).toEqual({ cursor: 'exhausted' })
-    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'homelab-harness', 'host-harness', 'codex', 'opencode-go', 'qwen', 'zcode'])
+    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'homelab-harness', 'host-harness', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy'])
   })
   test('an override promotion sorts first for public code while it lasts', async () => {
     const w = world({ quota: 1, env: gateways, files: { [OVERRIDE]: JSON.stringify([{ ...promo, expires: '2030-01-01T00:00:00Z' }]) } })
     expect(text(await w.agent(coding))).toContain('[routed: opencode-free sandbox;')
     expect(w.calls.find((c) => c.argv[0] === 'zcode-job')?.argv.slice(0, 5)).toEqual(['zcode-job', 'start', '--tool', 'opencode-free', 'owner/project'])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'promo-free', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'promo-free'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'promo-free', eligible: ['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'promo-free'] })
   })
   test('an expired promotion is skipped with reason expired', async () => {
     const w = world({ quota: 1, env: gateways, files: { [OVERRIDE]: JSON.stringify([{ ...promo, expires: '1969-12-31T00:00:00Z' }]) } })
@@ -2756,7 +2767,7 @@ describe('executor table', () => {
     expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.calls.some((c) => c.stdin === 'executor override rows rejected: zcode\n')).toBe(true)
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex'], ...refusedRoute })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], ...refusedRoute })
     expect(w.nextCalls).toEqual([])
   })
   test('an unreadable override falls back to the built-in table', async () => {
@@ -2903,7 +2914,7 @@ describe('failure reasons', () => {
     expect(result).not.toContain('nothing ran')
     expect(result).toContain('[fell through: ')
     expect(result.endsWith('[routing stopped]')).toBe(true)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['homelab-harness', 'codex'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['homelab-harness', 'codex', 'agy'] })
   })
   test('a child an outside signal stopped ends cancelled and names the signal in its fall-through reason', async () => {
     const w = world({ env: gateways, harnessSignal: 'SIGTERM' })
@@ -2917,7 +2928,7 @@ describe('failure reasons', () => {
     const w = world({ codexExit: 7, zcodeAvailable: false, env: gateways })
     const result = text(await w.agent(coding))
     expect(result).toContain('nothing ran')
-    expect(result).toContain(`[fell through: codex: exit 7; ${SANDBOX_LADDER}]`)
+    expect(result).toContain(`[fell through: codex: exit 7; ${SANDBOX_LADDER}; ${AGY_LADDER}]`)
     const event = routeEvents(w).at(-1)
     expect(Object.keys(event.reasons)).toEqual(event.fell_through_from)
     expect(event.reasons.codex).toBe('exit 7')
@@ -3063,7 +3074,7 @@ describe('paid rows and router-chat', () => {
     const result = await w.agent(textTask)
     expect(text(result)).not.toContain(leaked)
     expect(w.logs).toContain('ai-delegation: router-chat failed: answer contains chat-template syntax')
-    expect(routeEvents(w).at(-1)).toMatchObject({ skipped: { 'chat-flat': 'failed' }, fell_through_from: ['local small', 'chat-flat'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ skipped: { 'chat-flat': 'failed', agy: 'not_installed' }, fell_through_from: ['local small', 'chat-flat', 'agy'] })
     expect([...w.logs, ...w.writes].join('\n')).not.toContain(leaked)
   })
   test('a router-chat row never re-sends the prompt to the alias the local rung just failed', async () => {
@@ -3467,7 +3478,7 @@ describe('route telemetry failures', () => {
     const w = world({ env: gateways, envThrows: 'LITELLM_LOCAL_BASE_URL' })
     const result = await w.agent(call) as any
     expect(w.nextCalls).toEqual([])
-    expect(text(result)).toBe(refusedText)
+    expect(text(result)).toBe(errorRefusedText)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON })
   })
   test('an error before guard completion still stops a prohibited payload', async () => {
@@ -3732,7 +3743,7 @@ describe('foreground executor queue', () => {
     const pa = w.agent({ prompt: 'First task.', isolation: 'worktree' })
     const pb = w.agent({ prompt: 'Second task.' })
     // The first call's attempt dies before any child starts; its route is refused, and the queued call takes the row.
-    expect(text(await pa)).toBe(refusedText)
+    expect(text(await pa)).toBe(errorRefusedText)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON })
     expect(text(await pb)).toContain('second answer')
     expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(1)
@@ -3905,5 +3916,88 @@ describe('routed result usage', () => {
     expect(text(r2)).toContain('[routed: Qwen sandbox')
     expect(r2.result.totalTokens).toBe(0)
     expect(r2.result.usage.output_tokens).toBe(0)
+  })
+})
+
+describe('Antigravity (agy) rung', () => {
+  test('agyArgv enforces Hydrogen model and medium effort, and chooses plan vs accept-edits mode', () => {
+    expect(AGY_MODEL).toBe('gemini-4-hydrogen-medium')
+    expect(AGY_EFFORTS).toEqual({ hydrogen: ['medium'] })
+    for (const route of Object.values(AGY)) {
+      expect(route).toEqual({ family: 'hydrogen', effort: 'medium' })
+      expect(agyArgv('read-only', route, 'Review diff', '/workspace')).toEqual([
+        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'plan', '--sandbox', '--output-format', 'text', '--add-dir', '/workspace', '--print=Review diff',
+      ])
+      expect(agyArgv('workspace-write', route, 'Fix bug')).toEqual([
+        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'text', '--print=Fix bug',
+      ])
+    }
+    expect(() => agyArgv('read-only', { family: 'neon' as any, effort: 'medium' }, 'x')).toThrow('hydrogen')
+    expect(() => agyArgv('read-only', { family: 'hydrogen', effort: 'high' }, 'x')).toThrow('medium')
+    expect(() => agyArgv('read-only', { family: 'hydrogen', effort: 'medium' }, '   ')).toThrow('prompt')
+  })
+
+  test('agy always ranks below Codex and all other subscriptions, even when Codex is over pace', () => {
+    const now = Date.parse('2026-11-14T12:00:00Z')
+    const scores = {
+      codex: { score: 1, exhausted: false, used: 90, line: 50, distance: -40 },
+      cursor: { score: 2, exhausted: false, used: 80, line: 50, distance: -30 },
+    }
+    const order = rankRows(EXECUTOR_TABLE, scores, now, 'complex').order
+    expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('codex'))
+    expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('cursor'))
+    expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('qwen'))
+    expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('zcode'))
+    expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('opencode-go'))
+  })
+
+  test('when Codex is exhausted or fails, Antigravity runs Hydrogen at medium effort on private, other and fallback public code work', async () => {
+    const priv = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
+    const rPriv = text(await priv.agent(coding))
+    expect(rPriv).toContain('agy private ok')
+    expect(rPriv).toContain('[routed: agy hydrogen medium, class standard]')
+    const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
+    expect(agyCall.argv).toEqual([
+      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'text', '--add-dir', '/workspace', '--print=Implement the change.',
+    ])
+    expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
+
+    const pubFallback = world({ codexExit: 7, zcodeAvailable: false, agyAvailable: true, agyAnswer: 'agy code ok' })
+    expect(text(await pubFallback.agent(coding))).toContain('agy code ok')
+    expect(routeEvents(pubFallback).at(-1)).toMatchObject({ chosen: 'agy', fell_through_from: ['codex', 'qwen', 'zcode', 'opencode-go', 'cursor'] })
+
+    const advisory = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy plan ok' })
+    await advisory.agent({ subagent_type: 'Plan', description: 'plan', prompt: 'Design the change.' })
+    expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('--mode')
+    expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('plan')
+  })
+
+  test('worktree isolation passes the detached worktree directory to agy', async () => {
+    const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy isolated ok' })
+    const out = text(await w.agent({ isolation: 'worktree' }))
+    expect(out).toContain('agy isolated ok')
+    expect(out).toContain('worktree /tmp/worktree')
+    const call = w.calls.find((c) => c.argv[0] === '/bin/sh' && c.argv[5] === 'agy')!
+    expect(call.argv.slice(0, 6)).toEqual(['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', '/tmp/worktree', 'agy'])
+    expect(call.argv).toContain('/tmp/worktree')
+  })
+
+  test('three failed agy attempts skip agy for recent_failures cooldown', async () => {
+    const logTail: unknown[] = []
+    const w = world({ quota: 1, agyAvailable: true, agyExit: 1, logTail })
+    let copied = 0
+    const rememberOutcomes = () => {
+      const outcomes = routeEvents(w).filter((line) => line.event === 'outcome')
+      logTail.push(...outcomes.slice(copied))
+      copied = outcomes.length
+    }
+    await w.agent(); rememberOutcomes()
+    await w.agent(); rememberOutcomes()
+    await w.agent(); rememberOutcomes()
+    expect(w.spawned.filter((argv) => argv[0] === 'agy')).toHaveLength(3)
+
+    await w.agent()
+    expect(w.spawned.filter((argv) => argv[0] === 'agy')).toHaveLength(3)
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted', agy: 'recent_failures' } })
   })
 })

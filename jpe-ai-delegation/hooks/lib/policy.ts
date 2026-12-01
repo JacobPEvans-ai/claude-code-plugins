@@ -7,6 +7,8 @@ export type HarnessMcpServer = { type: 'stdio'; command: string; args?: string[]
 export type HarnessMcpConfig = { mcpServers: Record<string, HarnessMcpServer>; allowedTools: string[] }
 export type Family = 'luna'
 export type Route = { family: Family; effort: string }
+export type AgyFamily = 'hydrogen'
+export type AgyRoute = { family: AgyFamily; effort: string }
 
 // 'bulk-complex' comes before 'bulk' and 'complex' so `pickLabel` matches the longer word first.
 export const LABELS: readonly Label[] = ['bulk-complex', 'bulk', 'standard', 'complex', 'plan', 'deep']
@@ -21,6 +23,19 @@ export const CODEX: Record<Label, Route> = {
   complex: { family: 'luna', effort: 'xhigh' },
   plan: { family: 'luna', effort: 'xhigh' },
   deep: { family: 'luna', effort: 'xhigh' },
+}
+
+// Antigravity (agy) runs Hydrogen at medium effort (ai-llm-prompts AGENTS.md, 'Delegation routing').
+export const AGY_MODEL = 'gemini-4-hydrogen-medium'
+export const AGY_EFFORTS: Record<AgyFamily, readonly string[]> = { hydrogen: ['medium'] }
+
+export const AGY: Record<Label, AgyRoute> = {
+  bulk: { family: 'hydrogen', effort: 'medium' },
+  'bulk-complex': { family: 'hydrogen', effort: 'medium' },
+  standard: { family: 'hydrogen', effort: 'medium' },
+  complex: { family: 'hydrogen', effort: 'medium' },
+  plan: { family: 'hydrogen', effort: 'medium' },
+  deep: { family: 'hydrogen', effort: 'medium' },
 }
 
 // Plan and deep judgment is advice: it never writes.
@@ -245,6 +260,18 @@ export function codexArgv(sandbox: Sandbox, route: Route, model: string | undefi
   return ['codex', 'exec', '-s', sandbox, '-c', `model_reasoning_effort="${effort}"`, '--skip-git-repo-check', '-m', model, '-o', outputFile, '-']
 }
 
+// The only way to build an `agy` command. Reject mismatched families, unsupported efforts, and forbidden models.
+export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?: string): string[] {
+  const { family, effort } = route as { family: string; effort: string }
+  if (family !== 'hydrogen') throw new Error(`agy model must be the hydrogen family, got ${family}`)
+  const allowed = AGY_EFFORTS[family]
+  if (!allowed.includes(effort)) throw new Error(`agy ${family} effort must be one of ${allowed.join(', ')}, got ${effort}`)
+  if (forbiddenHarnessModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
+  if (!prompt.trim()) throw new Error('agy prompt is required')
+  const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
+  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'text', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
+}
+
 // Subscription executors as data, in static order; no Claude rung sits outside this table. Rows may be
 // overridden or added by id from an operator file; `mergeExecutorRows` validates every row.
 export type Executor = string
@@ -255,7 +282,7 @@ export type Peak = { days: number[]; start_utc: number; end_utc: number; multipl
 // documents the key's own daily cap; the hook does not compare it.
 export type ExecutorRow = {
   id: Executor
-  transport: 'codex' | 'sandbox' | 'router-chat' | 'harness'
+  transport: 'codex' | 'agy' | 'sandbox' | 'router-chat' | 'harness'
   tool?: string
   model?: string
   // Harness rows only: context size assumed by the headless child.
@@ -272,6 +299,7 @@ export type ExecutorRow = {
   expires?: string
 }
 // The headless CLI can only reach non-Claude aliases at the local router. These rows lead the ladder and may take private work.
+// Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
 export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
   { id: 'homelab-harness', transport: 'harness', model: 'medium-homelab', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
   { id: 'host-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
@@ -280,6 +308,7 @@ export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
   { id: 'opencode-go', transport: 'sandbox', tool: 'opencode', trust: 'sandbox-public', private_ok: false, price: 1 },
   { id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 },
   { id: 'cursor', transport: 'sandbox', tool: 'cursor-agent', trust: 'sandbox-public', private_ok: false, quota: 'cursor', price: 1 },
+  { id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 },
 ]
 
 const isPeak = (p: unknown): p is Peak => {
@@ -292,7 +321,7 @@ const isPeak = (p: unknown): p is Peak => {
 export function validRow(r: unknown): ExecutorRow | undefined {
   const v = r as ExecutorRow
   if (!v || typeof v.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.id) || (CLAUDE_MODEL_NAMES as readonly string[]).includes(v.id)) return undefined
-  if (v.transport !== 'codex' && v.transport !== 'sandbox' && v.transport !== 'router-chat' && v.transport !== 'harness') return undefined
+  if (v.transport !== 'codex' && v.transport !== 'agy' && v.transport !== 'sandbox' && v.transport !== 'router-chat' && v.transport !== 'harness') return undefined
   if (v.transport === 'sandbox' && (typeof v.tool !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.tool))) return undefined
   if (v.transport === 'router-chat' && (typeof v.model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(v.model))) return undefined
   if (v.transport === 'harness' && (typeof v.model !== 'string' || !/^[a-z0-9-]{1,40}$/i.test(v.model) || forbiddenHarnessModel(v.model) ||
@@ -761,7 +790,8 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
   })
   const harness = open.filter((r) => r.transport === 'harness' && r.kind !== 'promotion')
   const promos = open.filter((r) => r.kind === 'promotion')
-  const regular = open.filter((r) => r.transport !== 'harness' && r.kind !== 'promotion')
+  const fallbackAgy = open.filter((r) => r.transport === 'agy' && r.kind !== 'promotion')
+  const regular = open.filter((r) => r.transport !== 'harness' && r.transport !== 'agy' && r.kind !== 'promotion')
   const tableIndex = new Map(rows.map((r, index) => [r.id, index]))
   const orderByPace = (group: ExecutorRow[]): ExecutorRow[] => {
     const distance = (r: ExecutorRow): number | undefined => {
@@ -775,8 +805,9 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
     const over = group.filter((r) => distance(r) !== undefined && distance(r)! < 0).sort(compareDistance)
     return [...under, ...unknown, ...over]
   }
+  const orderedRegular = [...orderByPace(regular), ...orderByPace(fallbackAgy)]
   const harnessLast = label !== undefined && HARD_CLASSES.includes(label)
-  const middle = harnessLast ? orderByPace(regular) : harness
-  const last = harnessLast ? harness : orderByPace(regular)
+  const middle = harnessLast ? orderedRegular : harness
+  const last = harnessLast ? harness : orderedRegular
   return { order: [...orderByPace(promos), ...middle, ...last].map((r) => r.id), skipped, effective }
 }
