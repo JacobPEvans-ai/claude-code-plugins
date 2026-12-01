@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.87.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.4...v6.87.0) (2026-12-01)
+
+
+### Features
+
+* **jpe-ai-delegation:** allow Antigravity Hydrogen medium as lowest executor rung ([#967](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/967)) ([5433e3b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5433e3ba35a9f7cbd2b5a1349cda0a51fc4f5501))
+
 ## [6.86.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.3...v6.86.4) (2026-11-28)
 
 
