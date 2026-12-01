@@ -1476,7 +1476,7 @@ describe('background spawns', () => {
     expect(w.appended[0]).toContain('[routed: harness medium-homelab]')
     expect(w.submitted).toHaveLength(1)
     expect(w.submitted[0]).toMatch(wake)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex'], reasons: { codex: codexTimeoutReason } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex', 'agy'], reasons: { codex: codexTimeoutReason, agy: 'not installed' } })
   })
 
   test('a cooldown end past the wait bound ends the background route as before', async () => {
@@ -1491,7 +1491,7 @@ describe('background spawns', () => {
     await settle()
     // The zcode row's job cooldown ends 50 minutes out, past the wait bound: no wait, and the route is refused.
     expect(waitingLines(w)).toEqual([])
-    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: job timeout; zcode: failed; opencode-go: not installed; cursor: not installed]\n\n[routing stopped]`)
+    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: job timeout; zcode: failed; opencode-go: not installed; cursor: not installed; agy: not installed]\n\n[routing stopped]`)
     expect(w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'start')).toHaveLength(1)
     expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, skipped: { zcode: 'recent_failures' } })
   })
@@ -1508,14 +1508,14 @@ describe('background spawns', () => {
     expect(w.submitted).toHaveLength(1)
     expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({
       chosen: 'stopped', reason: NO_EXECUTOR_REASON,
-      fell_through_from: ['codex', 'homelab-harness', 'host-harness'],
-      reasons: { codex: codexTimeoutReason, 'homelab-harness': 'harness returned an empty result', 'host-harness': 'harness returned an empty result' },
+      fell_through_from: ['codex', 'agy', 'homelab-harness', 'host-harness'],
+      reasons: { codex: codexTimeoutReason, agy: 'not installed', 'homelab-harness': 'harness returned an empty result', 'host-harness': 'harness returned an empty result' },
     })
   })
 
   test('a foreground call in the same state is refused at once and never waits', async () => {
     const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: 'deep answer', logTail: coolingTail })
-    expect(text(await w.agent(deep))).toBe(`FAIL | router | no non-Claude executor answered; codex timed out and may have left partial work Retry after ${new Date(T1 + 10 * MIN).toISOString()}.\n\n[fell through: codex: ${codexTimeoutReason}]\n\n[routing stopped]`)
+    expect(text(await w.agent(deep))).toBe(`FAIL | router | no non-Claude executor answered; codex timed out and may have left partial work Retry after ${new Date(T1 + 10 * MIN).toISOString()}.\n\n[fell through: codex: ${codexTimeoutReason}; agy: not installed]\n\n[routing stopped]`)
     expect(waitingLines(w)).toEqual([])
     expect(w.appended).toEqual([])
     expect(w.submitted).toEqual([])
