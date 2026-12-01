@@ -7,6 +7,7 @@ setup() {
   unset AGENT_ROUTE_CODEX_QUOTA AGENT_ROUTE_GLM_MODEL AGENT_ROUTE_OPENCODE_GO_MODEL
   unset LLM_ROUTER_URL LLM_ROUTER_TOKEN_FILE LITELLM_LOCAL_BASE_URL
   export AGENT_ROUTE_ZCODE_AVAILABLE=no
+  export AGENT_ROUTE_AGY_AVAILABLE=no
 }
 
 assert_route() {
@@ -101,4 +102,21 @@ STUB
   [ "$output" = 'agent-route: usage: agent-route <code|private|other>' ]
   run env AGENT_ROUTE_CODEX_QUOTA=maybe agent-route code
   [ "$status" -eq 2 ]
+}
+
+@test "Antigravity is the fallback rung below Codex and all other subscriptions" {
+  for kind in code private other; do
+    assert_route Antigravity exhausted "$kind" AGENT_ROUTE_AGY_AVAILABLE=yes
+  done
+  assert_route Codex available private AGENT_ROUTE_AGY_AVAILABLE=yes
+  assert_route 'OpenCode Go' exhausted other AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost AGENT_ROUTE_AGY_AVAILABLE=yes
+}
+
+@test "Antigravity availability is detected natively when not overridden" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/agy"
+  chmod +x "$BATS_TEST_TMPDIR/bin/agy"
+  run env -u AGENT_ROUTE_AGY_AVAILABLE AGENT_ROUTE_CODEX_QUOTA=exhausted PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route private
+  [ "$status" -eq 0 ]
+  [ "$output" = 'Antigravity' ]
 }

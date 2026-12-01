@@ -13,7 +13,8 @@ to check a result. Shared doctrine: `prompt://dryvist/auto-ai-agent/model-delega
 - Complicated bulk and mandatory auth, secrets, router, memory and cluster topics name `[class: bulk-complex]`.
 - A public sandbox takes only obvious, definitely non-sensitive coding in public repos. Its output is a ready PR.
   Leak-scan it before merge. Never auto-merge it.
-- Antigravity (`agy`) stays a second-opinion reviewer, never an executor.
+- Antigravity (`agy`) runs Hydrogen at `medium` effort (`--model gemini-4-hydrogen-medium --effort medium`), ranked
+  below Codex and all other subscriptions wherever Codex is eligible.
 
 The hook ranks the eligible executors at call time, as described below. The `agent-route` helper does not read quota:
 it reports a route from the hook's ladder data.
@@ -50,7 +51,7 @@ the plugin ships no map, so a missing or unreadable file retires nothing.
 The hook places each task in this order and logs one JSON `route` line per
 decision to `~/.claude/ai-delegation.log`:
 
-1. Eligibility. On-host local aliases and Codex may see any task. Qwen
+1. Eligibility. On-host local aliases, Codex and Antigravity (`agy`) may see any task. Qwen
    (`zcode-job --tool opencode-qwen`), ZCode,
    OpenCode Go (`zcode-job --tool opencode`) and Cursor
    (`zcode-job --tool cursor-agent`) see only non-sensitive `[task: code]` work
@@ -64,8 +65,7 @@ decision to `~/.claude/ai-delegation.log`:
    A recognized explicit class tag other than `text` is never classified and never takes this rung.
    Put all of the task's text in the prompt; the local model has no tools. The token estimate (characters / 3.5 plus 2048 output) must fit in
    60% of the alias's context window from the router's `/model/info`. An empty
-   answer, a length cut-off, an error, a timeout or an answer made of raw
-   chat-template or tool-call markup falls through.
+   answer, a length cut-off, an error or a timeout falls through.
 3. Subscriptions. Quota comes from one instant query to the metrics store at
    `AGENT_QUOTA_QUERY_URL` for the `agent_quota_used_percent`,
    `agent_quota_window_seconds` and `agent_quota_reset_timestamp_seconds`
@@ -96,7 +96,7 @@ decision to `~/.claude/ai-delegation.log`:
    logged and dropped, and only subscription-trusted rows may set
    `private_ok`; a sandbox row is always `sandbox-public` with `private_ok`
    false. A row with `kind: "promotion"` needs `expires` and, like every row,
-   uses the `codex`, `sandbox` or `router-chat`
+   uses the `codex`, `agy`, `sandbox` or `router-chat`
    transport. A `router-chat` row answers only what the local rung would
    take (`[class: text]`, never `[task: code]`) through the same
    `LITELLM_LOCAL_BASE_URL` chat call and the same size gate. An unpaid
@@ -124,11 +124,7 @@ decision to `~/.claude/ai-delegation.log`:
    child worked in, so the lead checks partial work before re-sending the job.
    When an eligible executor was skipped for `recent_failures`, the refusal
    ends with `Retry after <time>.` (the earliest such executor's cooldown
-   end, ISO 8601 UTC) and the route line carries `retry_after_ms`. A detached
-   background route that still has no answer waits once for the earliest such
-   row's cooldown end, at most 45 minutes, writes one `waiting` log line
-   naming the row and the end time, and runs this order once more; a
-   foreground call never waits out a cooldown.
+   end, ISO 8601 UTC) and the route line carries `retry_after_ms`.
    Every routed result carries a `[fell through: <executor>: <reason>; ...]`
    line directly above its footer when earlier executors were tried, and the
    route line carries the same `reasons` map keyed by executor. Only
@@ -190,26 +186,26 @@ outcome under `kind` (`value` `text`, `code` or `other` with `source` `tag`,
 Run `agent-route <code|private|other>` from the plugin root to inspect a
 route. `code` means public coding; use `other` for read-only
 work even in public repos. The helper reports a route; it does not dispatch or
-verify the repository. `AGENT_ROUTE_CODEX_QUOTA=available|exhausted` and
-`AGENT_ROUTE_ZCODE_AVAILABLE=yes|no` are test overrides.
+verify the repository. `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
+`AGENT_ROUTE_ZCODE_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no` are test overrides.
 
 ## Second-opinion review (agy)
 
-Antigravity (`agy`) gives an independent second opinion on a
-high-risk diff. It is a reviewer, not an executor: it does not edit, merge, or
-join the ladder. Use it on public repos and on trusted repos the operator names.
+Antigravity (`agy`) is both the lowest subscription executor rung on the ladder
+and an independent second-opinion reviewer for a high-risk diff. Use it on
+public repos and on trusted repos the operator names.
 
 Non-interactive call, checked with `agy --help`:
 
 ```sh
 agy -p="Read <brief-file> and review the diff it names. Reply with findings only, one per line: SEVERITY | file:line | issue." \
-  --add-dir <dir-holding-brief-and-diff> --mode plan --output-format text
+  --add-dir <dir-holding-brief-and-diff> --model gemini-4-hydrogen-medium --effort medium --mode plan --output-format text
 ```
 
 - `-p` takes its prompt as a value. It does not read stdin, so put the paths to
   the brief and diff inside the prompt, and pass their directory with `--add-dir`.
-- The operator's configuration names the model; do not pin one in a brief or a
-  command. `agy models` also lists Claude models, which this policy forbids here.
+- Pass `--model gemini-4-hydrogen-medium --effort medium` explicitly. `agy models`
+  also lists Claude models, which this policy forbids here.
 - `--mode plan` is the flag agy documents for plan mode. Its help does not say it
   blocks writes, so the brief must also say not to edit.
 - Read stdout and the exit code. A non-zero exit or empty reply is a failed

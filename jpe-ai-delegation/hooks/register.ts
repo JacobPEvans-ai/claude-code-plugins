@@ -1,13 +1,13 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
-import type { AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
 
 type Engine = EngineInterface
 type AgentCall = { description?: string; prompt: string; subagent_type?: string; model?: string; effort?: string; name?: string; isolation?: string; run_in_background?: boolean }
 // One child CLI attempt: its answer text on success, with the usage it reported, or one bounded line on why it failed.
-type ChildAttempt = { text?: string; reason?: string; usage?: TokenUsage }
+type ChildAttempt = { text?: string; reason?: string; usage?: TokenUsage; notInstalled?: true }
 // One executor attempt: the routed result on success, or the reason its rung fell through.
 type Attempt = { result?: unknown; reason?: string }
 // A fall-through reason is one bounded line; only an uncommitted-files suffix may exceed that bound.
@@ -91,7 +91,7 @@ const JOB_STATUS_TIMEOUT_MS = 15_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to the eligible executors ranked by usage pace. The headless harness runs through the on-host router and is locked to non-Claude aliases; MCP-declaring custom agents run only on harness rows. ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Tag work that needs network or GitHub writes [needs: network]; it runs only on the harness executors, never an executor sandbox. There is no Claude rung: no Agent spawn ever runs on a Claude model, and a spawn no non-Claude executor answers is refused, not run in the session. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor. Antigravity stays a second-opinion reviewer, never an executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to the eligible executors ranked by usage pace. The headless harness runs through the on-host router and is locked to non-Claude aliases; MCP-declaring custom agents run only on harness rows. ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network or GitHub writes [needs: network]; it runs only on the harness executors, never an executor sandbox. There is no Claude rung: no Agent spawn ever runs on a Claude model, and a spawn no non-Claude executor answers is refused, not run in the session. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -381,6 +381,50 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   return { reason: reason ?? boundedReason(why) }
 }
 
+// One headless Antigravity (`agy`) run on Hydrogen at medium effort.
+async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: string, timeoutMs: number, cwd?: string): Promise<ChildAttempt> {
+  const path = await childPath($)
+  try {
+    const available = await $.process.run(['which', 'agy'], { timeoutMs: 5_000, env: { PATH: path } })
+    if (available.exitCode !== 0) return { reason: 'not installed', notInstalled: true }
+  } catch {
+    return { reason: 'not installed', notInstalled: true }
+  }
+  let failure: string | undefined
+  let reason: string | undefined
+  let end: AttemptEnd = 'failed'
+  try {
+    const workDir = cwd ?? await $.session.cwd()
+    const argv = agyArgv(sandbox, agyRoute, prompt, workDir)
+    const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
+    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path })
+    if (r.signal) {
+      end = attemptEnd(false, r, false)
+      failure = `agy ended on signal ${r.signal}${childDetail(r.stderr)}`
+      reason = signalReason(r.signal, r.stderr)
+    } else if (r.exitCode !== 0) {
+      failure = `agy exited with code ${r.exitCode}${childDetail(r.stderr)}`
+      reason = exitReason(r.exitCode, r.stderr)
+    } else {
+      const text = r.stdout.trim()
+      if (text) { end = attemptEnd(false, r, true); return { text } }
+      failure = 'agy returned an empty final message'
+    }
+  } catch (err) {
+    if (isTimeout(err)) {
+      end = attemptEnd(true, undefined, false)
+      reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd())))
+    }
+    failure = `agy invocation failed: ${errText(err)}`
+  } finally {
+    await logExecutorOutcome($, 'agy', end)
+  }
+  const why = failure ?? 'unknown failure'
+  $.ui.log(`ai-delegation: Antigravity failed: ${why}`)
+  await logDecision($, `agy failure: ${why}`)
+  return { reason: reason ?? boundedReason(why) }
+}
+
 // One headless CLI child on the on-host router, under the row's role alias. The model guard runs before any spawn;
 // the JSON result must identify a successful non-Claude model before its text can reach the parent session.
 async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt: string, timeoutMs: number, cwd?: string, mcp?: HarnessMcpConfig): Promise<ChildAttempt> {
@@ -558,36 +602,46 @@ async function classify($: Engine, e: AgentCall): Promise<Label> {
   }
 }
 
+async function prepareWorktree($: Engine, e: AgentCall): Promise<{ cwd?: string; error?: string }> {
+  if (!e.isolation) return {}
+  if (e.isolation !== 'worktree') return { error: 'unsupported isolation' }
+  const temporary = await $.process.run(['mktemp', '-d'], { timeoutMs: 5_000 })
+  const cwd = temporary.stdout.trim()
+  if (temporary.exitCode !== 0 || !cwd.startsWith('/')) return { error: 'temporary worktree directory was not created' }
+  const worktree = await $.process.run(['git', '-C', await $.session.cwd(), 'worktree', 'add', '--detach', cwd, 'HEAD'], { timeoutMs: 30_000 })
+  if (worktree.exitCode !== 0) return { error: 'temporary worktree was not created' }
+  return { cwd }
+}
+
 async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute: Route, sandbox: Sandbox, detail: string): Promise<Attempt> {
   const started = await clockNow($)
-  let cwd: string | undefined
-  if (e.isolation) {
-    if (e.isolation !== 'worktree') return { reason: 'unsupported isolation' }
-    const temporary = await $.process.run(['mktemp', '-d'], { timeoutMs: 5_000 })
-    cwd = temporary.stdout.trim()
-    if (temporary.exitCode !== 0 || !cwd.startsWith('/')) return { reason: 'temporary worktree directory was not created' }
-    const worktree = await $.process.run(['git', '-C', await $.session.cwd(), 'worktree', 'add', '--detach', cwd, 'HEAD'], { timeoutMs: 30_000 })
-    if (worktree.exitCode !== 0) return { reason: 'temporary worktree was not created' }
-    detail += `, worktree ${cwd}`
-  }
+  const isolated = await prepareWorktree($, e)
+  if (isolated.error) return { reason: isolated.error }
+  const cwd = isolated.cwd
+  if (cwd) detail += `, worktree ${cwd}`
   const child = await runCodex($, codexRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${route} -> codex ${codexRoute.family} ${codexRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-codex', child.text, `[routed: codex ${codexRoute.family} ${codexRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
+async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string): Promise<Attempt & { notInstalled?: true }> {
+  const started = await clockNow($)
+  const isolated = await prepareWorktree($, e)
+  if (isolated.error) return { reason: isolated.error }
+  const cwd = isolated.cwd
+  if (cwd) detail += `, worktree ${cwd}`
+  const child = await runAgy($, agyRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
+  if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.notInstalled ? { notInstalled: true } : {}) }
+  await logDecision($, `route: ${route} -> agy ${agyRoute.family} ${agyRoute.effort} (${sandbox})`)
+  return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family} ${agyRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+}
+
 async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, mcp?: HarnessMcpConfig): Promise<Attempt> {
   const started = await clockNow($)
-  let cwd: string | undefined
-  if (e.isolation) {
-    if (e.isolation !== 'worktree') return { reason: 'unsupported isolation' }
-    const temporary = await $.process.run(['mktemp', '-d'], { timeoutMs: 5_000 })
-    cwd = temporary.stdout.trim()
-    if (temporary.exitCode !== 0 || !cwd.startsWith('/')) return { reason: 'temporary worktree directory was not created' }
-    const worktree = await $.process.run(['git', '-C', await $.session.cwd(), 'worktree', 'add', '--detach', cwd, 'HEAD'], { timeoutMs: 30_000 })
-    if (worktree.exitCode !== 0) return { reason: 'temporary worktree was not created' }
-  }
-  const child = await runHarness($, row, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd, mcp)
+  const isolated = await prepareWorktree($, e)
+  if (isolated.error) return { reason: isolated.error }
+  const child = await runHarness($, row, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, isolated.cwd, mcp)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${row.id} -> harness ${row.model} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-harness', child.text, `[routed: harness ${row.model}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started, child.usage) }
@@ -616,6 +670,13 @@ async function runCodexRung($: Engine, e: AgentCall, customSandbox: Sandbox | un
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
   return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`)
+}
+
+async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>): Promise<Attempt & { notInstalled?: true }> {
+  const label = await rungLabel()
+  const sandbox = routedSandbox(e, label, customSandbox)
+  if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
+  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`)
 }
 
 // The routed result the session sees. `counted` carries the usage the executor's own final output reported; without
@@ -653,9 +714,9 @@ const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; d
 
 // The earliest time in milliseconds at which an executor skipped for its recent failures may run again, with the row
 // that names it, or undefined when none was skipped for that reason or its cooldown cannot be dated without a clock
-// reading. Harness and Codex rows cool down by routed attempt and sandbox rows by their jobs for the repository;
-// `cancelled` ends never cool an executor down. When `repo` and the job outcomes are unknown, only the routed-attempt
-// cooldown is dated, which is what a refusal's retry time uses.
+// reading. Harness, Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
+// repository; `cancelled` ends never cool an executor down. When `repo` and the job outcomes are unknown, only the
+// routed-attempt cooldown is dated, which is what a refusal's retry time uses.
 async function earliestCooldownEnd($: Engine, event: RouteEvent, repo: string | undefined, jobs: JobOutcome[] | undefined): Promise<{ executor: Executor; end: number } | undefined> {
   const cooling = Object.keys(event.skipped).filter((id) => event.skipped[id] === 'recent_failures')
   const now = cooling.length ? await clockNow($) : null
@@ -1281,7 +1342,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         skipped[executor] = 'violation'
         continue
       }
-      if ((row.transport === 'harness' && base && !harnessDown) || row.transport === 'codex') {
+      if ((row.transport === 'harness' && base && !harnessDown) || row.transport === 'codex' || row.transport === 'agy') {
         const attemptNow = await clockNow($)
         if (attemptNow !== null && recentAttemptFailures(attemptHistory(await decisionLogLines($), attemptNow), executor, attemptNow)) {
           skipped[executor] = 'recent_failures'
@@ -1313,6 +1374,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         result = attempt.result
         reason = attempt.reason
         if (!result) skipped[executor] = 'failed'
+      } else if (row.transport === 'agy') {
+        const attempt = await queuedAttempt($, row.id, foreground, () => runAgyRung($, e, customSandbox, rungLabel))
+        result = attempt.result
+        reason = attempt.reason
+        if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
       } else if (row.transport === 'router-chat' && event.fell_through_from.includes(`local ${row.model}`)) {
         // The local rung already sent this prompt to this alias and it failed its check.
         skipped[executor] = 'failed'

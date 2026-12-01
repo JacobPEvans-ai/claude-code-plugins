@@ -1,5 +1,26 @@
 # Changelog
 
+## [6.87.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.4...v6.87.0) (2026-12-01)
+
+
+### Features
+
+* **jpe-ai-delegation:** allow Antigravity Hydrogen medium as lowest executor rung ([#967](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/967)) ([5433e3b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5433e3ba35a9f7cbd2b5a1349cda0a51fc4f5501))
+
+## [6.86.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.3...v6.86.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **promote-release:** wait for the batched release merge or hand-merge it ([#964](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/964)) ([0f277d0](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0f277d08be32ad456e2a6a7d39a060ff88dbe4ac))
+
+## [6.86.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.2...v6.86.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **github-workflows:** drive the automatic promote/&lt;version&gt; promotion ([#959](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/959)) ([5b7ee81](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5b7ee815c93ac080ecba47ba1f5b05d19a9222c7))
+
 ## [6.86.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.1...v6.86.2) (2026-11-28)
 
 
