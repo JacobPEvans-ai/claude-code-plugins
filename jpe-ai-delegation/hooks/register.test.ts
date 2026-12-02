@@ -2189,15 +2189,21 @@ describe('routing batch', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ sensitivity: { verdict: 'private', source: 'model' }, skipped: { qwen: 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' } })
     expect(w.writes.join('')).not.toContain(reason)
   })
+  const fencedPrivateVerdict = [
+    '```json',
+    '{"verdict":"private","reason":"It names an internal IP."}',
+    '```',
+  ].join('\n')
+  const unknownVerdict = JSON.stringify({ verdict: 'unknown', reason: 'Unclear.' })
   for (const [name, options] of [
     ['has no router URL', { env: { ...gateways, LITELLM_LOCAL_BASE_URL: '' } }],
     ['throws', { gatewayThrows: true }],
     ['times out', { gatewayTimeout: true }],
     ['returns HTTP 503', { gatewayStatus: { [SENSITIVITY_ALIAS]: 503 } }],
     ['returns garbage', { gatewayAnswer: { [SENSITIVITY_ALIAS]: 'not a JSON verdict' } }],
-    ['returns fenced JSON', { gatewayAnswer: { [SENSITIVITY_ALIAS]: '```json\n{"verdict":"private","reason":"It names an internal IP."}\n```' } }],
+    ['returns fenced JSON', { gatewayAnswer: { [SENSITIVITY_ALIAS]: fencedPrivateVerdict } }],
     ['is truncated', { gatewayFinish: 'length', gatewayAnswer: { [SENSITIVITY_ALIAS]: JSON.stringify({ verdict: 'public', reason: 'Routine public code.' }) } }],
-    ['returns an unknown verdict', { gatewayAnswer: { [SENSITIVITY_ALIAS]: '{"verdict":"unknown","reason":"Unclear."}' } }],
+    ['returns an unknown verdict', { gatewayAnswer: { [SENSITIVITY_ALIAS]: unknownVerdict } }],
   ] as const) {
     test(`sensitivity decision ${name} fails closed`, async () => {
       const keywordBrief = world({ quota: 1, env: gateways, ...options })
