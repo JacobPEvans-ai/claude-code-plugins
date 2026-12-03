@@ -3968,7 +3968,7 @@ describe('Antigravity (agy) rung', () => {
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
-    const pubFallback = world({ codexExit: 7, zcodeAvailable: false, agyAvailable: true, agyAnswer: 'agy code ok' })
+    const pubFallback = world({ codexExit: 7, zcodeAvailable: false, agyAvailable: true, agyAnswer: 'agy code ok', env: gateways })
     expect(text(await pubFallback.agent(coding))).toContain('agy code ok')
     expect(routeEvents(pubFallback).at(-1)).toMatchObject({ chosen: 'agy', fell_through_from: ['codex', 'qwen', 'zcode', 'opencode-go', 'cursor'] })
 
