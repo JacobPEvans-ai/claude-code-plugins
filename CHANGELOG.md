@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.87.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.1...v6.87.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** name agy's own message when it answers nothing ([#972](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/972)) ([033161b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/033161b95f0643cf08ef3770ed74b6abdab694aa))
+
 ## [6.87.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.0...v6.87.1) (2026-12-03)
 
 

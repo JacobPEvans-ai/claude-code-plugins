@@ -21,6 +21,10 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
   every result and route line names each tried-and-failed executor with its reason; an
   `agent.spawn` hook denies tool-started and teammate subagent spawns
+- **Background and time limits** - A spawn that omits `run_in_background` runs in the background where a person is at
+  the prompt, as the Agent tool states, and is waited on in a `-p` or SDK run. A waited-on route ends inside the
+  engine's `tool.call` limit: each attempt gets only the time its route has left, a queued call holds for its row, and
+  a route out of time, or a hook the engine dropped, says so in the refusal. Network work is always waited on
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
@@ -41,17 +45,15 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   their configuration with `--strict-mcp-config`, and allows only MCP tool patterns from the agent's `tools` list.
   Invalid MCP definitions or MCP tool declarations without server configuration are refused.
 - **Network work** - Work that needs network access runs only on harness rows.
-- **Public code eligibility** - Code for a verified public repository reaches the sandbox rows only after a
-  secret-material scan and a `sensitivity-homelab` decision from the on-host router. A private verdict keeps it
-  off sandbox rows, and any decision failure keeps the brief off the sandbox executors. Code for a private or
-  unverified repository can run on the harness rows as well as Codex.
+- **Code work** - Code for a public repository goes to the sandbox rows, which return a pull request, and skips the
+  harness rows. Code for a private or unverified repository can run on the harness rows as well as Codex.
 - **Known limit** - `modelUsage` reports the alias requested by the child, so the router's own fallback chain must be
   kept free of Anthropic models.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/jpe-ai-delegation
+```text
+/plugin install jpe-ai-delegation --marketplace JacobPEvans-ai/claude-code-plugins
 ```
 
 ## Usage

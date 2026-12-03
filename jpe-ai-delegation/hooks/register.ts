@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSensitivityVerdict, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, secretMaterial, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, SENSITIVITY, SENSITIVITY_ALIAS, SENSITIVITY_OUTPUT_TOKENS, SENSITIVITY_TIMEOUT_MS } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -25,6 +25,8 @@ const CODEX_QUOTA_TTL_MS = 14_400_000
 const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
 const HARNESS_FALLBACK_MS = 30_000
+// The detached background path waits at most this long for a cooling executor row before it gives up.
+const BACKGROUND_WAIT_MAX_MS = 2_700_000
 // The Codex child streams through `$.process.spawn`: `$.process.run` stops every child at ten minutes, and a long
 // task is not a failure. This bound ends the stream instead; leaving the loop kills the child.
 const LONG_RUN_MS = 3_600_000
@@ -36,6 +38,10 @@ const isAbsolutePath = (path: string): boolean => path.startsWith('/')
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)
 // A routing error's text for a refusal and the route log; text that fails the payload guard is withheld.
 const errorCause = (err: unknown): string => { const t = errText(err); return safePayload(t) ? t : 'error text withheld' }
+// The engine's account of a hook it dropped: a time limit, or what the hook threw.
+type HookFault = { kind: 'throw' | 'timeout'; message?: string }
+const hookFailure = (fault: HookFault | undefined): string =>
+  fault?.kind === 'timeout' ? 'the engine cut the router off at a hook time limit' : errorCause(fault?.message ?? 'unknown error')
 const isTimeout = (err: unknown): boolean => errText(err) === 'timeout' || /^still running after \d+ ms$/.test(errText(err))
 
 // A session keeps the PATH it started with, so after a host rebuild its first `codex` can be a store path the new
@@ -104,6 +110,8 @@ let localWindows: Promise<Record<string, number | undefined>> | undefined
 let executorTable: Promise<ExecutorRow[]> | undefined
 let retiredAgents: Promise<Map<string, string>> | undefined
 let backgroundJobs = 0
+// Whether a person is at the prompt, as the session reports at its start.
+let interactive = false
 let harnessViolations = new Set<string>()
 // Foreground attempts wait per executor row inside this hook process; register() resets the queues with the session.
 let foregroundRows = newRowQueue()
@@ -408,7 +416,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
     } else {
       const text = r.stdout.trim()
       if (text) { end = attemptEnd(false, r, true); return { text } }
-      failure = 'agy returned an empty final message'
+      failure = `agy returned an empty final message${childDetail(r.stderr)}`
     }
   } catch (err) {
     if (isTimeout(err)) {
@@ -505,11 +513,57 @@ async function logQueued($: Engine, executor: Executor, ahead: number): Promise<
   await logDecision($, JSON.stringify({ ts_ms, event: 'queued', executor, ahead }))
 }
 
+// One log line when the detached background path starts to wait for a cooling executor row, with the wait's end.
+async function logWaiting($: Engine, executor: Executor, until: number): Promise<void> {
+  const ts_ms = await clockNow($)
+  await logDecision($, JSON.stringify({ ts_ms, event: 'waiting', executor, until }))
+}
+
+const NO_FOREGROUND_TIME = 'the foreground route has no time left; spawn with run_in_background: true'
+
+// A routed child's time limit: its own bound, cut to what is left of a foreground route ending at `until`.
+async function childLimit($: Engine, until: number | null): Promise<number> {
+  const now = until === null ? null : await clockNow($)
+  return until === null || now === null ? ROUTED_CHILD_TIMEOUT_MS : Math.max(0, Math.min(ROUTED_CHILD_TIMEOUT_MS, until - now))
+}
+
+// The engine's own-time budget runs while a hook only awaits a promise. It stops while a `$` call is in flight, a
+// `$.clock` wait excepted, so a queued call reads a sleeping child, never a timer alone, until its turn comes or the
+// route's time ends. True when the turn came.
+async function holdForTurn($: Engine, turn: Promise<void>, ms: number): Promise<boolean> {
+  const sleeper = $.process.spawn({ argv: ['sleep', String(Math.ceil(ms / 1000))], input: '', env: { PATH: await childPath($) } })
+  const expired = (async () => {
+    for await (const piece of sleeper) void piece
+    return false
+  })()
+  const came = await Promise.race([turn.then(() => true), expired])
+  if (came) void sleeper.return(undefined as never).catch(() => {})
+  return came
+}
+
 // One attempt on one executor row. Foreground attempts queue per row, first in first out; the detached background
 // path never enters a queue and never makes one wait. The wait callback does not block the queue on the log write.
-function queuedAttempt<T>($: Engine, row: Executor, foreground: boolean, work: () => Promise<T>): Promise<T> {
+async function queuedAttempt<T>($: Engine, row: Executor, foreground: boolean, until: number | null, work: () => Promise<T>): Promise<T> {
   if (!foreground) return work()
-  return foregroundRows.run(row, work, (ahead) => { void logQueued($, row, ahead) })
+  if (foregroundRows.depth(row) === 0) return foregroundRows.run(row, work)
+  const left = await childLimit($, until)
+  let start!: () => void
+  const turn = new Promise<void>((resolve) => { start = resolve })
+  let abandoned = false
+  const done = foregroundRows.run(row, async () => {
+    start()
+    if (abandoned) throw new Error(NO_FOREGROUND_TIME)
+    return work()
+  }, (ahead) => { void logQueued($, row, ahead) })
+  done.catch(() => {})
+  let came = false
+  try {
+    came = await holdForTurn($, turn, left)
+  } finally {
+    abandoned = !came
+  }
+  if (!came) throw new Error(NO_FOREGROUND_TIME)
+  return done
 }
 
 // Context windows of the on-host aliases, read once per session from the local router.
@@ -607,46 +661,52 @@ async function prepareWorktree($: Engine, e: AgentCall): Promise<{ cwd?: string;
   return { cwd }
 }
 
-async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute: Route, sandbox: Sandbox, detail: string): Promise<Attempt> {
+async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute: Route, sandbox: Sandbox, detail: string, until: number | null): Promise<Attempt> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
-  const child = await runCodex($, codexRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
+  const child = await runCodex($, codexRoute, sandbox, e.prompt, limit, cwd)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${route} -> codex ${codexRoute.family} ${codexRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-codex', child.text, `[routed: codex ${codexRoute.family} ${codexRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
-async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string): Promise<Attempt & { notInstalled?: true }> {
+async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string, until: number | null): Promise<Attempt & { notInstalled?: true }> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
-  const child = await runAgy($, agyRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
+  const child = await runAgy($, agyRoute, sandbox, e.prompt, limit, cwd)
   if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.notInstalled ? { notInstalled: true } : {}) }
   await logDecision($, `route: ${route} -> agy ${agyRoute.family} ${agyRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family} ${agyRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
-async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, mcp?: HarnessMcpConfig): Promise<Attempt> {
+async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, until: number | null, mcp?: HarnessMcpConfig): Promise<Attempt> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
-  const child = await runHarness($, row, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, isolated.cwd, mcp)
+  const child = await runHarness($, row, sandbox, e.prompt, limit, isolated.cwd, mcp)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${row.id} -> harness ${row.model} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-harness', child.text, `[routed: harness ${row.model}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started, child.usage) }
 }
 
 // The harness rung uses the same sandbox decision as Codex and adds the mandatory bulk-complex tag before dispatch.
-async function runHarnessRung($: Engine, e: AgentCall, row: ExecutorRow, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, mcp?: HarnessMcpConfig): Promise<Attempt> {
+async function runHarnessRung($: Engine, e: AgentCall, row: ExecutorRow, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null, mcp?: HarnessMcpConfig): Promise<Attempt> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedHarness($, e, row, sandbox, mcp)
+  return runRoutedHarness($, e, row, sandbox, until, mcp)
 }
 
 // The one sandbox decision both subscription rungs share: advisory classes, Explore and Plan types, a read-only custom
@@ -659,18 +719,18 @@ function routedSandbox(e: AgentCall, label: Label, customSandbox: Sandbox | unde
 // The Codex rung: classify, pick the sandbox, run. No result on any failure so routing continues, with the reason
 // recorded. The label comes from the shared per-spawn classifier, so a rung that runs after another asks no second
 // classification.
-async function runCodexRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>): Promise<Attempt> {
+async function runCodexRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`)
+  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until)
 }
 
-async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>): Promise<Attempt & { notInstalled?: true }> {
+async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt & { notInstalled?: true }> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`)
+  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`, until)
 }
 
 // The routed result the session sees. `counted` carries the usage the executor's own final output reported; without
@@ -706,16 +766,29 @@ const NETWORK_NO_EXECUTOR_REASON = 'network work: no harness executor answered'
 const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no harness executor answered'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
 
+// The earliest time in milliseconds at which an executor skipped for its recent failures may run again, with the row
+// that names it, or undefined when none was skipped for that reason or its cooldown cannot be dated without a clock
+// reading. Harness, Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
+// repository; `cancelled` ends never cool an executor down. When `repo` and the job outcomes are unknown, only the
+// routed-attempt cooldown is dated, which is what a refusal's retry time uses.
+async function earliestCooldownEnd($: Engine, event: RouteEvent, repo: string | undefined, jobs: JobOutcome[] | undefined): Promise<{ executor: Executor; end: number } | undefined> {
+  const cooling = Object.keys(event.skipped).filter((id) => event.skipped[id] === 'recent_failures')
+  const now = cooling.length ? await clockNow($) : null
+  if (now === null) return undefined
+  const attempts = attemptHistory(await decisionLogLines($), now)
+  const ends = cooling.flatMap((id) => {
+    const candidates = [attemptCooldownEnd(attempts, id, now)]
+    if (repo && jobs) candidates.push(jobCooldownEnd(jobs, id, repo, now))
+    return candidates.filter((end) => end !== undefined).map((end) => ({ executor: id as Executor, end }))
+  })
+  return ends.length ? ends.reduce((a, b) => (a.end <= b.end ? a : b)) : undefined
+}
+
 // The earliest time in milliseconds at which an executor skipped for its recent failures may run again, or undefined
 // when none was skipped for that reason or its cooldown cannot be dated without a clock reading. Only the routed-attempt
 // cooldown dates a retry; `cancelled` ends never cool an executor down.
 async function retryAfterMs($: Engine, event: RouteEvent): Promise<number | undefined> {
-  const cooling = Object.keys(event.skipped).filter((id) => event.skipped[id] === 'recent_failures')
-  const now = cooling.length ? await clockNow($) : null
-  if (now === null) return undefined
-  const outcomes = attemptHistory(await decisionLogLines($), now)
-  const ends = cooling.flatMap((id) => { const end = attemptCooldownEnd(outcomes, id, now); return end === undefined ? [] : [end] })
-  return ends.length ? Math.min(...ends) : undefined
+  return (await earliestCooldownEnd($, event, undefined, undefined))?.end
 }
 
 // A ladder with no answer is refused, never handed to the session. When an executor was cut off at its time limit,
@@ -840,53 +913,21 @@ async function github($: Engine, path: string): Promise<unknown> {
   }
 }
 
-type SensitivityDecision = { verdict: 'public' | 'private'; source: 'model' | 'fallback' | 'material' }
-
-// One bounded decision on the on-host sensitivity alias. Only a complete parsed verdict is trusted; every failure
-// keeps the brief private, without exposing the brief or model reason in logs.
-async function decideSensitivity($: Engine, text: string): Promise<SensitivityDecision> {
-  try {
-    const base = (await $.env.get('LITELLM_LOCAL_BASE_URL'))?.replace(/\/+$/, '')
-    if (!base) throw new Error('router URL unset')
-    const response = await withTimeout($, $.http.fetch(`${base}/v1/chat/completions`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: SENSITIVITY_ALIAS, max_tokens: SENSITIVITY_OUTPUT_TOKENS, ...NO_THINKING, messages: [{ role: 'user', content: `${SENSITIVITY}\n\nTask:\n${text}` }] }),
-    }), SENSITIVITY_TIMEOUT_MS)
-    if (!response.ok) throw new Error('HTTP failure')
-    const choice = JSON.parse(response.text)?.choices?.[0]
-    if (choice?.finish_reason === 'length') throw new Error('truncated reply')
-    const verdict = parseSensitivityVerdict(choice?.message?.content)
-    if (!verdict) throw new Error('no verdict in reply')
-    await logDecision($, `sensitivity: ${verdict} (model)`)
-    return { verdict, source: 'model' }
-  } catch {
-    await logDecision($, 'sensitivity: private (fallback)')
-    return { verdict: 'private', source: 'fallback' }
-  }
-}
-
-// The tagged repository, or without a tag the one inferred from the prompt paths, when the task is code in a
-// verified public repository and the self-hosted sensitivity decision permits it; otherwise no public repository.
-async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promise<{ repo?: string; sensitivity?: SensitivityDecision }> {
-  if (!codeTask) return {}
+// The tagged repository, or without a tag the one inferred from the prompt paths, when the task is non-sensitive
+// coding in a verified public repository; otherwise undefined. `codeTask` is an explicit `[task: code]` tag or a
+// `code` classification. Either way GitHub visibility decides.
+async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promise<string | undefined> {
+  if (!codeTask || credentialBrief(`${e.description ?? ''}\n${e.prompt}`)) return undefined
   try {
     const tagged = repositoryTag(e.description, e.prompt)
     const root = tagged ? undefined : await repositoryRoot($, e)
     const repo = tagged ?? (root ? await inferredRepository($, root) : undefined)
-    if (!repo) return {}
+    if (!repo) return undefined
     const repository = await github($, repo) as { visibility?: string; private?: boolean }
-    if (repository.visibility !== 'public' || repository.private !== false) return {}
-    const text = `${e.description ?? ''}\n${e.prompt}`
-    if (secretMaterial(text)) {
-      const sensitivity = { verdict: 'private', source: 'material' } as const
-      await logDecision($, 'sensitivity: private (secret material)')
-      return { sensitivity }
-    }
-    const sensitivity = await decideSensitivity($, text)
-    return sensitivity.verdict === 'public' ? { repo, sensitivity } : { sensitivity }
+    return repository.visibility === 'public' && repository.private === false ? repo : undefined
   } catch {
     await logDecision($, 'public repository could not be verified')
-    return {}
+    return undefined
   }
 }
 
@@ -1035,7 +1076,6 @@ type RouteEvent = {
   reasons: Record<string, string>
   skipped: Record<string, SkipReason>; jobs: JobRecord[]
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
-  sensitivity?: SensitivityDecision
   retry_after_ms?: number
   error?: string
 }
@@ -1245,6 +1285,8 @@ function startBackground($: Engine, call: AgentCall): unknown {
 // first in first out. The detached background path re-enters without the flag and runs unqueued, as before.
 async function route($: Engine, e: AgentCall, foreground = false): Promise<unknown> {
   const event = newEvent(e)
+  const startedMs = foreground ? await clockNow($) : null
+  const until = startedMs === null ? null : startedMs + FOREGROUND_ROUTE_LIMIT_MS
   // Every exit writes exactly one route line; the route never calls core, so a refusal is a result, not a throw.
   const original = e
   const guards = await routeGuards($, e, event)
@@ -1257,9 +1299,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   } : undefined
   // Network or GitHub-write work can only use the host harness; sandbox executors lack egress and credentials.
   if (networkTask(original.description, original.prompt) || definition?.egress === 'network') {
-    return routeNetwork($, e, event, foreground, customSandbox, mcp)
+    return routeNetwork($, e, event, foreground, until, customSandbox, mcp)
   }
-  if (original.run_in_background === true) {
+  // An omitted flag means what the engine's Agent tool says it means: background, where a person is at the prompt. A
+  // `-p` or SDK run ends with its answer, so there the spawn is waited on.
+  if (original.run_in_background ?? interactive) {
     await logRoute($, event, 'background', 'run_in_background')
     return startBackground($, original)
   }
@@ -1284,20 +1328,24 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     event.local = { alias: local?.alias ?? null, est_tokens: estimate }
     if (base && local) {
       const out = await runLocal($, e, base, local.alias, local.timeoutMs)
-      if (out) {
+      if (out && hasChatTemplateLeak(out.text)) {
+        $.ui.log(`ai-delegation: local ${local.alias} failed: answer contains chat-template syntax`)
+        await logDecision($, `local ${local.alias} failure: answer contains chat-template syntax`)
+        event.reasons[`local ${local.alias}`] = 'answer contains chat-template syntax'
+        event.fell_through_from.push(`local ${local.alias}`)
+      } else if (out) {
         await logRoute($, event, `local ${local.alias}`, 'checked local answer')
         return routedResult(e, 'ai-delegation-local', out.text, `[routed: local ${local.alias}]`, 0, out.usage)
+      } else {
+        event.reasons[`local ${local.alias}`] = 'no checked answer'
+        event.fell_through_from.push(`local ${local.alias}`)
       }
-      event.reasons[`local ${local.alias}`] = 'no checked answer'
-      event.fell_through_from.push(`local ${local.alias}`)
     }
   }
 
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
-  const publicCode: { repo?: string; sensitivity?: SensitivityDecision } = restricted ? {} : await publicCodeRepo($, e, event.kind.value === 'code')
-  const repo = publicCode.repo
-  if (publicCode.sensitivity) event.sensitivity = publicCode.sensitivity
+  const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1340,108 +1388,129 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     }
   }
   // Outcomes of earlier sandbox jobs, read only when a sandbox executor is a candidate; an executor failing repeatedly
-  // on this repository sits out for a while.
+  // on this repository sits out for a while. The outcomes are read once and serve every pass of the row loop.
   let outcomes: JobOutcome[] | undefined
   const tools = await sandboxTools($)
-  let harnessDown = false
-  for (const executor of ranked.order.filter((id) => quota.nativeSkips[id] === undefined)) {
-    const row = rows.find((r) => r.id === executor)!
-    if (row.transport === 'harness' && harnessViolations.has(executor)) {
-      skipped[executor] = 'violation'
-      continue
-    }
-    if ((row.transport === 'harness' && base && !harnessDown) || row.transport === 'codex' || row.transport === 'agy') {
-      const attemptNow = await clockNow($)
-      if (attemptNow !== null && recentAttemptFailures(attemptHistory(await decisionLogLines($), attemptNow), executor, attemptNow)) {
-        skipped[executor] = 'recent_failures'
+  // One pass over the ranked rows: the first answer wins, and every fall-through is recorded on the route event. The
+  // pass-local state (the harness outage) starts fresh, so a later pass judges each row again at its own time.
+  const runRows = async (): Promise<unknown | undefined> => {
+    let harnessDown = false
+    for (const executor of ranked.order.filter((id) => quota.nativeSkips[id] === undefined)) {
+      const row = rows.find((r) => r.id === executor)!
+      if (row.transport === 'harness' && harnessViolations.has(executor)) {
+        skipped[executor] = 'violation'
         continue
       }
-    }
-    let result: unknown | undefined
-    let reason: string | undefined
-    let cancelled = false
-    let unaccepted = false
-    let unconfirmed = false
-    if (row.transport === 'harness') {
-      if (!base) { skipped[executor] = 'not_installed'; continue }
-      if (harnessDown) { skipped[executor] = 'failed'; continue }
-      const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, async () => {
-        // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
-        const startedAt = await clockNow($)
-        return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, mcp), startedAt }
-      })
-      result = attempt.result
-      reason = attempt.reason
-      if (!result) {
-        skipped[executor] = harnessViolations.has(executor) ? 'violation' : 'failed'
-        const ended = await clockNow($)
-        if (startedAt !== null && ended !== null && ended - startedAt >= HARNESS_FALLBACK_MS) harnessDown = true
+      if ((row.transport === 'harness' && base && !harnessDown) || row.transport === 'codex' || row.transport === 'agy') {
+        const attemptNow = await clockNow($)
+        if (attemptNow !== null && recentAttemptFailures(attemptHistory(await decisionLogLines($), attemptNow), executor, attemptNow)) {
+          skipped[executor] = 'recent_failures'
+          continue
+        }
       }
-    } else if (row.transport === 'codex') {
-      const attempt = await queuedAttempt($, row.id, foreground, () => runCodexRung($, e, customSandbox, rungLabel))
-      result = attempt.result
-      reason = attempt.reason
-      if (!result) skipped[executor] = 'failed'
-    } else if (row.transport === 'agy') {
-      const attempt = await queuedAttempt($, row.id, foreground, () => runAgyRung($, e, customSandbox, rungLabel))
-      result = attempt.result
-      reason = attempt.reason
-      if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
-    } else if (row.transport === 'router-chat' && event.fell_through_from.includes(`local ${row.model}`)) {
-      // The local rung already sent this prompt to this alias and it failed its check.
-      skipped[executor] = 'failed'
-      reason = 'no checked answer'
-    } else if (row.transport === 'router-chat') {
-      // The local rung's chat call and size gate, under the row's router model; never code or tool work. A prompt whose
-      // estimate exceeds 60% of the model's window, or a model with no known window, is skipped.
-      const fits = textOnly && base ? ((await localModelWindows($, base))[row.model!] ?? 0) * 0.6 >= estimateTokens(e.prompt) : false
-      const out = fits ? await queuedAttempt($, row.id, foreground, () => runLocal($, e, base!, row.model!, TEXT_EXECUTOR_TIMEOUT_MS)) : undefined
-      if (out && hasChatTemplateLeak(out.text)) {
-        $.ui.log('ai-delegation: router-chat failed: answer contains chat-template syntax')
-        await logDecision($, 'router-chat failure: answer contains chat-template syntax')
+      let result: unknown | undefined
+      let reason: string | undefined
+      let cancelled = false
+      let unaccepted = false
+      let unconfirmed = false
+      if (row.transport === 'harness') {
+        if (!base) { skipped[executor] = 'not_installed'; continue }
+        if (harnessDown) { skipped[executor] = 'failed'; continue }
+        const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, until, async () => {
+          // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
+          const startedAt = await clockNow($)
+          return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, until, mcp), startedAt }
+        })
+        result = attempt.result
+        reason = attempt.reason
+        if (!result) {
+          skipped[executor] = harnessViolations.has(executor) ? 'violation' : 'failed'
+          const ended = await clockNow($)
+          if (startedAt !== null && ended !== null && ended - startedAt >= HARNESS_FALLBACK_MS) harnessDown = true
+        }
+      } else if (row.transport === 'codex') {
+        const attempt = await queuedAttempt($, row.id, foreground, until, () => runCodexRung($, e, customSandbox, rungLabel, until))
+        result = attempt.result
+        reason = attempt.reason
+        if (!result) skipped[executor] = 'failed'
+      } else if (row.transport === 'agy') {
+        const attempt = await queuedAttempt($, row.id, foreground, until, () => runAgyRung($, e, customSandbox, rungLabel, until))
+        result = attempt.result
+        reason = attempt.reason
+        if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
+      } else if (row.transport === 'router-chat' && event.fell_through_from.includes(`local ${row.model}`)) {
+        // The local rung already sent this prompt to this alias and it failed its check.
         skipped[executor] = 'failed'
-        reason = 'answer contains chat-template syntax'
-      } else if (out) result = routedResult(e, 'ai-delegation-router-chat', out.text, `[routed: router-chat ${row.model}]`, 0, out.usage)
-      else if (!textOnly || (base && !fits)) { skipped[executor] = 'ineligible'; reason = 'not eligible' }
-      else if (base) { skipped[executor] = 'failed'; reason = 'no checked answer' }
-      else { skipped[executor] = 'not_installed'; reason = 'not installed' }
-    } else if (!repo || (tools && !tools.includes(row.tool!))) {
-      skipped[executor] = repo ? 'not_installed' : 'ineligible'
-      reason = repo ? 'not installed' : 'not eligible'
-    } else if (recentFailures(outcomes ??= await jobOutcomes($, now), executor, repo, now)) {
-      skipped[executor] = 'recent_failures'
-    } else {
-      const run = await queuedAttempt($, row.id, foreground, () => runSandboxExecutor($, e, repo, row.tool!, executor))
-      if (run.record) event.jobs.push(run.record)
-      if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
-      if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
-      reason = run.reason
-      cancelled = run.state?.end === 'cancelled'
-      result = run.result
-      unconfirmed = Boolean(result) && run.unconfirmed === true
-      unaccepted = Boolean(result) && !run.accepted && !unconfirmed
+        reason = 'no checked answer'
+      } else if (row.transport === 'router-chat') {
+        // The local rung's chat call and size gate, under the row's router model; never code or tool work. A prompt whose
+        // estimate exceeds 60% of the model's window, or a model with no known window, is skipped.
+        const fits = textOnly && base ? ((await localModelWindows($, base))[row.model!] ?? 0) * 0.6 >= estimateTokens(e.prompt) : false
+        const out = fits ? await queuedAttempt($, row.id, foreground, until, () => runLocal($, e, base!, row.model!, TEXT_EXECUTOR_TIMEOUT_MS)) : undefined
+        if (out && hasChatTemplateLeak(out.text)) {
+          $.ui.log('ai-delegation: router-chat failed: answer contains chat-template syntax')
+          await logDecision($, 'router-chat failure: answer contains chat-template syntax')
+          skipped[executor] = 'failed'
+          reason = 'answer contains chat-template syntax'
+        } else if (out) result = routedResult(e, 'ai-delegation-router-chat', out.text, `[routed: router-chat ${row.model}]`, 0, out.usage)
+        else if (!textOnly || (base && !fits)) { skipped[executor] = 'ineligible'; reason = 'not eligible' }
+        else if (base) { skipped[executor] = 'failed'; reason = 'no checked answer' }
+        else { skipped[executor] = 'not_installed'; reason = 'not installed' }
+      } else if (!repo || (tools && !tools.includes(row.tool!))) {
+        skipped[executor] = repo ? 'not_installed' : 'ineligible'
+        reason = repo ? 'not installed' : 'not eligible'
+      } else if (recentFailures(outcomes ??= await jobOutcomes($, now), executor, repo, (await clockNow($)) ?? now)) {
+        skipped[executor] = 'recent_failures'
+      } else {
+        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
+        if (run.record) event.jobs.push(run.record)
+        if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
+        if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
+        reason = run.reason
+        cancelled = run.state?.end === 'cancelled'
+        result = run.result
+        unconfirmed = Boolean(result) && run.unconfirmed === true
+        unaccepted = Boolean(result) && !run.accepted && !unconfirmed
+      }
+      if (result) {
+        // `chosen` names the executor that received the task; a dispatched sandbox job without a verified PR keeps its
+        // executor as `chosen`, with that reason. `stopped` means no executor is known to have received it, as when the
+        // dispatch failed before the dispatcher named a job.
+        const unverified = (result as { result?: { agentId?: string } }).result?.agentId === 'ai-delegation-policy'
+        // A dispatch call that threw or timed out may have submitted the job: it is neither a refusal nor a stop.
+        if (unconfirmed) await logRoute($, event, executor, 'dispatch-unconfirmed')
+        else if (unaccepted) await logRoute($, event, 'stopped', `${executor} dispatch failed before the job was accepted`)
+        else await logRoute($, event, executor, cancelled ? 'sandbox job cancelled' : unverified ? 'sandbox job without a verified PR' : 'highest-ranked eligible executor that answered')
+        return withFallThrough(result, event)
+      }
+      event.reasons[executor] = reason ?? 'failed'
+      if (!event.fell_through_from.includes(executor)) event.fell_through_from.push(executor)
     }
-    if (result) {
-      // `chosen` names the executor that received the task; a dispatched sandbox job without a verified PR keeps its
-      // executor as `chosen`, with that reason. `stopped` means no executor is known to have received it, as when the
-      // dispatch failed before the dispatcher named a job.
-      const unverified = (result as { result?: { agentId?: string } }).result?.agentId === 'ai-delegation-policy'
-      // A dispatch call that threw or timed out may have submitted the job: it is neither a refusal nor a stop.
-      if (unconfirmed) await logRoute($, event, executor, 'dispatch-unconfirmed')
-      else if (unaccepted) await logRoute($, event, 'stopped', `${executor} dispatch failed before the job was accepted`)
-      else await logRoute($, event, executor, cancelled ? 'sandbox job cancelled' : unverified ? 'sandbox job without a verified PR' : 'highest-ranked eligible executor that answered')
-      return withFallThrough(result, event)
-    }
-    event.reasons[executor] = reason ?? 'failed'
-    event.fell_through_from.push(executor)
+    return undefined
   }
+  const answer = await runRows()
+  // Detached background only: when no row answered and at least one sat out for recent failures, wait once until the
+  // earliest such row's cooldown end (never past the wait bound) and run the rows once more. A foreground call is
+  // already blocked on its answer and never waits out a cooldown. The wait holds no child and no executor row.
+  if (answer === undefined && !foreground) {
+    const cooling = await earliestCooldownEnd($, event, repo, outcomes)
+    const waitStart = cooling === undefined ? null : await clockNow($)
+    const waitMs = cooling !== undefined && waitStart !== null ? cooling.end - waitStart : 0
+    if (cooling !== undefined && waitMs > 0 && waitMs <= BACKGROUND_WAIT_MAX_MS) {
+      await logWaiting($, cooling.executor, cooling.end)
+      await new Promise<void>((resolve) => { $.clock.after(waitMs, resolve) })
+      const retried = await runRows()
+      if (retried !== undefined) return retried
+    }
+  }
+  if (answer !== undefined) return answer
   // No executor took the task and no Claude rung remains: refuse instead of handing the spawn to the session.
   if (needsMcp) return refuse($, e, event, MCP_NO_EXECUTOR, MCP_NO_EXECUTOR)
   return refuse($, e, event, NO_EXECUTOR, NO_EXECUTOR_REASON)
 }
 
 // Network or GitHub-write work runs only on harness rows, which use the host router and never a sandbox executor.
-async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foreground: boolean, customSandbox?: Sandbox, mcp?: HarnessMcpConfig): Promise<unknown> {
+async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foreground: boolean, until: number | null, customSandbox?: Sandbox, mcp?: HarnessMcpConfig): Promise<unknown> {
   const base = (await $.env.get('LITELLM_LOCAL_BASE_URL'))?.replace(/\/+$/, '')
   const table = await loadExecutorTable($)
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1464,10 +1533,10 @@ async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foregrou
       skipped[row.id] = 'recent_failures'
       continue
     }
-    const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, async () => {
+    const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, until, async () => {
       // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
       const startedAt = await clockNow($)
-      return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, mcp), startedAt }
+      return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, until, mcp), startedAt }
     })
     if (attempt.result) {
       await logRoute($, event, row.id, 'network work')
@@ -1536,10 +1605,12 @@ export const register: Register = (on) => {
   retiredAgents = undefined
   harnessViolations = new Set<string>()
   foregroundRows = newRowQueue()
+  interactive = false
   routeTelemetryFailureLogged = false
 
   // Start the first quota read without delaying the session.
   on('session.start', async ($, e, next) => {
+    interactive = e.isInteractive === true
     void quotaRows($)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1552,14 +1623,14 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
   }).catch(($, e, next) => next(e))
 
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
-  // The catch handler sees only the call, so the routing error is kept per call for the refusal to name its cause.
+  // A thrown routing error is kept per call for the refusal to name it; a dropped hook is named by the engine.
   const routeErrors = new WeakMap<object, string>()
   on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
     routeErrors.set(e as object, errorCause(err))
     throw err
-  }) as never).catch(async ($, e) => {
+  }) as never).catch(async ($, e, next) => {
     const original = e as AgentCall
-    const cause = routeErrors.get(original) ?? 'unknown error'
+    const cause = routeErrors.get(original) ?? hookFailure((next as { error?: HookFault }).error)
     // A guard that cannot be evaluated stops the spawn: a refusal is the only exit after the guards pass.
     try {
       const event = newEvent(original)
