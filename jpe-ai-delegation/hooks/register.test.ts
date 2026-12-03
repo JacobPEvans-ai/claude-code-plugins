@@ -3837,6 +3837,11 @@ describe('Antigravity (agy) rung', () => {
     expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('plan')
   })
 
+  test('an empty agy answer names the first stderr line in its fall-through reason', async () => {
+    const w = world({ quota: 1, agyAvailable: true, agyAnswer: '', agyStderr: '\nread_file needs permission\nsecond line' })
+    expect(text(await w.agent())).toContain('agy: agy returned an empty final message (read_file needs permission)')
+  })
+
   test('worktree isolation passes the detached worktree directory to agy', async () => {
     const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy isolated ok' })
     const out = text(await w.agent({ isolation: 'worktree' }))

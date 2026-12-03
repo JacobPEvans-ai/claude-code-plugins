@@ -408,7 +408,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
     } else {
       const text = r.stdout.trim()
       if (text) { end = attemptEnd(false, r, true); return { text } }
-      failure = 'agy returned an empty final message'
+      failure = `agy returned an empty final message${childDetail(r.stderr)}`
     }
   } catch (err) {
     if (isTimeout(err)) {
