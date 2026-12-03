@@ -3920,6 +3920,12 @@ describe('engine contract', () => {
     await printed.invoke('session.start', { cwd: '/workspace', isInteractive: false })
     expect(text(await printed.agent())).toContain('[routed: harness medium-homelab]')
   })
+  test('one session start never carries into the next: a newly registered module waits until its own session says otherwise', async () => {
+    const prompted = world({ env: gateways, harnessAnswer: 'answer' })
+    await prompted.invoke('session.start', { cwd: '/workspace', isInteractive: true })
+    const unstarted = world({ env: gateways, harnessAnswer: 'answer' })
+    expect(text(await unstarted.agent())).toContain('[routed: harness medium-homelab]')
+  })
   test('a hook the engine dropped names why', async () => {
     const w = world({ env: gateways })
     expect(text(await w.dropped({ kind: 'timeout' }))).toContain('(error: the engine cut the router off at a hook time limit)')
