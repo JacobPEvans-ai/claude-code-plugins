@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, EXECUTOR_TABLE, ROUTED_CHILD_TIMEOUT_MS, agyArgv, codexArgv, eligibleRows, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, agyArgv, codexArgv, eligibleRows, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 import type { HarnessMcpConfig } from './lib/policy'
@@ -44,6 +44,9 @@ type World = {
 }
 
 // Exercise the registered hooks with all IO captured; no subprocess or HTTP request escapes the fixture.
+// Only a routed child's limit arms a timer this long.
+const LONG_TIMER_MS = 600_000
+
 function world(w: World = {}) {
   const handlers = new Map<string, { run: Function; caught?: Function }>()
   const on = (event: string, ...args: unknown[]) => {
@@ -120,7 +123,7 @@ function world(w: World = {}) {
         return { message: args.message, id: 'row-1' }
       },
     },
-    clock: { now: async () => { if (w.clockThrows) throw new Error('clock failed'); if (w.clockHangs) return new Promise<number>(() => {}); return clockNow }, after: (delay: number, callback: () => void) => { timers.push({ delay, at: clockNow }); const firesChildTimeout = delay === 1_500_000 && hungChild; if (firesChildTimeout) hungChild = false; if (firesChildTimeout || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < 1_500_000))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) Promise.resolve().then(callback); if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback); return { cancel() { timeoutCallbacks.delete(delay) } } } },
+    clock: { now: async () => { if (w.clockThrows) throw new Error('clock failed'); if (w.clockHangs) return new Promise<number>(() => {}); return clockNow }, after: (delay: number, callback: () => void) => { timers.push({ delay, at: clockNow }); const firesChildTimeout = delay > LONG_TIMER_MS && hungChild; if (firesChildTimeout) hungChild = false; if (firesChildTimeout || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) Promise.resolve().then(callback); if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback); return { cancel() { timeoutCallbacks.delete(delay) } } } },
     ui: { log: (line: string) => logs.push(line) },
     plugin: { name: 'jpe-ai-delegation', root: w.pluginRoot ?? '' },
     fs: {
@@ -253,7 +256,17 @@ function world(w: World = {}) {
   // A streamed child answers from the same fixtures as process.run, in one stdout and one stderr piece. A child whose
   // program is in `holdChild` waits for `releaseChild` (first held, first released) and reads its fixture at release,
   // while the live-count and peak records show how many children of one program ran at the same time.
+  // The child a queued call sleeps on is kept apart from executor children; it ends when returned or when a test ends it.
+  const sleepers: { argv: string[]; returned: boolean; end: () => void }[] = []
   ;($.process as Record<string, unknown>).spawn = (req: { argv: string[]; input?: string; env?: Record<string, string> }) => {
+    if (req.argv[0] === 'sleep') {
+      let end!: () => void
+      const ended = new Promise<void>((resolve) => { end = resolve })
+      const sleeper = { argv: req.argv, returned: false, end }
+      sleepers.push(sleeper)
+      const idle = (async function* () { await ended })()
+      return Object.defineProperties(idle, { return: { value: async () => { sleeper.returned = true; end(); return { done: true, value: undefined } } } })
+    }
     spawned.push(req.argv)
     if (w.runThrows?.includes(req.argv[0])) throw new Error('subprocess failed to start')
     // Harness children of different rows run the same program; the row's model alias keeps their counts separate.
@@ -267,12 +280,12 @@ function world(w: World = {}) {
     const ran: Promise<ChildResult> = hung ? new Promise<never>(() => {})
       : w.holdChild?.includes(req.argv[0]) ? new Promise<ChildResult>((resolve) => {
         heldReleases.push(() => {
-          const r = $.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: 1_500_000 }) as ChildResult
+          const r = $.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as ChildResult
           markEnd()
           resolve(r)
         })
       })
-      : ($.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: 1_500_000 }) as Promise<ChildResult>).then((r) => { markEnd(); return r })
+      : ($.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as Promise<ChildResult>).then((r) => { markEnd(); return r })
     const stream = (async function* () {
       const r = await ran
       if (r.stdout) yield { stream: 'stdout', text: r.stdout }
@@ -280,7 +293,7 @@ function world(w: World = {}) {
       return { code: r.exitCode, signal: r.signal ?? null }
     })()
     // defineProperties, not assignment: the runtime's frozen generator prototype makes an assigned `return` throw.
-    return Object.defineProperties(stream, { result: { value: ran.then((r) => ({ code: r.exitCode, signal: r.signal ?? null })) }, return: { value: async () => { killed.push(req.argv); markEnd(); clockNow += 1_500_000; return { done: true, value: undefined } } } })
+    return Object.defineProperties(stream, { result: { value: ran.then((r) => ({ code: r.exitCode, signal: r.signal ?? null })) }, return: { value: async () => { killed.push(req.argv); markEnd(); clockNow += ROUTED_CHILD_TIMEOUT_MS; return { done: true, value: undefined } } } })
   }
   async function invoke(event: string, e: unknown, core: unknown = { result: { content: [{ text: 'core result' }] } }) {
     const handler = handlers.get(event)!
@@ -291,11 +304,20 @@ function world(w: World = {}) {
     }
   }
   return { agentSpawns, submitted, appended, spawned, killed, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
-    childCounts, childPeaks, timers, releaseChild: () => { heldReleases.shift()?.() }, heldCount: () => heldReleases.length,
+    childCounts, childPeaks, timers, releaseChild: () => { heldReleases.shift()?.() }, heldCount: () => heldReleases.length, sleepers,
+    // The Agent hook's catch handler, called as the engine calls it for a hook it dropped.
+    dropped: (error: { kind: 'throw' | 'timeout'; message?: string }) => handlers.get('tool.call')!.caught!($, { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.' }, Object.assign(async () => ({}), { error })),
     agent: (e: Record<string, unknown> = {}) => invoke('tool.call', { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.', ...e }),
   }
 }
 const text = (r: any): string => r.result.content[0].text
+// The routed result of a detached spawn, as appended to the conversation.
+async function detached(w: ReturnType<typeof world>, e: Record<string, unknown> = {}): Promise<string> {
+  await w.agent({ ...e, run_in_background: true })
+  for (let i = 0; i < 5000 && w.submitted.length === 0; i++) await Promise.resolve()
+  // The first block names the job; the routed text follows the first blank line.
+  return w.appended.join('\n').replace(/^[\s\S]*?\n\n/, '')
+}
 // Claude models are banned for delegated work: a ladder with no answer is refused, never handed to the session.
 const NO_EXECUTOR = 'no non-Claude executor answered; nothing ran'
 const NO_EXECUTOR_REASON = 'no executor answered (Claude terminal rung removed)'
@@ -425,7 +447,7 @@ describe('policy', () => {
     expect(() => harnessArgv('read-only', 'relative/path')).toThrow('absolute directory')
     expect(harnessArgv('workspace-write')).toEqual(['claude', '-p', '--max-turns', '100', '--bare', '--exclude-dynamic-system-prompt-sections', '--no-session-persistence', '--output-format', 'json', '--permission-mode', 'acceptEdits', '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--settings', JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true } })])
     for (const route of Object.values(CODEX)) expect(codexArgv('workspace-write', route, 'gpt-newer-luna', '/tmp/out')[0]).toBe('codex')
-    expect(ROUTED_CHILD_TIMEOUT_MS).toBe(1_500_000)
+    expect(FOREGROUND_ROUTE_LIMIT_MS).toBeLessThan(ENGINE_TOOL_CALL_LIMIT_MS)
   })
   test('MCP server config and allowed tools are appended exactly for both harness sandboxes', () => {
     const mcp: HarnessMcpConfig = {
@@ -2738,8 +2760,8 @@ describe('routed Codex child', () => {
   })
   test('a child still running at the long-run bound is killed and routing goes on', async () => {
     const w = world({ childHangs: true })
-    await w.agent()
-    expect(w.writes.some((s) => s.includes('codex failure: codex exec invocation or output read failed: still running after 1500000 ms'))).toBe(true)
+    await detached(w)
+    expect(w.writes.some((s) => s.includes(`codex failure: codex exec invocation or output read failed: still running after ${ROUTED_CHILD_TIMEOUT_MS} ms`))).toBe(true)
     expect(w.killed.map((argv) => argv[0])).toEqual(['codex'])
     expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'timeout']])
   })
@@ -2757,24 +2779,24 @@ describe('failure reasons', () => {
   })
   test('a harness timeout names the limit and the uncommitted files in the directory it worked in', async () => {
     const w = world({ env: gateways, childHangs: 'claude', gitStatus: ' M src/a.ts\n?? src/b.ts\n' })
-    const result = text(await w.agent())
-    expect(result).toContain('[fell through: homelab-harness: timeout after 25 min ; uncommitted: src/a.ts, src/b.ts]')
+    const result = await detached(w)
+    expect(result).toContain(`[fell through: homelab-harness: timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts]`)
     expect(result.split('\n').at(-1)).toContain('[routed: codex')
     const event = routeEvents(w).at(-1)
-    expect(event.reasons['homelab-harness']).toBe('timeout after 25 min ; uncommitted: src/a.ts, src/b.ts')
+    expect(event.reasons['homelab-harness']).toBe(`timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`)
     // The second harness row is skipped after a slow first row, so it is not a fall-through and gets no reason.
     expect(event.fell_through_from).not.toContain('host-harness')
     expect(w.calls.filter((c) => c.argv[0] === 'git' && c.argv[3] === 'status')).toEqual([{ argv: ['git', '-C', '/workspace', 'status', '--porcelain'], timeoutMs: 5_000 }])
   })
   test('a timeout whose status call prints nothing reports no uncommitted files', async () => {
     const w = world({ env: gateways, childHangs: 'claude' })
-    const result = text(await w.agent())
-    expect(result).toContain('[fell through: homelab-harness: timeout after 25 min ; uncommitted: none]')
-    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe('timeout after 25 min ; uncommitted: none')
+    const result = await detached(w)
+    expect(result).toContain(`[fell through: homelab-harness: timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: none]`)
+    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe(`timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: none`)
   })
   test('a refused ladder with a timeout names the partial work instead of nothing ran', async () => {
     const w = world({ childHangs: true, env: gateways })
-    const result = text(await w.agent())
+    const result = await detached(w)
     expect(result.startsWith('FAIL | router | no non-Claude executor answered; homelab-harness, codex timed out and may have left partial work')).toBe(true)
     expect(result).not.toContain('nothing ran')
     expect(result).toContain('[fell through: ')
@@ -3590,17 +3612,15 @@ describe('foreground executor queue', () => {
     expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
   })
 
-  test('a timed-out first attempt still lets the queued call run and return', async () => {
+  test('a timed-out first attempt never sticks the queue: the queued call still returns', async () => {
     const w = world({ env: gateways, childHangs: 'claude', gatewayAnswer: { small: 'codex answer' } })
     const pa = w.agent({ prompt: 'First task.' })
     const pb = w.agent({ prompt: 'Second task.' })
-    // Each harness attempt is cut off at its time limit; the kill counts toward the row-pace window, so each call
-    // skips its second harness row, and both calls still fall through to Codex and return.
-    expect(text(await pa)).toContain('[routed: codex')
-    expect(text(await pb)).toContain('[routed: codex')
-    expect(w.killed.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-    expect(queuedLines(w).filter((line) => line.executor === 'homelab-harness')).toMatchObject([{ ahead: 1 }])
-    expect(routeEvents(w).filter((line) => line.event === 'outcome' && line.end === 'timeout').map((line) => line.executor)).toEqual(['homelab-harness', 'homelab-harness'])
+    // The cut-off attempt uses up both routes' time, so each is refused by name instead of starting another child.
+    expect(text(await pa)).toContain('the foreground route has no time left')
+    expect(text(await pb)).toContain('the foreground route has no time left')
+    expect(w.killed.filter((argv) => argv[0] === 'claude')).toHaveLength(1)
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toEqual([])
   })
 
   test('a thrown first attempt never sticks the queue: the queued call still runs and answers', async () => {
@@ -3649,20 +3669,38 @@ describe('foreground executor queue', () => {
     expect(w.appended.join('\n')).toContain('second answer')
   })
 
-  test('a queued call arms its own time limit when its attempt starts, not while it waits, and ends ok', async () => {
+  test('a queued attempt gets only the time left on its own route, and holds a sleeping child while it waits', async () => {
     const w = world({ env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
     const pa = w.agent({ prompt: 'First task.' })
     const pb = w.agent({ prompt: 'Second task.' })
     await settle()
-    // The queued call waits past the routed child limit before its attempt ever starts.
-    w.setNow(1_000_000 + ROUTED_CHILD_TIMEOUT_MS + 500_000)
+    expect(w.sleepers.map((s) => s.argv)).toEqual([['sleep', String(FOREGROUND_ROUTE_LIMIT_MS / 1000)]])
+    w.setNow(1_000_000 + 600_000)
     w.releaseChild()
     expect(text(await pa)).toContain('first answer')
     await settle()
-    expect(w.timers.filter((t) => t.delay === ROUTED_CHILD_TIMEOUT_MS).map((t) => t.at)).toEqual([1_000_000, 3_000_000])
+    expect(w.sleepers.map((s) => s.returned)).toEqual([true])
+    // The first attempt arms the whole foreground limit, the queued one only what its route has left.
+    expect(w.timers.filter((t) => t.delay >= FOREGROUND_ROUTE_LIMIT_MS - 600_000).map((t) => t.delay)).toEqual([FOREGROUND_ROUTE_LIMIT_MS, FOREGROUND_ROUTE_LIMIT_MS - 600_000])
     w.releaseChild()
     expect(text(await pb)).toContain('second answer')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome' && line.executor === 'homelab-harness').map((line) => line.end)).toEqual(['ok', 'ok'])
+  })
+
+  test('a queued call whose time ends while it waits is refused by name and leaves the row usable', async () => {
+    const w = world({ env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Third task.': 'third answer' }) })
+    const pa = w.agent({ prompt: 'First task.' })
+    const pb = w.agent({ prompt: 'Second task.' })
+    await settle()
+    for (const sleeper of w.sleepers) sleeper.end()
+    expect(text(await pb)).toContain('the foreground route has no time left')
+    w.releaseChild()
+    expect(text(await pa)).toContain('first answer')
+    await settle()
+    const pc = w.agent({ prompt: 'Third task.' })
+    await settle()
+    w.releaseChild()
+    expect(text(await pc)).toContain('third answer')
+    expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
   })
 
   test('each waiting call logs one queued line with the executor and the calls ahead', async () => {
@@ -3869,5 +3907,13 @@ describe('Antigravity (agy) rung', () => {
     await w.agent()
     expect(w.spawned.filter((argv) => argv[0] === 'agy')).toHaveLength(3)
     expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted', agy: 'recent_failures' } })
+  })
+})
+
+describe('engine contract', () => {
+  test('a hook the engine dropped names why', async () => {
+    const w = world({ env: gateways })
+    expect(text(await w.dropped({ kind: 'timeout' }))).toContain('(error: the engine cut the router off at a hook time limit)')
+    expect(text(await w.dropped({ kind: 'throw', message: 'worker ended' }))).toContain('(error: worker ended)')
   })
 })

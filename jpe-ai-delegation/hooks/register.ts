@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, EXECUTOR_TABLE, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, networkTask, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -36,6 +36,10 @@ const isAbsolutePath = (path: string): boolean => path.startsWith('/')
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)
 // A routing error's text for a refusal and the route log; text that fails the payload guard is withheld.
 const errorCause = (err: unknown): string => { const t = errText(err); return safePayload(t) ? t : 'error text withheld' }
+// The engine's account of a hook it dropped: a time limit, or what the hook threw.
+type HookFault = { kind: 'throw' | 'timeout'; message?: string }
+const hookFailure = (fault: HookFault | undefined): string =>
+  fault?.kind === 'timeout' ? 'the engine cut the router off at a hook time limit' : errorCause(fault?.message ?? 'unknown error')
 const isTimeout = (err: unknown): boolean => errText(err) === 'timeout' || /^still running after \d+ ms$/.test(errText(err))
 
 // A session keeps the PATH it started with, so after a host rebuild its first `codex` can be a store path the new
@@ -505,11 +509,50 @@ async function logQueued($: Engine, executor: Executor, ahead: number): Promise<
   await logDecision($, JSON.stringify({ ts_ms, event: 'queued', executor, ahead }))
 }
 
+const NO_FOREGROUND_TIME = 'the foreground route has no time left; spawn with run_in_background: true'
+
+// A routed child's time limit: its own bound, cut to what is left of a foreground route ending at `until`.
+async function childLimit($: Engine, until: number | null): Promise<number> {
+  const now = until === null ? null : await clockNow($)
+  return until === null || now === null ? ROUTED_CHILD_TIMEOUT_MS : Math.max(0, Math.min(ROUTED_CHILD_TIMEOUT_MS, until - now))
+}
+
+// The engine's own-time budget runs while a hook only awaits a promise and stops while a `$` call is in flight, so a
+// queued call reads a sleeping child until its turn comes or the route's time ends. True when the turn came.
+async function holdForTurn($: Engine, turn: Promise<void>, ms: number): Promise<boolean> {
+  const sleeper = $.process.spawn({ argv: ['sleep', String(Math.ceil(ms / 1000))], input: '', env: { PATH: await childPath($) } })
+  const expired = (async () => {
+    for await (const piece of sleeper) void piece
+    return false
+  })()
+  const came = await Promise.race([turn.then(() => true), expired])
+  if (came) void sleeper.return(undefined as never).catch(() => {})
+  return came
+}
+
 // One attempt on one executor row. Foreground attempts queue per row, first in first out; the detached background
 // path never enters a queue and never makes one wait. The wait callback does not block the queue on the log write.
-function queuedAttempt<T>($: Engine, row: Executor, foreground: boolean, work: () => Promise<T>): Promise<T> {
+async function queuedAttempt<T>($: Engine, row: Executor, foreground: boolean, until: number | null, work: () => Promise<T>): Promise<T> {
   if (!foreground) return work()
-  return foregroundRows.run(row, work, (ahead) => { void logQueued($, row, ahead) })
+  if (foregroundRows.depth(row) === 0) return foregroundRows.run(row, work)
+  const left = await childLimit($, until)
+  let start!: () => void
+  const turn = new Promise<void>((resolve) => { start = resolve })
+  let abandoned = false
+  const done = foregroundRows.run(row, async () => {
+    start()
+    if (abandoned) throw new Error(NO_FOREGROUND_TIME)
+    return work()
+  }, (ahead) => { void logQueued($, row, ahead) })
+  done.catch(() => {})
+  let came = false
+  try {
+    came = await holdForTurn($, turn, left)
+  } finally {
+    abandoned = !came
+  }
+  if (!came) throw new Error(NO_FOREGROUND_TIME)
+  return done
 }
 
 // Context windows of the on-host aliases, read once per session from the local router.
@@ -607,46 +650,52 @@ async function prepareWorktree($: Engine, e: AgentCall): Promise<{ cwd?: string;
   return { cwd }
 }
 
-async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute: Route, sandbox: Sandbox, detail: string): Promise<Attempt> {
+async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute: Route, sandbox: Sandbox, detail: string, until: number | null): Promise<Attempt> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
-  const child = await runCodex($, codexRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
+  const child = await runCodex($, codexRoute, sandbox, e.prompt, limit, cwd)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${route} -> codex ${codexRoute.family} ${codexRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-codex', child.text, `[routed: codex ${codexRoute.family} ${codexRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
-async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string): Promise<Attempt & { notInstalled?: true }> {
+async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string, until: number | null): Promise<Attempt & { notInstalled?: true }> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
-  const child = await runAgy($, agyRoute, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, cwd)
+  const child = await runAgy($, agyRoute, sandbox, e.prompt, limit, cwd)
   if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.notInstalled ? { notInstalled: true } : {}) }
   await logDecision($, `route: ${route} -> agy ${agyRoute.family} ${agyRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family} ${agyRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
-async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, mcp?: HarnessMcpConfig): Promise<Attempt> {
+async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, until: number | null, mcp?: HarnessMcpConfig): Promise<Attempt> {
   const started = await clockNow($)
+  const limit = await childLimit($, until)
+  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
-  const child = await runHarness($, row, sandbox, e.prompt, ROUTED_CHILD_TIMEOUT_MS, isolated.cwd, mcp)
+  const child = await runHarness($, row, sandbox, e.prompt, limit, isolated.cwd, mcp)
   if (!child.text) return { reason: child.reason ?? 'unknown failure' }
   await logDecision($, `route: ${row.id} -> harness ${row.model} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-harness', child.text, `[routed: harness ${row.model}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started, child.usage) }
 }
 
 // The harness rung uses the same sandbox decision as Codex and adds the mandatory bulk-complex tag before dispatch.
-async function runHarnessRung($: Engine, e: AgentCall, row: ExecutorRow, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, mcp?: HarnessMcpConfig): Promise<Attempt> {
+async function runHarnessRung($: Engine, e: AgentCall, row: ExecutorRow, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null, mcp?: HarnessMcpConfig): Promise<Attempt> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedHarness($, e, row, sandbox, mcp)
+  return runRoutedHarness($, e, row, sandbox, until, mcp)
 }
 
 // The one sandbox decision both subscription rungs share: advisory classes, Explore and Plan types, a read-only custom
@@ -659,18 +708,18 @@ function routedSandbox(e: AgentCall, label: Label, customSandbox: Sandbox | unde
 // The Codex rung: classify, pick the sandbox, run. No result on any failure so routing continues, with the reason
 // recorded. The label comes from the shared per-spawn classifier, so a rung that runs after another asks no second
 // classification.
-async function runCodexRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>): Promise<Attempt> {
+async function runCodexRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`)
+  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until)
 }
 
-async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>): Promise<Attempt & { notInstalled?: true }> {
+async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt & { notInstalled?: true }> {
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`)
+  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`, until)
 }
 
 // The routed result the session sees. `counted` carries the usage the executor's own final output reported; without
@@ -1212,6 +1261,8 @@ function startBackground($: Engine, call: AgentCall): unknown {
 // first in first out. The detached background path re-enters without the flag and runs unqueued, as before.
 async function route($: Engine, e: AgentCall, foreground = false): Promise<unknown> {
   const event = newEvent(e)
+  const startedMs = foreground ? await clockNow($) : null
+  const until = startedMs === null ? null : startedMs + FOREGROUND_ROUTE_LIMIT_MS
   // Every exit writes exactly one route line; the route never calls core, so a refusal is a result, not a throw.
   const original = e
   const guards = await routeGuards($, e, event)
@@ -1224,7 +1275,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   } : undefined
   // Network or GitHub-write work can only use the host harness; sandbox executors lack egress and credentials.
   if (networkTask(original.description, original.prompt) || definition?.egress === 'network') {
-    return routeNetwork($, e, event, foreground, customSandbox, mcp)
+    return routeNetwork($, e, event, foreground, until, customSandbox, mcp)
   }
   if (original.run_in_background === true) {
     await logRoute($, event, 'background', 'run_in_background')
@@ -1330,10 +1381,10 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     if (row.transport === 'harness') {
       if (!base) { skipped[executor] = 'not_installed'; continue }
       if (harnessDown) { skipped[executor] = 'failed'; continue }
-      const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, async () => {
+      const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, until, async () => {
         // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
         const startedAt = await clockNow($)
-        return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, mcp), startedAt }
+        return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, until, mcp), startedAt }
       })
       result = attempt.result
       reason = attempt.reason
@@ -1343,12 +1394,12 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         if (startedAt !== null && ended !== null && ended - startedAt >= HARNESS_FALLBACK_MS) harnessDown = true
       }
     } else if (row.transport === 'codex') {
-      const attempt = await queuedAttempt($, row.id, foreground, () => runCodexRung($, e, customSandbox, rungLabel))
+      const attempt = await queuedAttempt($, row.id, foreground, until, () => runCodexRung($, e, customSandbox, rungLabel, until))
       result = attempt.result
       reason = attempt.reason
       if (!result) skipped[executor] = 'failed'
     } else if (row.transport === 'agy') {
-      const attempt = await queuedAttempt($, row.id, foreground, () => runAgyRung($, e, customSandbox, rungLabel))
+      const attempt = await queuedAttempt($, row.id, foreground, until, () => runAgyRung($, e, customSandbox, rungLabel, until))
       result = attempt.result
       reason = attempt.reason
       if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
@@ -1360,7 +1411,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       // The local rung's chat call and size gate, under the row's router model; never code or tool work. A prompt whose
       // estimate exceeds 60% of the model's window, or a model with no known window, is skipped.
       const fits = textOnly && base ? ((await localModelWindows($, base))[row.model!] ?? 0) * 0.6 >= estimateTokens(e.prompt) : false
-      const out = fits ? await queuedAttempt($, row.id, foreground, () => runLocal($, e, base!, row.model!, TEXT_EXECUTOR_TIMEOUT_MS)) : undefined
+      const out = fits ? await queuedAttempt($, row.id, foreground, until, () => runLocal($, e, base!, row.model!, TEXT_EXECUTOR_TIMEOUT_MS)) : undefined
       if (out && hasChatTemplateLeak(out.text)) {
         $.ui.log('ai-delegation: router-chat failed: answer contains chat-template syntax')
         await logDecision($, 'router-chat failure: answer contains chat-template syntax')
@@ -1376,7 +1427,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     } else if (recentFailures(outcomes ??= await jobOutcomes($, now), executor, repo, now)) {
       skipped[executor] = 'recent_failures'
     } else {
-      const run = await queuedAttempt($, row.id, foreground, () => runSandboxExecutor($, e, repo, row.tool!, executor))
+      const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
       if (run.record) event.jobs.push(run.record)
       if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
       if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
@@ -1406,7 +1457,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
 }
 
 // Network or GitHub-write work runs only on harness rows, which use the host router and never a sandbox executor.
-async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foreground: boolean, customSandbox?: Sandbox, mcp?: HarnessMcpConfig): Promise<unknown> {
+async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foreground: boolean, until: number | null, customSandbox?: Sandbox, mcp?: HarnessMcpConfig): Promise<unknown> {
   const base = (await $.env.get('LITELLM_LOCAL_BASE_URL'))?.replace(/\/+$/, '')
   const table = await loadExecutorTable($)
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1429,10 +1480,10 @@ async function routeNetwork($: Engine, e: AgentCall, event: RouteEvent, foregrou
       skipped[row.id] = 'recent_failures'
       continue
     }
-    const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, async () => {
+    const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, until, async () => {
       // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
       const startedAt = await clockNow($)
-      return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, mcp), startedAt }
+      return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, until, mcp), startedAt }
     })
     if (attempt.result) {
       await logRoute($, event, row.id, 'network work')
@@ -1517,14 +1568,14 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
   }).catch(($, e, next) => next(e))
 
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
-  // The catch handler sees only the call, so the routing error is kept per call for the refusal to name its cause.
+  // A thrown routing error is kept per call for the refusal to name it; a dropped hook is named by the engine.
   const routeErrors = new WeakMap<object, string>()
   on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
     routeErrors.set(e as object, errorCause(err))
     throw err
-  }) as never).catch(async ($, e) => {
+  }) as never).catch(async ($, e, next) => {
     const original = e as AgentCall
-    const cause = routeErrors.get(original) ?? 'unknown error'
+    const cause = routeErrors.get(original) ?? hookFailure((next as { error?: HookFault }).error)
     // A guard that cannot be evaluated stops the spawn: a refusal is the only exit after the guards pass.
     try {
       const event = newEvent(original)
