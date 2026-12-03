@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.87.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.2...v6.87.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep routes inside the engine's hook limits ([#974](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/974)) ([f9c1024](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f9c10243a77d61fb91885bc693577175d6d8dd1d))
+* **jpe-ai-delegation:** keep waited-on routes inside the engine's hook limits ([d8bc354](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d8bc3544c0a9c5918531db6d2f2399d3b4be2e3f))
+* **jpe-ai-delegation:** run a spawn with no background flag in the background ([84f33df](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/84f33df0c01481a3bc4510d29eceac50ef5cc9be))
+
 ## [6.87.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.1...v6.87.2) (2026-12-03)
 
 
