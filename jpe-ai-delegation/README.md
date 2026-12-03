@@ -52,8 +52,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/jpe-ai-delegation
+```text
+/plugin install jpe-ai-delegation --marketplace JacobPEvans-ai/claude-code-plugins
 ```
 
 ## Usage
