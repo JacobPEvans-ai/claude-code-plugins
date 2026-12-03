@@ -3911,6 +3911,15 @@ describe('Antigravity (agy) rung', () => {
 })
 
 describe('engine contract', () => {
+  test('a spawn that omits run_in_background runs in the background at a prompt and is waited on without one', async () => {
+    const prompted = world({ env: gateways, harnessAnswer: 'answer' })
+    await prompted.invoke('session.start', { cwd: '/workspace', isInteractive: true })
+    expect(text(await prompted.agent())).toContain('Started background job bg-')
+    expect(text(await prompted.agent({ run_in_background: false }))).toContain('[routed: harness medium-homelab]')
+    const printed = world({ env: gateways, harnessAnswer: 'answer' })
+    await printed.invoke('session.start', { cwd: '/workspace', isInteractive: false })
+    expect(text(await printed.agent())).toContain('[routed: harness medium-homelab]')
+  })
   test('a hook the engine dropped names why', async () => {
     const w = world({ env: gateways })
     expect(text(await w.dropped({ kind: 'timeout' }))).toContain('(error: the engine cut the router off at a hook time limit)')

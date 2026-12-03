@@ -21,9 +21,10 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
   every result and route line names each tried-and-failed executor with its reason; an
   `agent.spawn` hook denies tool-started and teammate subagent spawns
-- **Time limits** - A waited-on route ends inside the engine's `tool.call` limit: each attempt gets only the time its
-  route has left, a queued call holds for its row, and a route out of time, or a hook the engine dropped, says so in
-  the refusal
+- **Background and time limits** - A spawn that omits `run_in_background` runs in the background where a person is at
+  the prompt, as the Agent tool states, and is waited on in a `-p` or SDK run. A waited-on route ends inside the
+  engine's `tool.call` limit: each attempt gets only the time its route has left, a queued call holds for its row, and
+  a route out of time, or a hook the engine dropped, says so in the refusal. Network work is always waited on
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing

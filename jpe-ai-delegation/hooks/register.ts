@@ -108,6 +108,8 @@ let localWindows: Promise<Record<string, number | undefined>> | undefined
 let executorTable: Promise<ExecutorRow[]> | undefined
 let retiredAgents: Promise<Map<string, string>> | undefined
 let backgroundJobs = 0
+// Whether a person is at the prompt, as the session reports at its start.
+let interactive = false
 let harnessViolations = new Set<string>()
 // Foreground attempts wait per executor row inside this hook process; register() resets the queues with the session.
 let foregroundRows = newRowQueue()
@@ -1277,7 +1279,9 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   if (networkTask(original.description, original.prompt) || definition?.egress === 'network') {
     return routeNetwork($, e, event, foreground, until, customSandbox, mcp)
   }
-  if (original.run_in_background === true) {
+  // An omitted flag means what the engine's Agent tool says it means: background, where a person is at the prompt. A
+  // `-p` or SDK run ends with its answer, so there the spawn is waited on.
+  if (original.run_in_background ?? interactive) {
     await logRoute($, event, 'background', 'run_in_background')
     return startBackground($, original)
   }
@@ -1552,10 +1556,12 @@ export const register: Register = (on) => {
   retiredAgents = undefined
   harnessViolations = new Set<string>()
   foregroundRows = newRowQueue()
+  interactive = false
   routeTelemetryFailureLogged = false
 
   // Start the first quota read without delaying the session.
   on('session.start', async ($, e, next) => {
+    interactive = e.isInteractive === true
     void quotaRows($)
     return next(e)
   }).catch(($, e, next) => next(e))
