@@ -306,7 +306,7 @@ const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no harness executor answer
 const TRACKER_MCP_SERVERS = 'mcpServers:\n  - tracker: { type: stdio, command: /usr/bin/tracker }'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
 const AGY_LADDER = 'agy: not installed'
-const errorRefusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`
+const errorRefusedText = (cause: string) => `FAIL | router | ${NO_EXECUTOR} (error: ${cause})\n\n[routing stopped]`
 const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}]\n\n[routing stopped]`
 const networkRefusedText = `FAIL | router | ${NETWORK_NO_EXECUTOR}\n\n[routing stopped]`
 const refusedRoute = { chosen: 'stopped', reason: NO_EXECUTOR_REASON }
@@ -3343,8 +3343,8 @@ describe('route telemetry failures', () => {
     const w = world({ env: gateways, envThrows: 'LITELLM_LOCAL_BASE_URL' })
     const result = await w.agent(call) as any
     expect(w.nextCalls).toEqual([])
-    expect(text(result)).toBe(errorRefusedText)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON })
+    expect(text(result)).toBe(errorRefusedText('environment read failed'))
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON, error: 'environment read failed' })
   })
   test('an error before guard completion still stops a prohibited payload', async () => {
     let firstRead = true
@@ -3373,7 +3373,7 @@ describe('route telemetry failures', () => {
       },
     }
     const w = world()
-    expect(text(await w.invoke('tool.call', call))).toContain('routing failed closed')
+    expect(text(await w.invoke('tool.call', call))).toContain('routing failed closed (error: model read failed)')
     expect(w.nextCalls).toHaveLength(0)
   })
   test('a rejected clock never turns a stop into a rejection, and the route line is still written', async () => {
@@ -3608,8 +3608,8 @@ describe('foreground executor queue', () => {
     const pa = w.agent({ prompt: 'First task.', isolation: 'worktree' })
     const pb = w.agent({ prompt: 'Second task.' })
     // The first call's attempt dies before any child starts; its route is refused, and the queued call takes the row.
-    expect(text(await pa)).toBe(errorRefusedText)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON })
+    expect(text(await pa)).toBe(errorRefusedText('subprocess failed to start'))
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON, error: 'subprocess failed to start' })
     expect(text(await pb)).toContain('second answer')
     expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(1)
     expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
