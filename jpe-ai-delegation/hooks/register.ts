@@ -34,6 +34,8 @@ const QUOTA_TOKEN_MAX_BYTES = 4096
 const isAbsolutePath = (path: string): boolean => path.startsWith('/')
 // A caught error's own text on one bounded line, so the decision log tells a failed spawn from a bad answer.
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)
+// A routing error's text for a refusal and the route log; text that fails the payload guard is withheld.
+const errorCause = (err: unknown): string => { const t = errText(err); return safePayload(t) ? t : 'error text withheld' }
 const isTimeout = (err: unknown): boolean => errText(err) === 'timeout' || /^still running after \d+ ms$/.test(errText(err))
 
 // A session keeps the PATH it started with, so after a host rebuild its first `codex` can be a store path the new
@@ -1002,6 +1004,7 @@ type RouteEvent = {
   skipped: Record<string, SkipReason>; jobs: JobRecord[]
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
   retry_after_ms?: number
+  error?: string
 }
 
 // One line naming every executor that was tried before the one that answered, each with its failure reason.
@@ -1514,16 +1517,23 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
   }).catch(($, e, next) => next(e))
 
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
-  on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true) as never).catch(async ($, e) => {
+  // The catch handler sees only the call, so the routing error is kept per call for the refusal to name its cause.
+  const routeErrors = new WeakMap<object, string>()
+  on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
+    routeErrors.set(e as object, errorCause(err))
+    throw err
+  }) as never).catch(async ($, e) => {
     const original = e as AgentCall
+    const cause = routeErrors.get(original) ?? 'unknown error'
     // A guard that cannot be evaluated stops the spawn: a refusal is the only exit after the guards pass.
     try {
       const event = newEvent(original)
+      event.error = cause
       const guards = await routeGuards($, original, event)
       if (!guards.allowed) return guards.result
-      return refuse($, original, event, NO_EXECUTOR, NO_EXECUTOR_AFTER_ERROR_REASON)
-    } catch {
-      return failure(original, 'routing failed closed')
+      return refuse($, original, event, `${NO_EXECUTOR} (error: ${cause})`, NO_EXECUTOR_AFTER_ERROR_REASON)
+    } catch (err) {
+      return failure(original, `routing failed closed (error: ${errorCause(err)})`)
     }
   })
 
