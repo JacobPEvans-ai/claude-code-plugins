@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.87.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.1...v6.87.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** name agy's own message when it answers nothing ([#972](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/972)) ([033161b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/033161b95f0643cf08ef3770ed74b6abdab694aa))
+
+## [6.87.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.87.0...v6.87.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** name the routing error in fail-closed refusals ([#970](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/970)) ([a7fee7a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a7fee7a72b8bf9b42becb206bb0b01bc3956d708))
+
 ## [6.87.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.86.4...v6.87.0) (2026-12-01)
 
 
