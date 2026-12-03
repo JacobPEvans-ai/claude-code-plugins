@@ -218,9 +218,13 @@ export function newestModel(cacheText: string, family: string): string | undefin
   return found[0]?.slug
 }
 
-// One wall-clock budget for the routed `codex exec` child: measured local coding runs ran up to 1,192 s, so a routed
-// task gets 25 minutes.
+// The wall-clock limit of one routed child on the detached path, sized for a long coding run.
 export const ROUTED_CHILD_TIMEOUT_MS = 1_500_000
+// The engine fails a `tool.call` hook once its `$` calls have held it this long in all. Its types state the figure in
+// prose only, so it is written here once and every foreground limit derives from it.
+export const ENGINE_TOOL_CALL_LIMIT_MS = 1_200_000
+// A foreground route ends a minute inside the engine's limit, to log and return its answer or refusal.
+export const FOREGROUND_ROUTE_LIMIT_MS = ENGINE_TOOL_CALL_LIMIT_MS - 60_000
 
 // The only way to build a `codex exec` command. Reject mismatched families and unsupported efforts;
 // a missing model throws too, because `codex` would then fall back to its configured default.
