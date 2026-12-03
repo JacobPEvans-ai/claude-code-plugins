@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.0...jpe-ai-delegation-v1.39.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** name the routing error in fail-closed refusals ([#970](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/970)) ([a7fee7a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a7fee7a72b8bf9b42becb206bb0b01bc3956d708))
+
 ## [1.39.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.38.2...jpe-ai-delegation-v1.39.0) (2026-12-01)
 
 
