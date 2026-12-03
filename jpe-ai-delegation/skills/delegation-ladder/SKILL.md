@@ -125,6 +125,9 @@ decision to `~/.claude/ai-delegation.log`:
    When an eligible executor was skipped for `recent_failures`, the refusal
    ends with `Retry after <time>.` (the earliest such executor's cooldown
    end, ISO 8601 UTC) and the route line carries `retry_after_ms`.
+   When routing itself threw, the refusal ends with `(error: <cause>)` and
+   the route line carries `error`; error text that fails the payload guard
+   reads `error text withheld`.
    Every routed result carries a `[fell through: <executor>: <reason>; ...]`
    line directly above its footer when earlier executors were tried, and the
    route line carries the same `reasons` map keyed by executor. Only
