@@ -519,8 +519,9 @@ async function childLimit($: Engine, until: number | null): Promise<number> {
   return until === null || now === null ? ROUTED_CHILD_TIMEOUT_MS : Math.max(0, Math.min(ROUTED_CHILD_TIMEOUT_MS, until - now))
 }
 
-// The engine's own-time budget runs while a hook only awaits a promise and stops while a `$` call is in flight, so a
-// queued call reads a sleeping child until its turn comes or the route's time ends. True when the turn came.
+// The engine's own-time budget runs while a hook only awaits a promise. It stops while a `$` call is in flight, a
+// `$.clock` wait excepted, so a queued call reads a sleeping child, never a timer alone, until its turn comes or the
+// route's time ends. True when the turn came.
 async function holdForTurn($: Engine, turn: Promise<void>, ms: number): Promise<boolean> {
   const sleeper = $.process.spawn({ argv: ['sleep', String(Math.ceil(ms / 1000))], input: '', env: { PATH: await childPath($) } })
   const expired = (async () => {
