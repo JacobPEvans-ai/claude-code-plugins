@@ -26,8 +26,9 @@ Generic delegation guidance, model review, and autonomous maintenance workflows.
 This plugin is specific to the maintainer's own setup and is not intended for general use.
 
 - **Type**: Skill-based plugin
-- **Skills**: `/delegation-ladder`, `/semaphore-converge`
-- **Purpose**: Apply the maintainer-specific executor ladder, eligibility rules, and verification steps, and the Semaphore converge-agent caller contract
+- **Skills**: `/delegation-ladder`, `/semaphore-converge`, `/ask-clerk`
+- **Purpose**: Apply the maintainer-specific executor ladder, eligibility rules and verification steps, plus the
+  Semaphore converge-agent and app-clerk caller contracts
 
 ### codeql-resolver
 
@@ -59,7 +60,7 @@ Local Git standards and troubleshooting.
 
 - **Type**: Command/Skill-based plugin
 - **Skills**: `/git-workflow-standards`, `/troubleshoot-rebase`, `/troubleshoot-precommit`, `/troubleshoot-worktree`, `/pre-commit-architecture`
-- **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 ### github-workflows
 
@@ -242,7 +243,7 @@ See individual plugin READMEs for specific details. General contribution guideli
 
 1. Fork the repository
 2. Follow the
-   [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
+   [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
    to create a feature branch.
 3. Follow conventional commits: `feat(plugin): description`
 4. Sign your commits (GPG required)

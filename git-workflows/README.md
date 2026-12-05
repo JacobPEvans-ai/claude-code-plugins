@@ -2,7 +2,7 @@
 
 Claude Code plugin for local Git standards and troubleshooting.
 
-For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 For PR readiness and rebase-merge workflows, see the `github-workflows` plugin
 (`/refresh-repo`, `/rebase-pr`).
 
