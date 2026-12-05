@@ -3,7 +3,7 @@ name: track-followups
 description: "Record triaged follow-up work where it'll be seen: create the item in Vikunja or Zammad (incidents), deduplicating first and reporting the id. Use when session work outlives it or items were triaged elsewhere. Never opens a GitHub issue."
 license: Apache-2.0
 metadata:
-  version: 1.1.0
+  version: 1.2.0
   author: dryvist homelab
   hermes:
     category: workflow
@@ -46,11 +46,16 @@ is a plain URL each way; there is no integration to configure.
 
 ## Procedure
 
-### 1. Confirm the tooling is there
+### 1. Confirm the route is there
 
-Check for `mcp__vikunja__*` and `mcp__zammad__*` before anything else. Zammad is
-attached only where its work happens, so in most repositories reach it over REST
-instead. It reads `ZAMMAD_URL` (already ending in `/api/v1`) and
+Every tracker call goes through the app's clerk with the `ask-clerk` skill
+(jpe-ai-delegation): `agent-vikunja-clerk` for work items, `agent-zammad-clerk` for
+incidents. Never call `mcp__vikunja__*` tools or the Vikunja API directly. The clerk
+deduplicates, resolves the project, writes, and reads the write back, so steps 2 to 4
+are one request each, sent through `ask-clerk`.
+
+When the router answers `400` unknown model for `agent-zammad-clerk`, that clerk is
+switched off: reach Zammad over REST instead. It reads `ZAMMAD_URL` (already ending in `/api/v1`) and
 `ZAMMAD_HTTP_TOKEN` from the environment, for example a `.env` file loaded into
 the shell. Never print the token:
 
@@ -80,9 +85,9 @@ for a local session to file, and create nothing.
 Search the destination for an existing open item covering the same thing.
 
 ```text
-tracker:   mcp__vikunja__vikunja_tasks  { subcommand: "list", allProjects: true,
-                                          search: "<distinctive phrase>", filter: "done = false" }
-incidents: mcp__zammad__zammad_search_tickets   (or the REST search in step 1)
+tracker:   ask-clerk vikunja: "List open tasks about <distinctive phrase>."
+incidents: ask-clerk zammad:  "List open tickets about <distinctive phrase>."
+           (or the REST search in step 1 when that clerk is off)
 ```
 
 A match means **update it** — add a comment carrying the new evidence — rather than
@@ -92,9 +97,10 @@ unchecked list as deduplicated.
 
 ### 3. Resolve the destination project
 
-Discover it, do not hard-code it: `mcp__vikunja__vikunja_projects { subcommand:
-"list", search: "<project name>" }`. Project identifiers differ per install and per
-person, and a hard-coded one silently files work into someone else's board.
+Name the project in plain words in the create request; the clerk resolves the name
+to an id from its own tool output and refuses an ambiguous one. Never pass a
+hard-coded project id: identifiers differ per install and per person, and a
+hard-coded one silently files work into someone else's board.
 
 Ask the user which project when the search is ambiguous and no default is
 configured for the session.
@@ -102,14 +108,13 @@ configured for the session.
 ### 4. Create the item
 
 ```text
-mcp__vikunja__vikunja_tasks {
-  subcommand: "create",
-  projectId:  <resolved>,
-  title:      "<imperative, specific — the change, not the symptom>",
-  description: "<what, why it matters, what was already tried, and the URL of the
-                PR / ticket / plan file it came from>"
-}
+ask-clerk vikunja: "Create a task in project <name>. Title: <imperative, specific —
+  the change, not the symptom>. Description: <what, why it matters, what was already
+  tried, and the URL of the PR / ticket / plan file it came from>."
 ```
+
+The task exists only when the reply has `status` `ok` and a `readback`; report the id
+from `ids`.
 
 Title rules: imperative and specific enough to act on cold — "Fix stale
 `agent-validated` status after a force-push", not "CI thing". Description carries

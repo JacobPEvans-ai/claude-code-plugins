@@ -341,6 +341,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   let failure: string | undefined
   let reason: string | undefined
   let end: AttemptEnd = 'failed'
+  let startedMs: number | null = null
   try {
     const temporary = await $.process.run(['mktemp'], { timeoutMs: 5_000 })
     const temporaryPath = temporary.stdout.trim()
@@ -353,6 +354,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
       const model = (await $.fs.exists(cache)) ? newestModel((await $.fs.read(cache)) as string, codexRoute.family) : undefined
       const argv = codexArgv(sandbox, codexRoute, model, outputFile)
       if (cwd) argv.splice(2, 0, '-C', cwd)
+      startedMs = await clockNow($)
       const r = await runChild($, argv, prompt, timeoutMs, { PATH: await childPath($) })
       if (r.signal) {
         end = attemptEnd(false, r, false)
@@ -381,7 +383,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
         // A cleanup failure must not replace the Codex result.
       }
     }
-    await logExecutorOutcome($, 'codex', end)
+    await logExecutorOutcome($, 'codex', end, startedMs)
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Codex failed: ${why}`)
@@ -401,10 +403,12 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   let failure: string | undefined
   let reason: string | undefined
   let end: AttemptEnd = 'failed'
+  let startedMs: number | null = null
   try {
     const workDir = cwd ?? await $.session.cwd()
     const argv = agyArgv(sandbox, agyRoute, prompt, workDir)
     const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
+    startedMs = await clockNow($)
     const r = await runChild($, childArgv, '', timeoutMs, { PATH: path })
     if (r.signal) {
       end = attemptEnd(false, r, false)
@@ -425,7 +429,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
     }
     failure = `agy invocation failed: ${errText(err)}`
   } finally {
-    await logExecutorOutcome($, 'agy', end)
+    await logExecutorOutcome($, 'agy', end, startedMs)
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Antigravity failed: ${why}`)
@@ -440,11 +444,13 @@ async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt:
   let failure: string | undefined
   let reason: string | undefined
   let end: AttemptEnd = 'failed'
+  let startedMs: number | null = null
   try {
     const base = await $.env.get('LITELLM_LOCAL_BASE_URL')
     const env = harnessEnv(row, base, await childPath($))
     const argv = harnessArgv(sandbox, cwd ?? await $.session.cwd(), mcp)
     const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
+    startedMs = await clockNow($)
     const result = await runChild($, childArgv, prompt, timeoutMs, env)
     if (result.signal) {
       end = attemptEnd(false, result, false)
@@ -479,7 +485,7 @@ async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt:
     }
     failure = `harness invocation failed: ${errText(error)}`
   } finally {
-    await logExecutorOutcome($, row.id, end)
+    await logExecutorOutcome($, row.id, end, startedMs)
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: harness failed: ${why}`)
@@ -487,10 +493,11 @@ async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt:
   return { reason: reason ?? boundedReason(why) }
 }
 
-// Attempt outcomes use only the row id, result class and hook clock; prompt and answer text stay out of the log.
-async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd): Promise<void> {
+// Attempt outcomes use only the row id, result class, hook clock and run duration; prompt and answer text stay out of the log.
+async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null): Promise<void> {
   const ended_ms = await clockNow($)
-  await logDecision($, JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms }))
+  const duration_ms = startedMs !== null && ended_ms !== null && ended_ms >= startedMs ? ended_ms - startedMs : undefined
+  await logDecision($, JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(duration_ms === undefined ? {} : { duration_ms }) }))
 }
 
 // Append-only decision log; `tee -a` keeps parallel hooks from dropping each other's lines. Every step is bounded by
@@ -1020,6 +1027,8 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
       const state = record ? await jobStatus($, record.job, JOB_STATUS_TIMEOUT_MS) : undefined
       if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
+      // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
+      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${record.job}`) }
       return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
     const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }

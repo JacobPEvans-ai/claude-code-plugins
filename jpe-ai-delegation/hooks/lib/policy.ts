@@ -90,10 +90,12 @@ export const mandatoryLabel = (text: string): Label | undefined => /\b(auth(?:en
 // Words that keep a brief off the public sandbox rows even in a verified public repository; labelling stays with
 // mandatoryLabel.
 export const credentialBrief = (text: string): boolean => /\b(auth(?:entication|orization)?|secrets?|credentials?|tokens?|passwords?|keys?)\b/i.test(text)
-export const forbiddenModel = (model: string | undefined): boolean => /(?:^|[-/\s])(sonnet|opus|fable)(?:$|[-/\s\d])/i.test(model ?? '')
+// One alternation built from the single list drives both checks, so they cannot drift; the names are plain words.
+const CLAUDE_MODEL_PATTERN = CLAUDE_MODEL_NAMES.join('|')
+export const forbiddenModel = (model: string | undefined): boolean => new RegExp(`(?:^|[-/\\s])(${CLAUDE_MODEL_PATTERN})(?:$|[-/\\s\\d])`, 'i').test(model ?? '')
 // Stricter, for an executor row's model only: any spelling that contains a Claude model name once case and every
 // non-alphanumeric are removed. Over-blocking an odd router name is the safe direction; agent type names keep forbiddenModel.
-export const forbiddenRowModel = (model: string | undefined): boolean => /sonnet|opus|fable|haiku|claude/.test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+export const forbiddenRowModel = (model: string | undefined): boolean => new RegExp(`${CLAUDE_MODEL_PATTERN}|claude`).test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
 // A harness alias must never address a Claude or Anthropic model, including provider-qualified and case-varied names.
 export const forbiddenHarnessModel = (model: string | undefined): boolean => {
   const name = (model ?? '').toLowerCase()
@@ -438,15 +440,22 @@ export function mergeExecutorRows(base: readonly ExecutorRow[], override: unknow
 
 export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed' | 'failed' | 'violation' | 'recent_failures' | 'budget_unknown' | 'budget_spent' | 'quota_unknown'
 
-// How a sandbox job ended, from the dispatcher's `status`: `end` decides, and `duration` (whole seconds the job ran)
-// only dates the end.
+// How a sandbox job ended, from the dispatcher's `status`: an `end` in JOB_ENDS decides; otherwise `state` maps to an
+// end: `succeeded` with a non-empty `pr` is `pr_opened`, with an empty one `no_commit`; `failed` and `timeout` map to
+// themselves; `cancelled` and `cancelling` map to `cancelled`; `running` and anything else are no end yet. `duration`
+// (whole seconds the job ran) only dates the end.
 export const JOB_ENDS = ['pr_opened', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
 export type JobState = { end: JobEnd; duration_ms?: number }
 export function jobState(status: unknown): JobState | undefined {
-  const { end, duration } = (status ?? {}) as { end?: unknown; duration?: unknown }
-  if (!(JOB_ENDS as readonly unknown[]).includes(end)) return undefined
-  return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: end as JobEnd, duration_ms: duration * 1000 } : { end: end as JobEnd }
+  const { end, state, pr, duration } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown }
+  let ended: JobEnd | undefined
+  if ((JOB_ENDS as readonly unknown[]).includes(end)) ended = end as JobEnd
+  else if (state === 'succeeded') ended = typeof pr === 'string' && pr !== '' ? 'pr_opened' : 'no_commit'
+  else if (state === 'failed' || state === 'timeout') ended = state
+  else if (state === 'cancelled' || state === 'cancelling') ended = 'cancelled'
+  if (ended === undefined) return undefined
+  return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: ended, duration_ms: duration * 1000 } : { end: ended }
 }
 // `started_ms` is the hook's clock just before `zcode-job start`, so it is at or before the job's real start.
 export type JobRecord = { job: string; repo: string; executor: Executor; started_ms: number }

@@ -1,0 +1,73 @@
+---
+name: ask-clerk
+description: Use for every question or change in a homelab app that has a clerk (Vikunja, YouTrack, Zammad and others). Never touch the app directly; ask the router's agent-APP-clerk model in plain words and get one compact JSON reply.
+---
+
+# Ask a clerk
+
+Every app in the maintainer's estate has a clerk: the router model
+`agent-<app>-clerk`, such as `agent-vikunja-clerk`, `agent-youtrack-clerk` or
+`agent-zammad-clerk`. The clerk holds the only credential for its app and runs
+on the homelab's own models. Claude Code, Codex, Antigravity, Hermes and a
+person in the router's chat UI all ask it the same way. This skill is the whole
+caller contract for every clerk and must work loaded alone. Only the app name
+changes from one clerk to the next.
+
+## Never
+
+- Never call the app's REST API, its MCP tools or its web UI yourself, and never
+  read or ask for the app's token. The clerk holds the only one.
+- Never borrow another caller's router key. Your key decides which clerk role
+  answers you.
+- Never retry a `refused` request with other wording, and never reach the app
+  another way after `unavailable`. Report it.
+- Never bundle several searches or changes into one request.
+
+## How to call it
+
+One request per call, with the `ask-agent` command (nix-ai; on `PATH`). It
+sends the request to the router model `agent-<app>-clerk` with a fresh
+`[caller: …; request: …]` label line, and it checks the reply against the
+clerk envelope schema, so a malformed reply never reaches you as data.
+
+```sh
+ASK_AGENT_CALLER=<harness> ask-agent <app>-clerk "<request in plain words>"
+```
+
+By default the call goes through the workstation's local proxy and runs as the
+proxy's own router caller. To call as your own caller, set `ASK_AGENT_URL` to
+the shared router and `ASK_AGENT_TOKEN` to your caller's router key, injected
+for that one command by your secret-store run wrapper. Your key decides which
+clerk role answers you. Never print the key.
+
+Put any comment or field text in the request exactly as it should appear.
+
+## Reading the answer
+
+One JSON object, every key always present:
+
+| Key | Meaning |
+| --- | --- |
+| `status` | `ok`; `refused` (your role cannot do it, nothing changed); `error` (ambiguous or failed, nothing changed); `unavailable` (the app or a tool is down) |
+| `outcome` | One sentence naming what the clerk did and the record ids it touched |
+| `ids` | The record ids the request is about, as strings. Count these; the outcome never states a count. |
+| `items` | Matching records as flat objects: id, title and the fields asked for. At most 50. |
+| `readback` | After a write, the fields read back from the app; `null` when nothing was written |
+| `error` | `null`, or `{"code", "message"}` when status is not `ok` |
+
+- A write is done only when `status` is `ok` and `readback` shows the fields you
+  asked for. Report the ids from the reply, never ids you typed.
+- A list stops at 50 records. When the outcome says more match, narrow the
+  request by project, label or date; do not ask for the rest.
+- Exit 1 prints the HTTP status. `401` or `403` means your router key does not
+  hold that clerk: report it. `400` naming an unknown model means that clerk is
+  switched off on this router: report it; there is no fallback path to the app.
+  A `5xx` or a timeout usually means the request did too much for the clerk's
+  time limit: split it into one request per topic or record once, then report.
+- Exit 2 prints an error envelope with code `malformed_envelope`: the clerk did
+  not answer in its contract. Send a smaller request once, then report.
+
+## From the router's chat UI
+
+A person can pick `agent-<app>-clerk` as the model in the router's chat UI and
+send the same requests, one per message.
