@@ -24,7 +24,8 @@ bring-up order, verification, and common failure modes.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/openbao
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install openbao@jacobpevans-cc-plugins
 ```
 
 ## Usage

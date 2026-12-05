@@ -12,7 +12,8 @@ Repository conventions for Cribl Stream and Edge packs.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/cribl
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install cribl@jacobpevans-cc-plugins
 ```
 
 ## Usage

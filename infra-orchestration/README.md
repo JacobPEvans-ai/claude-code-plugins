@@ -11,7 +11,8 @@ Claude Code plugin for cross-repo infrastructure orchestration across Terraform 
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/infra-orchestration
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install infra-orchestration@jacobpevans-cc-plugins
 ```
 
 ## Usage

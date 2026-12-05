@@ -17,7 +17,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/project-standards
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install project-standards@jacobpevans-cc-plugins
 ```
 
 ## Usage

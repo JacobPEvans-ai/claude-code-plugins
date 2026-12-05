@@ -21,7 +21,8 @@ No manual invocation required. All hooks activate automatically:
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/git-guards
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install git-guards@jacobpevans-cc-plugins
 ```
 
 ## License

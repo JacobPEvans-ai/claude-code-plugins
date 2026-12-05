@@ -12,7 +12,8 @@ Repository conventions for Splunk apps, packages, pipelines, and deployment auto
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/splunk
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install splunk@jacobpevans-cc-plugins
 ```
 
 ## Usage

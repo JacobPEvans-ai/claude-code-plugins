@@ -126,27 +126,28 @@ Dispatches browser and UI test work to specialized testing agents.
 ### From Marketplace
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/<plugin-name>
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install <plugin-name>@jacobpevans-cc-plugins
 ```
 
 **Available plugins**:
 
-- `jacobpevans-cc-plugins/ai-cli-harness-better-practices`
-- `jacobpevans-cc-plugins/ai-delegation`
-- `jacobpevans-cc-plugins/attention-notify`
-- `jacobpevans-cc-plugins/code-standards`
-- `jacobpevans-cc-plugins/codeql-resolver`
-- `jacobpevans-cc-plugins/content-guards`
-- `jacobpevans-cc-plugins/git-guards`
-- `jacobpevans-cc-plugins/git-workflows`
-- `jacobpevans-cc-plugins/github-workflows`
-- `jacobpevans-cc-plugins/homelab-ops`
-- `jacobpevans-cc-plugins/infra-orchestration`
-- `jacobpevans-cc-plugins/infra-standards`
-- `jacobpevans-cc-plugins/jpe-ai-delegation`
-- `jacobpevans-cc-plugins/process-cleanup`
-- `jacobpevans-cc-plugins/project-standards`
-- `jacobpevans-cc-plugins/testing`
+- `ai-cli-harness-better-practices@jacobpevans-cc-plugins`
+- `ai-delegation@jacobpevans-cc-plugins`
+- `attention-notify@jacobpevans-cc-plugins`
+- `code-standards@jacobpevans-cc-plugins`
+- `codeql-resolver@jacobpevans-cc-plugins`
+- `content-guards@jacobpevans-cc-plugins`
+- `git-guards@jacobpevans-cc-plugins`
+- `git-workflows@jacobpevans-cc-plugins`
+- `github-workflows@jacobpevans-cc-plugins`
+- `homelab-ops@jacobpevans-cc-plugins`
+- `infra-orchestration@jacobpevans-cc-plugins`
+- `infra-standards@jacobpevans-cc-plugins`
+- `jpe-ai-delegation@jacobpevans-cc-plugins`
+- `process-cleanup@jacobpevans-cc-plugins`
+- `project-standards@jacobpevans-cc-plugins`
+- `testing@jacobpevans-cc-plugins`
 
 ### Local Development
 

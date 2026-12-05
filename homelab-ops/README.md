@@ -36,7 +36,8 @@ operations, and resumable ZFS transfers.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/homelab-ops
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install homelab-ops@jacobpevans-cc-plugins
 ```
 
 ## Usage

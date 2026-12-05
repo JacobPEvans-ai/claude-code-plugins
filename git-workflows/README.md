@@ -23,7 +23,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/git-workflows
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install git-workflows@jacobpevans-cc-plugins
 ```
 
 ## Usage
