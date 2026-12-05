@@ -11,9 +11,8 @@ Repository conventions for Ansible playbooks, roles, inventories, and collection
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/ansible
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `ansible`.
 
 ## Usage
 
