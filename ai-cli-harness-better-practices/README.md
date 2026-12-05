@@ -69,9 +69,8 @@ and `github-workflows:gh-cli-patterns`.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/ai-cli-harness-better-practices
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `ai-cli-harness-better-practices`.
 
 ## License
 

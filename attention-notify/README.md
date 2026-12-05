@@ -5,9 +5,8 @@ whether or not the terminal has focus.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/attention-notify
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `attention-notify`.
 
 Optional, for click-to-focus: `terminal-notifier` on `PATH` or in a standard install directory (Homebrew, Nix).
 

@@ -20,9 +20,8 @@ No manual invocation required. All hooks activate automatically:
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/git-guards
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `git-guards`.
 
 ## License
 

@@ -11,9 +11,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/code-standards
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `code-standards`.
 
 ## Usage
 
