@@ -3118,7 +3118,17 @@ describe('sandbox job outcomes', () => {
   test('job state accepts only the contract ends and a non-negative duration', () => {
     expect(jobState({ end: 'no_commit', duration: 30 })).toEqual({ end: 'no_commit', duration_ms: 30_000 })
     expect(jobState({ end: 'timeout', duration: -1 })).toEqual({ end: 'timeout' })
-    for (const status of [{ end: '' }, { end: 'succeeded' }, { state: 'failed' }, null, 'no_commit']) expect(jobState(status)).toBeUndefined()
+    for (const status of [{ end: '' }, { end: 'succeeded' }, null, 'no_commit']) expect(jobState(status)).toBeUndefined()
+  })
+  test('job state maps the dispatcher state when no contract end is printed', () => {
+    expect(jobState({ state: 'succeeded', pr: PR.html_url, duration: 30 })).toEqual({ end: 'pr_opened', duration_ms: 30_000 })
+    expect(jobState({ state: 'succeeded', pr: '' })).toEqual({ end: 'no_commit' })
+    expect(jobState({ state: 'failed' })).toEqual({ end: 'failed' })
+    expect(jobState({ state: 'timeout', duration: 600 })).toEqual({ end: 'timeout', duration_ms: 600_000 })
+    expect(jobState({ state: 'cancelled' })).toEqual({ end: 'cancelled' })
+    expect(jobState({ state: 'cancelling', duration: 2761 })).toEqual({ end: 'cancelled', duration_ms: 2_761_000 })
+    expect(jobState({ end: 'no_commit', state: 'running' })).toEqual({ end: 'no_commit' })
+    for (const status of [{ state: 'running' }, { state: 'unknown' }, { state: '' }, {}]) expect(jobState(status)).toBeUndefined()
   })
   test('the end anchor is start plus duration, never after the observation, else the observation', () => {
     const record = { job: job(1), repo: 'owner/project', executor: 'zcode', started_ms: NOW - 80 * MIN }
@@ -3199,6 +3209,17 @@ describe('sandbox job outcomes', () => {
     expect(starts(w)).toHaveLength(1)
     expect(outcomeLines(w)).toEqual([{ ts_ms: NOW, event: 'outcome', job: job(1), repo: 'owner/project', executor: 'qwen', end: 'cancelled', ended_ms: NOW, reason: 'job cancelled' }])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen', reason: 'sandbox job cancelled', fell_through_from: [] })
+  })
+  test('a job unfinished within the dispatch wait names the job and the status command in the failure', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: { 'opencode-qwen': { exit: 1, output: `FAIL|${job(1)}|timeout\n` } }, jobStatus: { [job(1)]: { job: job(1), state: 'running', pr: '', duration: 300 } } })
+    expect(text(await w.agent(coding))).toContain(`opencode-qwen job ${job(1)} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${job(1)}`)
+    expect(starts(w)).toHaveLength(1)
+    expect(outcomeLines(w)).toEqual([])
+  })
+  test('a dispatch that names no job keeps the generic no-PR failure', async () => {
+    const w = world({ quota: 1, now: NOW, zcodeTruncated: true })
+    expect(text(await w.agent(coding))).toContain('opencode-qwen did not return a PR for the requested repository')
+    expect(statusReads(w)).toEqual([])
   })
   test('the next sandbox placement records each pending job that has ended, anchored to start plus duration', async () => {
     const w = world({ quota: 1, now: NOW, logTail: [placed(1, NOW - 70 * MIN, 'owner/project', 'zcode', NOW - 80 * MIN), placed(2), placed(3), ended(3, 'pr_opened')],

@@ -999,6 +999,8 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
       const state = record ? await jobStatus($, record.job, JOB_STATUS_TIMEOUT_MS) : undefined
       if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
+      // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
+      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${record.job}`) }
       return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
     const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
