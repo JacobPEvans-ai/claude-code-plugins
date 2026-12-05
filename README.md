@@ -160,7 +160,7 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 Clone this repository and link plugins:
 
 ```bash
-git clone https://github.com/JacobPEvans/claude-code-plugins.git
+git clone https://github.com/JacobPEvans-ai/claude-code-plugins.git
 cd claude-code-plugins
 claude plugins link ./ai-cli-harness-better-practices
 claude plugins link ./ai-delegation
