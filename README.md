@@ -27,7 +27,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 
 - **Type**: Skill-based plugin
 - **Skills**: `/delegation-ladder`, `/semaphore-converge`, `/ask-clerk`
-- **Purpose**: Apply the maintainer-specific executor ladder, eligibility rules, and verification steps, and the Semaphore converge-agent caller contract
+- **Purpose**: Apply the maintainer-specific executor ladder, eligibility rules and verification steps, plus the
+  Semaphore converge-agent and app-clerk caller contracts
 
 ### codeql-resolver
 
