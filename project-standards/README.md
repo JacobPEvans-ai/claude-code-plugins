@@ -16,9 +16,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/project-standards
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `project-standards`.
 
 ## Usage
 

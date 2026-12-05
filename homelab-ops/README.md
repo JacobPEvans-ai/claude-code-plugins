@@ -35,9 +35,8 @@ operations, and resumable ZFS transfers.
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/homelab-ops
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `homelab-ops`.
 
 ## Usage
 

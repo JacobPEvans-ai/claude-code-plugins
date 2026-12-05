@@ -11,9 +11,8 @@ Repository conventions for Splunk apps, packages, pipelines, and deployment auto
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/splunk
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `splunk`.
 
 ## Usage
 
