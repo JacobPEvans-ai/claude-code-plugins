@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.40.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.4...jpe-ai-delegation-v1.40.0) (2026-12-05)
+
+
+### Features
+
+* **jpe-ai-delegation:** add ask-clerk, one caller contract for every app clerk ([#985](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/985)) ([f9ba0a7](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f9ba0a7c1ed3a267e2a5d6680a533c70d4830838))
+* **jpe-ai-delegation:** record each executor attempt's run duration ([#987](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/987)) ([8e5f460](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8e5f460b312c2f508363291234e63c3e37f65b3f))
+
+
+### Bug Fixes
+
+* reference the prompt catalog by its major version tag ([#986](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/986)) ([b6cb288](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b6cb2882bb9639d7d1c5e4aeac263ffceadba231))
+
 ## [1.39.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.3...jpe-ai-delegation-v1.39.4) (2026-12-05)
 
 
