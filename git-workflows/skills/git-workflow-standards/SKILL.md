@@ -5,7 +5,7 @@ description: Use for branch hygiene, merge conflict resolution, and worktree cle
 
 # Git Workflow Standards
 
-For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 Every branch with commits MUST have an associated PR.
 Orphaned branches must get a PR or be deleted.

@@ -11,7 +11,7 @@ Diagnose and recover from rebase failures. Invoke when standard rebase error han
 
 Check: `pwd`, `git status`, `git branch --show-current`, `git worktree list`, `gh pr view`.
 
-For PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+For PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 Use `/refresh-repo` to fast-forward a local default branch.
 
 ## Error: Push Rejected (Non-Fast-Forward)

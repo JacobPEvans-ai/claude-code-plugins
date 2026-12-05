@@ -60,7 +60,7 @@ records live in [skill sources](skill-sources.md).
 - Canonical inputs, connector ownership, generated exports, routing, sandbox
   code work, tracing fields, and the 7-day promotion gate are retained local
   platform policy, not requirements attributed to a vendor.
-- E2: [agent standards](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/agent-standards.md),
+- E2: [agent standards](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/agent-standards.md),
   policy revision **2026-11-08**, retrieved **2026-11-09**; source IDs resolve through that
   policy's per-publisher Anthropic, OpenAI, ecosystem, and platform source files.
   Shared defaults follow the operator's DRY ruling of 2026-11-06. This refresh

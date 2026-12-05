@@ -104,7 +104,7 @@ that skill.
 ## Step 2: Sync the PR Branch
 
 Use the existing PR worktree. For branch setup and PR-branch sync, follow the
-[Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 Then verify that the PR commits are ahead of `<BASE_BRANCH>`:
 
 ```bash
@@ -226,6 +226,6 @@ This commonly occurs with release-please CHANGELOG.md entries that don't conform
 - **finalize-pr** (github-workflows) — Full PR finalization pipeline that may invoke rebase-pr
 - **promote-release** (github-workflows) — The `promote/<version>` → `main` merge-commit path this skill refuses to substitute for
 - **pr-stacks** (github-workflows) — stack submission and merge tracking
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 - **pr-standards** (github-workflows) — PR creation and review standards
 - **gh-cli-patterns** (github-workflows) — Canonical gh CLI command shapes, placeholder convention, PR-readiness gate, default-branch detection

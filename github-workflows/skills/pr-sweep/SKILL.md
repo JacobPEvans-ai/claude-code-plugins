@@ -55,7 +55,7 @@ repair it or route it to ESCALATE or HANDOFF.
 
 `/merge-pr` resolves the merge method from the repo's capabilities and the
 target branch. For branch and PR-target conventions, follow the
-[Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 This skill passes no method flag and states no default. A promotion PR into a
 production branch goes to `/promote-release`.
 
@@ -69,7 +69,7 @@ production branch goes to `/promote-release`.
   silently returns nothing.
 
 **Claude project route:** run one project thread per repository instead of the
-local fan-out; see [the claude-projects rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
+local fan-out; see [the claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
 
 Command shapes live in **gh-cli-patterns**. List first, act second, and state
 the count before touching anything. Every `MERGE` verdict must pass the
