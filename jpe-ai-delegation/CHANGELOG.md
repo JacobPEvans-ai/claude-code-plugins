@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.39.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.3...jpe-ai-delegation-v1.39.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** refuse every Claude model pin from one list ([0eb3c9b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0eb3c9bcb8e2a5a6073822823bc7578352c8e103))
+* **jpe-ai-delegation:** refuse every Claude model pin from one list ([#980](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/980)) ([a53d620](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a53d620be7dfe0ea58196e926b2269ab241efec9))
+
 ## [1.39.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.2...jpe-ai-delegation-v1.39.3) (2026-12-03)
 
 
