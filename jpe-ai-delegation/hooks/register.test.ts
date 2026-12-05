@@ -19,7 +19,7 @@ const CORE_ASK = { decision: 'ask', reason: 'This shell -c script runs rm.' }
 type Call = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number }
 type World = {
   pluginRoot?: string
-  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; answer?: string; label?: string
+  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; codexElapsedMs?: number; answer?: string; label?: string
   codexQuota?: 'absent' | 'hangs' | 'refused' | string
   env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number
   childHangs?: boolean | string
@@ -31,7 +31,7 @@ type World = {
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean
-  agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyStderr?: string; agySignal?: string | null
+  agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
   quotaUrl?: string | null; quotaTimeout?: boolean; quotaText?: string; quotaSampleAge?: number; quotaStatus?: number
@@ -165,6 +165,7 @@ function world(w: World = {}) {
       }
       if (argv[0] === 'codex') {
         output = init?.stdin?.startsWith('Classify the delegated task') ? w.label ?? 'standard' : w.answer ?? 'task result'
+        clockNow += w.codexElapsedMs ?? 0
         return { ...RAN, exitCode: w.codexExit ?? 0, stderr: w.codexStderr ?? '' }
       }
       if (argv[0] === 'claude') {
@@ -190,6 +191,7 @@ function world(w: World = {}) {
         return { ...RAN, exitCode: w.zcodeAvailable === false ? 1 : 0 }
       }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
+        clockNow += w.agyElapsedMs ?? 0
         return { ...RAN, exitCode: w.agySignal ? -1 : w.agyExit ?? 0, signal: w.agySignal, stdout: w.agyAnswer ?? 'agy result', stderr: w.agyStderr ?? '' }
       }
       if (argv[0] === 'zcode-job') {
@@ -3092,13 +3094,55 @@ describe('routed attempt outcomes', () => {
     expect(text(await w.agent({ description: '[class: standard] PRIVATE_DESCRIPTION_TEXT', prompt }))).toContain(answer)
     const outcomes = routeEvents(w).filter((line) => line.event === 'outcome')
     expect(outcomes).toEqual([
-      { ts_ms: 1_000_000, event: 'outcome', executor: 'homelab-harness', end: 'failed', ended_ms: 1_000_000 },
-      { ts_ms: 1_000_000, event: 'outcome', executor: 'host-harness', end: 'failed', ended_ms: 1_000_000 },
-      { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000 },
+      { ts_ms: 1_000_000, event: 'outcome', executor: 'homelab-harness', end: 'failed', ended_ms: 1_000_000, duration_ms: 0 },
+      { ts_ms: 1_000_000, event: 'outcome', executor: 'host-harness', end: 'failed', ended_ms: 1_000_000, duration_ms: 0 },
+      { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000, duration_ms: 0 },
     ])
     expect(JSON.stringify(outcomes)).not.toContain(prompt)
     expect(JSON.stringify(outcomes)).not.toContain(answer)
     expect(JSON.stringify(outcomes)).not.toContain('PRIVATE_DESCRIPTION_TEXT')
+  })
+
+  test('a codex attempt outcome carries the run duration the hook clock measured', async () => {
+    const w = world({ codexElapsedMs: 90_000 })
+    expect(text(await w.agent())).toContain('task result')
+    expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: 1_090_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_090_000, duration_ms: 90_000 },
+    ])
+  })
+
+  test('an agy attempt outcome carries the run duration the hook clock measured', async () => {
+    const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok', agyElapsedMs: 45_000 })
+    expect(text(await w.agent())).toContain('agy ok')
+    expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: 1_045_000, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: 1_045_000, duration_ms: 45_000 },
+    ])
+  })
+
+  test('a harness attempt outcome carries the run duration the hook clock measured', async () => {
+    const w = world({ env: gateways, harnessAnswer: 'done', harnessElapsedMs: 30_000 })
+    expect(text(await w.agent())).toContain('done')
+    expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: 1_030_000, event: 'outcome', executor: 'homelab-harness', end: 'ok', ended_ms: 1_030_000, duration_ms: 30_000 },
+    ])
+  })
+
+  test('a null clock reading leaves every attempt outcome without a duration', async () => {
+    const codex = world({ clockThrows: true, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}' })
+    await codex.agent()
+    expect(routeEvents(codex).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: null, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: null },
+    ])
+    const agy = world({ clockThrows: true, quota: 1, agyAvailable: true, agyAnswer: 'agy ok' })
+    await agy.agent()
+    expect(routeEvents(agy).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: null, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: null },
+    ])
+    const harness = world({ clockThrows: true, env: gateways, harnessAnswer: 'done' })
+    await harness.agent()
+    expect(routeEvents(harness).filter((line) => line.event === 'outcome')).toEqual([
+      { ts_ms: null, event: 'outcome', executor: 'homelab-harness', end: 'ok', ended_ms: null },
+    ])
   })
 })
 
@@ -3601,6 +3645,7 @@ describe('foreground executor queue', () => {
     expect(text(ra)).toContain('first answer')
     expect(text(ra)).toContain('[routed: harness medium-homelab]')
     // The second call starts only after the first ends, and still never shares the row.
+    await settle()
     expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
     expect(w.childCounts['claude/medium-homelab']).toBe(1)
     expect(w.childPeaks['claude/medium-homelab']).toBe(1)
@@ -3773,6 +3818,7 @@ describe('foreground executor queue', () => {
     const ra = await pa
     expect(text(ra)).toContain('first answer')
     expect(text(ra)).toContain('[routed: harness medium]')
+    await settle()
     w.releaseChild()
     const rb = await pb
     expect(text(rb)).toContain('second answer')
