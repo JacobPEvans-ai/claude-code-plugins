@@ -134,10 +134,14 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 
 - `ai-cli-harness-better-practices`
 - `ai-delegation`
+- `ansible`
+- `ask-default`
 - `attention-notify`
 - `code-standards`
 - `codeql-resolver`
 - `content-guards`
+- `cribl`
+- `estate-lsp`
 - `git-guards`
 - `git-workflows`
 - `github-workflows`
@@ -145,8 +149,10 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 - `infra-orchestration`
 - `infra-standards`
 - `jpe-ai-delegation`
+- `openbao`
 - `process-cleanup`
 - `project-standards`
+- `splunk`
 - `testing`
 
 ### Local Development
