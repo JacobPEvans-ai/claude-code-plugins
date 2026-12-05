@@ -26,9 +26,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams and the master s
 
 ## Installation
 
-```bash
-claude plugins add jacobpevans-cc-plugins/github-workflows
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `github-workflows`.
 
 ## Usage
 

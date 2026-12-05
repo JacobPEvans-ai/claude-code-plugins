@@ -52,9 +52,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 
 ## Installation
 
-```text
-/plugin install jpe-ai-delegation --marketplace JacobPEvans-ai/claude-code-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `jpe-ai-delegation`.
 
 ## Usage
 
