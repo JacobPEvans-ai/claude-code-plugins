@@ -6,7 +6,8 @@ whether or not the terminal has focus.
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/attention-notify
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install attention-notify@jacobpevans-cc-plugins
 ```
 
 Optional, for click-to-focus: `terminal-notifier` on `PATH` or in a standard install directory (Homebrew, Nix).

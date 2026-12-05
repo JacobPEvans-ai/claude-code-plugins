@@ -36,7 +36,8 @@ keeping a second authored copy, so the spend and egress rules cannot drift betwe
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/ai-delegation
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install ai-delegation@jacobpevans-cc-plugins
 ```
 
 ## Usage

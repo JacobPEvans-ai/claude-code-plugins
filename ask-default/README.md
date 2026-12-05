@@ -5,7 +5,8 @@ Answers every `AskUserQuestion` call at once, so the turn never waits on a dialo
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/ask-default
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install ask-default@jacobpevans-cc-plugins
 ```
 
 The hook needs no setup.

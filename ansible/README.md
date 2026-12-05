@@ -12,7 +12,8 @@ Repository conventions for Ansible playbooks, roles, inventories, and collection
 ## Installation
 
 ```bash
-claude plugins add jacobpevans-cc-plugins/ansible
+claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
+claude plugin install ansible@jacobpevans-cc-plugins
 ```
 
 ## Usage
