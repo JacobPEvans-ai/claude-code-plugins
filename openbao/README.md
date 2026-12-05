@@ -23,10 +23,8 @@ bring-up order, verification, and common failure modes.
 
 ## Installation
 
-```bash
-claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
-claude plugin install openbao@jacobpevans-cc-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `openbao`.
 
 ## Usage
 

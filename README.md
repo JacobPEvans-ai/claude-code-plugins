@@ -132,22 +132,22 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 
 **Available plugins**:
 
-- `ai-cli-harness-better-practices@jacobpevans-cc-plugins`
-- `ai-delegation@jacobpevans-cc-plugins`
-- `attention-notify@jacobpevans-cc-plugins`
-- `code-standards@jacobpevans-cc-plugins`
-- `codeql-resolver@jacobpevans-cc-plugins`
-- `content-guards@jacobpevans-cc-plugins`
-- `git-guards@jacobpevans-cc-plugins`
-- `git-workflows@jacobpevans-cc-plugins`
-- `github-workflows@jacobpevans-cc-plugins`
-- `homelab-ops@jacobpevans-cc-plugins`
-- `infra-orchestration@jacobpevans-cc-plugins`
-- `infra-standards@jacobpevans-cc-plugins`
-- `jpe-ai-delegation@jacobpevans-cc-plugins`
-- `process-cleanup@jacobpevans-cc-plugins`
-- `project-standards@jacobpevans-cc-plugins`
-- `testing@jacobpevans-cc-plugins`
+- `ai-cli-harness-better-practices`
+- `ai-delegation`
+- `attention-notify`
+- `code-standards`
+- `codeql-resolver`
+- `content-guards`
+- `git-guards`
+- `git-workflows`
+- `github-workflows`
+- `homelab-ops`
+- `infra-orchestration`
+- `infra-standards`
+- `jpe-ai-delegation`
+- `process-cleanup`
+- `project-standards`
+- `testing`
 
 ### Local Development
 

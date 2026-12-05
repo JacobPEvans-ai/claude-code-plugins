@@ -2,8 +2,6 @@
 
 Claude Code plugin for delegating tasks to AI models, orchestrating premium-model work, and running autonomous maintenance loops.
 
-Install: `/plugin install ai-delegation --marketplace JacobPEvans/claude-code-plugins`.
-
 ## Maintainer-specific route
 
 The executor route, eligibility rules, and routing hook for the maintainer's own setup ship in
@@ -35,10 +33,8 @@ keeping a second authored copy, so the spend and egress rules cannot drift betwe
 
 ## Installation
 
-```bash
-claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
-claude plugin install ai-delegation@jacobpevans-cc-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `ai-delegation`.
 
 ## Usage
 

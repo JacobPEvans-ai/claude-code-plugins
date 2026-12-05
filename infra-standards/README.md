@@ -8,10 +8,8 @@ Infrastructure standards for Proxmox, Terraform, Ansible: VMID/IP assignment ran
 
 ## Installation
 
-```bash
-claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
-claude plugin install infra-standards@jacobpevans-cc-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `infra-standards`.
 
 ## Usage
 

@@ -31,10 +31,8 @@ No manual invocation required. All hooks activate automatically:
 
 ## Installation
 
-```bash
-claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
-claude plugin install content-guards@jacobpevans-cc-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `content-guards`.
 
 ## Dependencies
 

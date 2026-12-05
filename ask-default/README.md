@@ -4,10 +4,8 @@ Answers every `AskUserQuestion` call at once, so the turn never waits on a dialo
 
 ## Installation
 
-```bash
-claude plugin marketplace add JacobPEvans-ai/claude-code-plugins
-claude plugin install ask-default@jacobpevans-cc-plugins
-```
+Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
+plugin name is `ask-default`.
 
 The hook needs no setup.
 
