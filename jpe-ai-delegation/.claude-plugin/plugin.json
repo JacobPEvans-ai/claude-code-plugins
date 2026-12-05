@@ -14,6 +14,7 @@
     "routing"
   ],
   "skills": [
+    "./skills/ask-clerk",
     "./skills/delegation-ladder",
     "./skills/semaphore-converge"
   ]
