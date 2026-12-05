@@ -59,7 +59,7 @@ Local Git standards and troubleshooting.
 
 - **Type**: Command/Skill-based plugin
 - **Skills**: `/git-workflow-standards`, `/troubleshoot-rebase`, `/troubleshoot-precommit`, `/troubleshoot-worktree`, `/pre-commit-architecture`
-- **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 ### github-workflows
 
@@ -242,7 +242,7 @@ See individual plugin READMEs for specific details. General contribution guideli
 
 1. Fork the repository
 2. Follow the
-   [Git Town rule](https://github.com/dryvist/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
+   [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
    to create a feature branch.
 3. Follow conventional commits: `feat(plugin): description`
 4. Sign your commits (GPG required)
