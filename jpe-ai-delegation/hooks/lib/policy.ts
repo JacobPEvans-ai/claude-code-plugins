@@ -439,15 +439,22 @@ export function mergeExecutorRows(base: readonly ExecutorRow[], override: unknow
 
 export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed' | 'failed' | 'violation' | 'recent_failures' | 'budget_unknown' | 'budget_spent' | 'quota_unknown'
 
-// How a sandbox job ended, from the dispatcher's `status`: `end` decides, and `duration` (whole seconds the job ran)
-// only dates the end.
+// How a sandbox job ended, from the dispatcher's `status`: an `end` in JOB_ENDS decides; otherwise `state` maps to an
+// end: `succeeded` with a non-empty `pr` is `pr_opened`, with an empty one `no_commit`; `failed` and `timeout` map to
+// themselves; `cancelled` and `cancelling` map to `cancelled`; `running` and anything else are no end yet. `duration`
+// (whole seconds the job ran) only dates the end.
 export const JOB_ENDS = ['pr_opened', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
 export type JobState = { end: JobEnd; duration_ms?: number }
 export function jobState(status: unknown): JobState | undefined {
-  const { end, duration } = (status ?? {}) as { end?: unknown; duration?: unknown }
-  if (!(JOB_ENDS as readonly unknown[]).includes(end)) return undefined
-  return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: end as JobEnd, duration_ms: duration * 1000 } : { end: end as JobEnd }
+  const { end, state, pr, duration } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown }
+  let ended: JobEnd | undefined
+  if ((JOB_ENDS as readonly unknown[]).includes(end)) ended = end as JobEnd
+  else if (state === 'succeeded') ended = typeof pr === 'string' && pr !== '' ? 'pr_opened' : 'no_commit'
+  else if (state === 'failed' || state === 'timeout') ended = state
+  else if (state === 'cancelled' || state === 'cancelling') ended = 'cancelled'
+  if (ended === undefined) return undefined
+  return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: ended, duration_ms: duration * 1000 } : { end: ended }
 }
 // `started_ms` is the hook's clock just before `zcode-job start`, so it is at or before the job's real start.
 export type JobRecord = { job: string; repo: string; executor: Executor; started_ms: number }
