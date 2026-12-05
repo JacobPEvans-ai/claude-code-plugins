@@ -1647,11 +1647,27 @@ describe('network work', () => {
     expect(text(await w.agent(spawn))).toContain('[routed: harness medium-homelab]')
     expect(w.nextCalls).toEqual([])
   })
-  test('a background network spawn is refused outright and starts no routed job', async () => {
-    const w = world({ env: gateways })
-    expect(text(await w.agent({ ...call, run_in_background: true }))).toBe(refusedWith(HARNESS_LADDER, NETWORK_NO_EXECUTOR))
-    expect(w.submitted).toEqual([])
-    expect(w.appended).toEqual([])
+  test('two background network spawns start detached harness jobs with the background time limit', async () => {
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    const w = world({ env: gateways, holdChild: ['claude'], harnessAnswer: 'merged' })
+    const first = w.agent({ ...call, prompt: 'First network task.', run_in_background: true })
+    const second = w.agent({ ...call, prompt: 'Second network task.', run_in_background: true })
+    try {
+      await settle()
+      expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
+      expect(w.childPeaks['claude/medium-homelab']).toBe(2)
+      expect(w.timers.filter((timer) => timer.delay === ROUTED_CHILD_TIMEOUT_MS)).toHaveLength(2)
+      expect(text(await first)).toContain('Started background job bg-')
+      expect(text(await second)).toContain('Started background job bg-')
+    } finally {
+      w.releaseChild()
+      await settle()
+      w.releaseChild()
+      await settle()
+      await Promise.all([first, second])
+    }
+    expect(w.appended).toHaveLength(2)
+    expect(w.appended.join('\n')).toContain('merged')
   })
   test('an unknown egress value fails the definition closed', async () => {
     const w = world({ definition: '---\negress: internet\ntools: Bash\n---\nOperate.' })

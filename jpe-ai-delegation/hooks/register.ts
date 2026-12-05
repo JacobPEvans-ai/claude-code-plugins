@@ -1303,15 +1303,15 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     mcpServers: definition.mcpServers,
     allowedTools: definition.tools?.filter((tool) => tool.startsWith('mcp__')) ?? [],
   } : undefined
-  // Network or GitHub-write work can only use the host harness; sandbox executors lack egress and credentials.
-  if (networkTask(original.description, original.prompt) || definition?.egress === 'network') {
-    return routeNetwork($, e, event, foreground, until, customSandbox, mcp)
-  }
   // An omitted flag means what the engine's Agent tool says it means: background, where a person is at the prompt. A
   // `-p` or SDK run ends with its answer, so there the spawn is waited on.
   if (original.run_in_background ?? interactive) {
     await logRoute($, event, 'background', 'run_in_background')
     return startBackground($, original)
+  }
+  // Network or GitHub-write work can only use the host harness; sandbox executors lack egress and credentials.
+  if (networkTask(original.description, original.prompt) || definition?.egress === 'network') {
+    return routeNetwork($, e, event, foreground, until, customSandbox, mcp)
   }
 
   // One three-way kind per spawn. A recognized explicit tag wins without a request; an untagged eligible spawn asks the
