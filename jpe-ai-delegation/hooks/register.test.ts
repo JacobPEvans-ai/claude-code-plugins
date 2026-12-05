@@ -580,7 +580,7 @@ describe('policy', () => {
 })
 
 describe('custom agent tool authority', () => {
-  for (const model of ['"ha\\x69ku"', '"ha\\u0069ku"', '"ha\\U00000069ku"']) {
+  for (const model of ['"lu\\x6ea"', '"lu\\u006ea"', '"lu\\U0000006ea"']) {
     test(`YAML model escapes preserve inherited routing: ${model}`, async () => {
       for (const quota of [0, 1]) {
         const w = world({ quota, definition: `---\nmodel: ${model}\n---\nImplement the requested change.` })
@@ -600,10 +600,12 @@ describe('custom agent tool authority', () => {
     })
   }
   test('YAML model escapes retain the forbidden-model guard', async () => {
-    const w = world({ definition: '---\nmodel: "o\\x70us"\n---\nReview changes.' })
-    expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('subagents are forbidden')
-    expect(work(w)).toEqual([])
-    expect(w.nextCalls).toEqual([])
+    for (const model of ['"o\\x70us"', '"ha\\x69ku"']) {
+      const w = world({ definition: `---\nmodel: ${model}\n---\nReview changes.` })
+      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('subagents are forbidden')
+      expect(work(w)).toEqual([])
+      expect(w.nextCalls).toEqual([])
+    }
   })
   for (const fields of [
     '  tools: [Read]', '{"tools": [Read]}', "  'disallowedTools' : [Bash]", 'model: "ha\\qiku"', '  model: opus',
@@ -627,7 +629,7 @@ describe('custom agent tool authority', () => {
   for (const key of ['tools ', 'tools\t']) {
     for (const tools of ['[Read, Grep, Glob]', '# file reads\n  - Read # supplied files\n  # search helpers\n  - Grep\n\n  - Glob']) {
       test(`spaced plain keys preserve the read-only allowlist: ${key}; ${tools}`, async () => {
-        const definition = `---\nmodel: haiku\n${key}: ${tools}\n---\nRead the supplied files.`
+        const definition = `---\nmodel: luna\n${key}: ${tools}\n---\nRead the supplied files.`
         expect(parseAgentDefinition(definition).tools).toEqual(['Read', 'Grep', 'Glob'])
         const call = { ...coding, description: `[class: standard] ${coding.description}`, subagent_type: 'reviewer' }
         for (const quota of [0, 1]) {
@@ -651,7 +653,7 @@ describe('custom agent tool authority', () => {
   for (const key of ['disallowedTools ', 'disallowedTools\t']) {
     for (const tools of ['[Bash]', '# no shell\n  - Bash # retain native enforcement']) {
       test(`spaced plain denials parse while the spawn routes through the ladder: ${key}; ${tools}`, async () => {
-        const definition = `---\nmodel: haiku\ntools: [Read, Bash]\n${key}: ${tools}\n---\nPerform the task.`
+        const definition = `---\nmodel: luna\ntools: [Read, Bash]\n${key}: ${tools}\n---\nPerform the task.`
         expect(parseAgentDefinition(definition).disallowedTools).toEqual(['Bash'])
         for (const quota of [0, 1]) {
           const w = world({ quota, env: gateways, definition })
@@ -683,7 +685,7 @@ describe('custom agent tool authority', () => {
   }
   for (const tools of ['Read, Grep, Glob', '"Read, Grep, Glob"', '[Read, Grep, Glob]', '["Read", "Grep", "Glob"]', "['Read', 'Grep', 'Glob']", '\n  - Read\n  - Grep\n  - Glob', '# file reads\n  - Read\n  - Grep\n  - Glob']) {
     test(`read-only allowlist selects the Codex read-only sandbox: ${tools}`, async () => {
-      const w = world({ definition: `---\nmodel: haiku\ntools: ${tools}\n---\nRead the supplied files.` })
+      const w = world({ definition: `---\nmodel: luna\ntools: ${tools}\n---\nRead the supplied files.` })
       await w.agent({ subagent_type: 'reviewer' })
       expect(runs(w)).toHaveLength(1)
       expect(runs(w)[0].argv).toContain('read-only')
@@ -694,7 +696,7 @@ describe('custom agent tool authority', () => {
   for (const tools of ['Bash', 'Edit, Bash', 'Write, Bash', 'NotebookEdit, Bash']) {
     test(`${tools} permits workspace-write while advisory work stays read-only`, async () => {
       for (const label of ['standard', 'plan']) {
-        const w = world({ definition: `---\nmodel: haiku\ntools: [Read, ${tools}]\n---\nPerform the task.` })
+        const w = world({ definition: `---\nmodel: luna\ntools: [Read, ${tools}]\n---\nPerform the task.` })
         await w.agent({ subagent_type: 'worker', description: `[class: ${label}]` })
         expect(runs(w)[0].argv).toContain(label === 'plan' ? 'read-only' : 'workspace-write')
       }
@@ -703,7 +705,7 @@ describe('custom agent tool authority', () => {
   for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
     test(`${tool} without Bash routes through the ladder like every custom agent`, async () => {
       for (const quota of [0, 1]) {
-        const w = world({ quota, definition: `---\nmodel: haiku\ntools: [Read, ${tool}]\n---\nPerform the task.` })
+        const w = world({ quota, definition: `---\nmodel: luna\ntools: [Read, ${tool}]\n---\nPerform the task.` })
         const result = text(await w.agent({ subagent_type: 'worker' }))
         if (quota === 0) {
           expect(runs(w)).toHaveLength(1)
@@ -720,8 +722,8 @@ describe('custom agent tool authority', () => {
     for (const quota of [0, 1]) {
       test(`native-only tools route through the executor ladder at quota ${quota}: ${tools}`, async () => {
         const mcpPolicy = tools.includes('mcp__') ? `\n${TRACKER_MCP_SERVERS}` : ''
-        const w = world({ quota, env: gateways, definition: `---\nmodel: haiku\ntools: ${tools}${mcpPolicy}\n---\nFollow the native instructions.` })
-        const call = { ...coding, subagent_type: 'tracker-specialist', model: 'haiku', isolation: 'worktree' }
+        const w = world({ quota, env: gateways, definition: `---\nmodel: luna\ntools: ${tools}${mcpPolicy}\n---\nFollow the native instructions.` })
+        const call = { ...coding, subagent_type: 'tracker-specialist', model: 'luna', isolation: 'worktree' }
         const result = text(await w.agent(call))
         if (tools.includes('mcp__')) {
           expect(result).toBe(refusedWith(HARNESS_LADDER, MCP_NO_EXECUTOR))
@@ -747,7 +749,7 @@ describe('custom agent tool authority', () => {
     '\n  - "Bash(echo # tag:*)"\n  - Read',
   ]) {
     test(`selectors parse without broadening their native authority: ${tools}`, async () => {
-      const definition = `---\nmodel: haiku\ntools: ${tools}\n---\nPerform the task.`
+      const definition = `---\nmodel: luna\ntools: ${tools}\n---\nPerform the task.`
       const parsed = parseAgentDefinition(definition)
       expect(parsed.tools).toHaveLength(2)
       expect(customAgentSandbox(parsed)).toBeUndefined()
@@ -759,7 +761,7 @@ describe('custom agent tool authority', () => {
   }
   for (const fields of ['disallowedTools: Bash', 'disallowedTools: [Write, Edit]', 'disallowedTools: [Bash(git:*)]', 'disallowedTools: mcp__tracker__*', 'tools: [Read, Bash]\ndisallowedTools:\n  - Bash']) {
     test(`per-tool denials route through the ladder: ${fields}`, async () => {
-      const w = world({ definition: `---\nmodel: haiku\n${fields}\n---\nPerform the task.` })
+      const w = world({ definition: `---\nmodel: luna\n${fields}\n---\nPerform the task.` })
       expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex luna xhigh')
       expect(runs(w)[0].stdin).toContain('Perform the task.')
       expect(w.nextCalls).toEqual([])
@@ -777,7 +779,7 @@ describe('custom agent tool authority', () => {
   }
   test('omitting tools keeps unrestricted sandbox eligibility at every quota', async () => {
     for (const quota of [0, 1]) {
-      const w = world({ quota, definition: '---\nmodel: haiku\n---\nImplement the requested change.' })
+      const w = world({ quota, definition: '---\nmodel: luna\n---\nImplement the requested change.' })
       const result = text(await w.agent({ ...coding, subagent_type: 'worker' }))
       const event = routeEvents(w).at(-1)
       expect(event.eligible).toContain('zcode')
@@ -810,7 +812,7 @@ describe('custom agent tool authority', () => {
   }
   test('an explicit model override never reaches a Claude model: the spawn still routes to the ladder', async () => {
     const w = world({ definition: `---\nmodel: inherit\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
-    expect(text(await w.agent({ subagent_type: 'tracker-specialist', model: 'haiku' }))).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
+    expect(text(await w.agent({ subagent_type: 'tracker-specialist', model: 'luna' }))).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
     expect(w.nextCalls).toEqual([])
   })
   for (const fields of [
@@ -841,7 +843,7 @@ describe('custom agent tool authority', () => {
     expect(w.nextCalls).toEqual([])
   })
   test('CRLF, comments and folded metadata preserve the allowlist', async () => {
-    const w = world({ definition: '---\r\nmodel: "haiku" # permitted\r\ndescription: >\r\n  Inspect the repository.\r\ntools: [Read, Grep, Glob] # file reads\r\n---\r\nFollow the rubric.' })
+    const w = world({ definition: '---\r\nmodel: "luna" # permitted\r\ndescription: >\r\n  Inspect the repository.\r\ntools: [Read, Grep, Glob] # file reads\r\n---\r\nFollow the rubric.' })
     await w.agent({ subagent_type: 'reviewer' })
     expect(runs(w)[0].argv).toContain('read-only')
     expect(runs(w)[0].stdin).toContain('Follow the rubric.')
@@ -863,9 +865,9 @@ describe('custom agent tool authority', () => {
   ]) {
     for (const tools of ['', 'tools: [Read, Grep, Glob]\n', 'tools:\n  - Read\n  - Grep\n  - Glob\n']) {
       test(`unrelated metadata preserves inherited or restricted routing: ${metadata}; ${tools}`, async () => {
-        const definition = `---\n${metadata}\nmodel: "haiku"\n${tools}---\nFollow the rubric.`
+        const definition = `---\n${metadata}\nmodel: "luna"\n${tools}---\nFollow the rubric.`
         const parsed = parseAgentDefinition(definition)
-        expect(parsed.model).toBe('haiku')
+        expect(parsed.model).toBe('luna')
         expect(parsed.tools).toEqual(tools ? ['Read', 'Grep', 'Glob'] : undefined)
         expect(parsed.disallowedTools).toBeUndefined()
         const w = world({ definition })
@@ -984,7 +986,7 @@ describe('Codex rung', () => {
 })
 
 describe('model and payload guards', () => {
-  for (const model of ['sonnet', 'opus', 'fable', 'claude-opus-4-6', 'anthropic/claude-sonnet-5']) {
+  for (const model of ['sonnet', 'opus', 'fable', 'haiku', 'claude-opus-4-6', 'anthropic/claude-sonnet-5', 'claude-haiku-4-5', 'HAIKU']) {
     test(`explicit and custom ${model} are denied`, async () => {
       expect(forbiddenModel(model)).toBe(true)
       for (const custom of [false, true]) {
@@ -995,13 +997,16 @@ describe('model and payload guards', () => {
       }
     })
   }
-  test('explicit Haiku and named spawns still follow the class route', async () => {
+  test('an unrelated model pin is not forbidden', () => {
+    expect(forbiddenModel('gpt-6-luna')).toBe(false)
+  })
+  test('explicit non-Claude and named spawns still follow the class route', async () => {
     const w = world()
-    expect(text(await w.agent({ model: 'haiku', name: 'worker', effort: 'max' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ model: 'luna', name: 'worker', effort: 'max' }))).toContain('codex luna xhigh')
     expect(w.nextCalls).toEqual([])
   })
-  test('custom Haiku instructions are preserved on Codex', async () => {
-    const w = world({ definition: '---\nmodel: haiku\n---\nFollow the review rubric.' })
+  test('custom agent instructions are preserved on Codex', async () => {
+    const w = world({ definition: '---\nmodel: luna\n---\nFollow the review rubric.' })
     expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex luna xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the review rubric.')
   })
@@ -1146,8 +1151,8 @@ describe('model and payload guards', () => {
         '/plugins/codeql-resolver/agents/codeql-permissions-auditor.md': `---\nname: CodeQL Permissions Auditor\n${model ? `model: ${model}\n` : ''}---\nFollow the plugin review rubric.`,
       } })
       const r = await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' })
-      expect(text(r)).toContain(model !== 'sonnet' ? 'codex luna xhigh' : 'subagents are forbidden')
-      if (model !== 'sonnet') expect(runs(w)[0].stdin).toContain('Follow the plugin review rubric.')
+      expect(text(r)).toContain(model === undefined ? 'codex luna xhigh' : 'subagents are forbidden')
+      if (model === undefined) expect(runs(w)[0].stdin).toContain('Follow the plugin review rubric.')
       else expect(work(w)).toEqual([])
       expect(w.nextCalls).toEqual([])
     })
@@ -1184,14 +1189,14 @@ describe('model and payload guards', () => {
         { scope: 'project', projectPath: '/workspace', installPath: '/plugins/project' },
       ] } }),
       '/plugins/user/agents/codeql-permissions-auditor.md': '---\nmodel: sonnet\n---\nWrong installation.',
-      '/plugins/project/agents/codeql-permissions-auditor.md': '---\nmodel: haiku\n---\nFollow the project plugin rubric.',
+      '/plugins/project/agents/codeql-permissions-auditor.md': '---\nmodel: luna\n---\nFollow the project plugin rubric.',
     } })
     expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex luna xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the project plugin rubric.')
   })
   test('project custom definition still precedes plugin discovery', async () => {
     const w = world({ files: {
-      '/workspace/.claude/agents/codeql-resolver:codeql-permissions-auditor.md': '---\nmodel: haiku\n---\nFollow the local rubric.',
+      '/workspace/.claude/agents/codeql-resolver:codeql-permissions-auditor.md': '---\nmodel: luna\n---\nFollow the local rubric.',
       '/home/test/.claude/plugins/installed_plugins.json': '{',
     } })
     expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex luna xhigh')
@@ -1202,7 +1207,7 @@ describe('model and payload guards', () => {
 describe('capped ladder', () => {
   test('custom tool-using agents cannot opt into a text gateway', async () => {
     const call = { ...textTask, subagent_type: 'reviewer' }
-    const w = world({ quota: 1, env: gateways, definition: '---\nmodel: haiku\n---\nRead app.ts and run its tests.' })
+    const w = world({ quota: 1, env: gateways, definition: '---\nmodel: luna\n---\nRead app.ts and run its tests.' })
     expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     expect(w.nextCalls).toEqual([])
@@ -1352,7 +1357,7 @@ describe('capped ladder', () => {
     [{ env: gateways, gatewayFinish: 'length' }, refusedWith('local small: no checked answer')],
   ] as const) {
     test(`a failed local check is refused rather than run on a Claude model: ${JSON.stringify(options)}`, async () => {
-      const call = { ...textTask, model: 'haiku', effort: 'low' }
+      const call = { ...textTask, model: 'luna', effort: 'low' }
       const w = world({ quota: 1, ...options })
       expect(text(await w.agent(call))).toBe(expected)
       expect(w.nextCalls).toEqual([])
@@ -1441,7 +1446,7 @@ describe('background spawns', () => {
     expect(w.appended).toEqual([])
   })
   test('a native custom agent in the background routes through the ladder too', async () => {
-    const w = world({ definition: `---\nmodel: haiku\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
+    const w = world({ definition: `---\nmodel: luna\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
     await w.agent({ subagent_type: 'tracker-specialist', run_in_background: true })
     expect(w.nextCalls).toEqual([])
     await settle()
@@ -1478,7 +1483,7 @@ describe('refusal instead of a Claude rung', () => {
   })
   test('a verified custom type keeps its definition on the ladder', async () => {
     const custom = { ...call, subagent_type: 'custom-worker' }
-    const definition = '---\nmodel: haiku\n---\nFollow the custom instructions.'
+    const definition = '---\nmodel: luna\n---\nFollow the custom instructions.'
     const w = world({ definition })
     expect(text(await w.agent(custom))).toContain('codex luna xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the custom instructions.')
@@ -1808,7 +1813,7 @@ describe('untagged kind classification', () => {
       ['Explore', {}, { description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }],
       ['Plan', {}, { description: 'advisory', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }],
       ['isolation', {}, { isolation: 'worktree', prompt: 'Implement the change.' }],
-      ['custom agent', { definition: '---\nmodel: haiku\n---\nPerform the task.' }, { subagent_type: 'worker' }],
+      ['custom agent', { definition: '---\nmodel: luna\n---\nPerform the task.' }, { subagent_type: 'worker' }],
     ] as const) {
       const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: 'text' }, ...options })
       await w.agent(call)
@@ -2907,7 +2912,7 @@ describe('paid rows and router-chat', () => {
   test('agent type names keep the separator-based check; only row models use the substring check', async () => {
     expect(forbiddenRowModel('octopus')).toBe(true)
     expect(forbiddenModel('octopus-reviewer')).toBe(false)
-    const w = world({ definition: '---\nmodel: haiku\n---\nReview the change.' })
+    const w = world({ definition: '---\nmodel: luna\n---\nReview the change.' })
     expect(text(await w.agent({ subagent_type: 'octopus-reviewer' }))).not.toContain('forbidden')
   })
   test('budget adapter: a stale, future-dated or invalid sample beside a fresh one makes the alias unknown', () => {
@@ -3230,7 +3235,7 @@ describe('sandbox job outcomes', () => {
 })
 
 describe('route telemetry', () => {
-  const tracker = `---\nmodel: haiku\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.`
+  const tracker = `---\nmodel: luna\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.`
   const exits: [string, World, Record<string, unknown>, string, string][] = [
     ['forbidden explicit model', {}, { model: 'sonnet' }, 'stopped', 'Sonnet, Opus and Fable subagents are forbidden'],
     ['forbidden custom agent model', { definition: '---\nmodel: opus\n---\nReview.' }, { subagent_type: 'reviewer' }, 'stopped', 'Sonnet, Opus and Fable subagents are forbidden'],
@@ -3238,7 +3243,7 @@ describe('route telemetry', () => {
     ['missing custom agent definition', {}, { subagent_type: 'reviewer' }, 'codex', 'highest-ranked eligible executor that answered'],
     ['retired agent type', { files: { '/home/test/.config/ai-delegation/retired.json': JSON.stringify({ 'legacy-helper': 'run-helper legacy-desk "<request>"' }) } }, { subagent_type: 'legacy-helper' }, 'stopped', 'agent type legacy-helper is retired; run: run-helper legacy-desk "<request>"'],
     ['prohibited payload', {}, { prompt: 'Use token=abc123 here.' }, 'stopped', 'payload contains prohibited content'],
-    ['native custom agent without a model', { definition: tracker.replace('model: haiku', 'model: inherit') }, { subagent_type: 'reviewer' }, 'stopped', MCP_NO_EXECUTOR],
+    ['native custom agent without a model', { definition: tracker.replace('model: luna', 'model: inherit') }, { subagent_type: 'reviewer' }, 'stopped', MCP_NO_EXECUTOR],
     ['native custom agent', { definition: tracker }, { subagent_type: 'reviewer' }, 'stopped', MCP_NO_EXECUTOR],
     ['checked local answer', { quota: 1, env: gateways }, textTask, 'local small', 'checked local answer'],
     ['sandbox executor', { quota: 1, env: gateways }, coding, 'qwen', 'highest-ranked eligible executor that answered'],
@@ -3425,7 +3430,7 @@ describe('route telemetry failures', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON })
   })
   test('a rejected next never runs for a custom agent: the ladder answers and one route line is written', async () => {
-    const w = world({ definition: `---\nmodel: haiku\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.`, nextRejects: true })
+    const w = world({ definition: `---\nmodel: luna\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.`, nextRejects: true })
     expect(text(await w.agent({ subagent_type: 'reviewer' }))).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
     expect(w.nextCalls).toEqual([])
     expect(routeEvents(w).filter((l) => l.event === 'route')).toHaveLength(1)
@@ -3443,7 +3448,7 @@ describe('route telemetry failures', () => {
 describe('route telemetry content and bounds', () => {
   const TOKEN = 'ghp_abcdefghijklmnopqrst'
   test('a token-shaped agent type is logged as unrecognized, with or without a definition', async () => {
-    for (const options of [{}, { definition: '---\nmodel: haiku\n---\nReview the change.' }]) {
+    for (const options of [{}, { definition: '---\nmodel: luna\n---\nReview the change.' }]) {
       const w = world(options)
       await w.agent({ subagent_type: TOKEN })
       expect(routeEvents(w).at(-1).agent_type).toBe('unrecognized')
@@ -3454,7 +3459,7 @@ describe('route telemetry content and bounds', () => {
     const explore = world({ quota: 1, zcodeAvailable: false })
     await explore.agent({ subagent_type: 'Explore', description: 'read and triage', prompt: 'Read app.ts.' })
     expect(routeEvents(explore).at(-1).agent_type).toBe('Explore')
-    const custom = world({ definition: `---\nmodel: haiku\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
+    const custom = world({ definition: `---\nmodel: luna\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
     await custom.agent({ subagent_type: 'reviewer' })
     expect(routeEvents(custom).at(-1).agent_type).toBe('reviewer')
     const missing = world()

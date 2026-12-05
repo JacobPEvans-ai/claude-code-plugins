@@ -90,10 +90,12 @@ export const mandatoryLabel = (text: string): Label | undefined => /\b(auth(?:en
 // Words that keep a brief off the public sandbox rows even in a verified public repository; labelling stays with
 // mandatoryLabel.
 export const credentialBrief = (text: string): boolean => /\b(auth(?:entication|orization)?|secrets?|credentials?|tokens?|passwords?|keys?)\b/i.test(text)
-export const forbiddenModel = (model: string | undefined): boolean => /(?:^|[-/\s])(sonnet|opus|fable)(?:$|[-/\s\d])/i.test(model ?? '')
+// One alternation built from the single list drives both checks, so they cannot drift; the names are plain words.
+const CLAUDE_MODEL_PATTERN = CLAUDE_MODEL_NAMES.join('|')
+export const forbiddenModel = (model: string | undefined): boolean => new RegExp(`(?:^|[-/\\s])(${CLAUDE_MODEL_PATTERN})(?:$|[-/\\s\\d])`, 'i').test(model ?? '')
 // Stricter, for an executor row's model only: any spelling that contains a Claude model name once case and every
 // non-alphanumeric are removed. Over-blocking an odd router name is the safe direction; agent type names keep forbiddenModel.
-export const forbiddenRowModel = (model: string | undefined): boolean => /sonnet|opus|fable|haiku|claude/.test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+export const forbiddenRowModel = (model: string | undefined): boolean => new RegExp(`${CLAUDE_MODEL_PATTERN}|claude`).test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
 // A harness alias must never address a Claude or Anthropic model, including provider-qualified and case-varied names.
 export const forbiddenHarnessModel = (model: string | undefined): boolean => {
   const name = (model ?? '').toLowerCase()
