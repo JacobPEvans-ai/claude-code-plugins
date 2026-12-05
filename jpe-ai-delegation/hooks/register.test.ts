@@ -335,6 +335,7 @@ const refusedRoute = { chosen: 'stopped', reason: NO_EXECUTOR_REASON }
 const networkRefusedRoute = { chosen: 'stopped', reason: NETWORK_NO_EXECUTOR_REASON }
 // The fall-through note the hook inserts directly above the footer: every executor tried first, each with its reason.
 const HARNESS_EOF = 'harness invocation failed: JSON Parse error: Unexpected EOF'
+const UNRECOGNIZED_MODEL_WARNING = '[claude-code:unrecognized_model] {"model":"medium-homelab","query_source":"sdk"}'
 const HARNESS_LADDER = `homelab-harness: ${HARNESS_EOF}; host-harness: ${HARNESS_EOF}`
 const SANDBOX_LADDER = 'qwen: not installed; zcode: not installed; opencode-go: not installed; cursor: not installed'
 const refusedWith = (note: string, text: string = NO_EXECUTOR, includeAgy = text === NO_EXECUTOR): string => `FAIL | router | ${text}\n\n[fell through: ${includeAgy ? `${note}; ${AGY_LADDER}` : note}]\n\n[routing stopped]`
@@ -1616,6 +1617,12 @@ describe('network work', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'network work', eligible: ['homelab-harness', 'host-harness'] })
     expect(w.calls.find((item) => item.argv[0] === 'claude')?.env?.ANTHROPIC_MODEL).toBe('medium-homelab')
   })
+  test('a successful harness result remains successful with the SDK unrecognized_model warning', async () => {
+    const w = world({ env: gateways, harnessAnswer: 'merged', harnessStderr: UNRECOGNIZED_MODEL_WARNING })
+    expect(text(await w.agent(call))).toContain('[routed: harness medium-homelab]')
+    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
+      .toEqual([['homelab-harness', 'ok']])
+  })
   test('a prompt-head [needs: network] tag runs on a harness row', async () => {
     const spawn = { description: 'review request', prompt: '[needs: network] Merge the green PRs.' }
     const w = world({ env: gateways, harnessAnswer: 'merged' })
@@ -2767,6 +2774,24 @@ describe('routed Codex child', () => {
   })
 })
 describe('failure reasons', () => {
+  test('a benign SDK model warning does not hide a harness JSON error or change its failure classification', async () => {
+    const w = world({
+      env: gateways,
+      harnessExit: 1,
+      harnessElapsedMs: 30_000,
+      harnessStderr: UNRECOGNIZED_MODEL_WARNING,
+      harnessStdout: JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'router request timed out' }),
+    })
+    const result = text(await w.agent())
+    const event = routeEvents(w).at(-1)
+    expect(event.reasons['homelab-harness']).toBe('exit 1: error_during_execution: router request timed out')
+    expect(event.fell_through_from).toEqual(['homelab-harness'])
+    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
+      .toEqual([['homelab-harness', 'failed'], ['codex', 'ok']])
+    expect(result).toContain('homelab-harness: exit 1: error_during_execution: router request timed out')
+    expect(result).not.toContain(UNRECOGNIZED_MODEL_WARNING)
+    expect(w.writes.join('\n')).not.toContain(UNRECOGNIZED_MODEL_WARNING)
+  })
   test('a harness exit failure names the exit and first error line above the routed footer', async () => {
     const w = world({ env: gateways, harnessExit: 3, harnessStderr: 'boom line' })
     const result = text(await w.agent())

@@ -64,6 +64,31 @@ function childDetail(stderr: string): string {
 }
 // One bounded line on why an executor fell through.
 const boundedReason = (reason: string): string => errText(reason).slice(0, REASON_MAX_CHARS)
+function harnessStderr(stderr: string, alias: string): string {
+  const warningPrefix = '[claude-code:unrecognized_model] '
+  return stderr.split('\n').filter((line) => {
+    if (!line.startsWith(warningPrefix)) return true
+    try {
+      const warning = JSON.parse(line.slice(warningPrefix.length)) as { model?: unknown; query_source?: unknown }
+      return warning.model !== alias || warning.query_source !== 'sdk'
+    } catch {
+      return true
+    }
+  }).join('\n')
+}
+function harnessJsonError(stdout: string): string | undefined {
+  try {
+    const value = JSON.parse(stdout) as { is_error?: unknown; subtype?: unknown; error?: unknown; result?: unknown }
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      (value.is_error !== true && !(typeof value.subtype === 'string' && value.subtype.startsWith('error')) && typeof value.error !== 'string')) return undefined
+    const subtype = typeof value.subtype === 'string' && value.subtype !== 'error' ? value.subtype : ''
+    const message = typeof value.error === 'string' ? value.error : typeof value.result === 'string' ? value.result : ''
+    const detail = [subtype, childFirstLine(message)].filter(Boolean).join(': ')
+    return detail ? boundedReason(detail) : undefined
+  } catch {
+    return undefined
+  }
+}
 // A child cut off at its time limit, with the uncommitted files it may have left behind.
 const timeoutReason = (timeoutMs: number, suffix: string): string => `timeout after ${Math.round(timeoutMs / 60_000)} min${suffix}`
 // A failed child: the exit code with the redacted first line of its error output.
@@ -444,13 +469,15 @@ async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt:
     const argv = harnessArgv(sandbox, cwd ?? await $.session.cwd(), mcp)
     const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
     const result = await runChild($, childArgv, prompt, timeoutMs, env)
+    const stderr = harnessStderr(result.stderr, row.model!)
     if (result.signal) {
       end = attemptEnd(false, result, false)
-      failure = `harness ended on signal ${result.signal}${childDetail(result.stderr)}`
-      reason = signalReason(result.signal, result.stderr)
+      failure = `harness ended on signal ${result.signal}${childDetail(stderr)}`
+      reason = signalReason(result.signal, stderr)
     } else if (result.exitCode !== 0) {
-      failure = `harness exited with code ${result.exitCode}${childDetail(result.stderr)}`
-      reason = exitReason(result.exitCode, result.stderr)
+      const detail = harnessJsonError(result.stdout) ?? childFirstLine(stderr)
+      failure = `harness exited with code ${result.exitCode}${detail ? ` (${detail})` : ''}`
+      reason = boundedReason(`exit ${result.exitCode}${detail ? `: ${detail}` : ''}`)
       // A turn-limit stop says the task was too big, not that the executor failed; it must not trip the cooldown.
       try {
         if ((JSON.parse(result.stdout) as { subtype?: unknown })?.subtype === 'error_max_turns') end = 'task_failed'
