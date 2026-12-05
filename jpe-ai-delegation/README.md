@@ -7,6 +7,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **`/delegation-ladder`** - Apply the maintainer's executor ladder, eligibility rules, and verification steps
 - **`/semaphore-converge`** - Ask the router's converge agent for a Semaphore preview, then run one confirmed template by id;
   no caller touches Semaphore directly
+- **`/ask-clerk`** - Ask an app's clerk (`agent-<app>-clerk` on the router) to find, read or change records in
+  Vikunja, YouTrack, Zammad or any app with a clerk; no caller touches the app directly
 
 ## Hooks
 
