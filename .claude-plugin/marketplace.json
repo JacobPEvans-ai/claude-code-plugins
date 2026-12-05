@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.87.4"
+    "version": "6.88.0"
   },
   "plugins": [
     {
@@ -67,7 +67,7 @@
       "name": "ai-cli-harness-better-practices",
       "source": "./ai-cli-harness-better-practices",
       "description": "Harness-agnostic session continuity: goal statements, status snapshots, cold resume, replanning, and wrap-up. No git or GitHub required.",
-      "version": "4.34.0",
+      "version": "4.35.0",
       "author": {
         "name": "JacobPEvans"
       }
@@ -76,7 +76,7 @@
       "name": "git-workflows",
       "source": "./git-workflows",
       "description": "Git worktree initialization, main branch sync, and troubleshooting workflows",
-      "version": "6.6.0",
+      "version": "6.6.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -85,7 +85,7 @@
       "name": "github-workflows",
       "source": "./github-workflows",
       "description": "PR management, multi-repo PR finalization, and issue shaping with Shape Up methodology",
-      "version": "6.17.1",
+      "version": "6.17.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -112,7 +112,7 @@
       "name": "jpe-ai-delegation",
       "source": "./jpe-ai-delegation",
       "description": "Specific to the maintainer's own setup and not intended for general use",
-      "version": "1.39.4",
+      "version": "1.40.0",
       "author": {
         "name": "JacobPEvans"
       }
@@ -184,7 +184,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Agent and skill builders, authoring standards, workspace management, and skills/tools registry lookup",
-      "version": "6.17.0",
+      "version": "6.17.1",
       "author": {
         "name": "JacobPEvans"
       }
