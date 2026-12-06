@@ -65,7 +65,8 @@ decision to `~/.claude/ai-delegation.log`:
    A recognized explicit class tag other than `text` is never classified and never takes this rung.
    Put all of the task's text in the prompt; the local model has no tools. The token estimate (characters / 3.5 plus 2048 output) must fit in
    60% of the alias's context window from the router's `/model/info`. An empty
-   answer, a length cut-off, an error or a timeout falls through.
+   answer, a length cut-off, an error, a timeout or chat-template markup
+   (including one-sided forms) falls through.
 3. Subscriptions. Quota comes from one instant query to the metrics store at
    `AGENT_QUOTA_QUERY_URL` for the `agent_quota_used_percent`,
    `agent_quota_window_seconds` and `agent_quota_reset_timestamp_seconds`
@@ -114,8 +115,12 @@ decision to `~/.claude/ai-delegation.log`:
    `skipped` rows with a reason: `ineligible`, `exhausted`, `expired`,
    `not_installed`, `failed`, `recent_failures`, `budget_unknown` or
    `budget_spent`.
-4. An executor failure, an empty answer or an unknown quota moves to the next
-   executor; when no executor answers, the spawn is refused with `no non-Claude
+4. On the detached background path, if the first row pass has no answer and a
+   row was skipped for `recent_failures`, the hook logs one `waiting` line for
+   the earliest cooldown ending within 45 minutes, waits for it and runs the
+   rows once more. Foreground routes never wait, and the hook does not wait a
+   second time. An executor failure, an empty answer or an unknown quota moves
+   to the next executor; when no executor answers, the spawn is refused with `no non-Claude
    executor answered; nothing ran` and the route line records `stopped`. When
    an executor was cut off at its time limit, the refusal names it instead:
    `no non-Claude executor answered; <executor> timed out and may have left
