@@ -3018,6 +3018,7 @@ describe('routed Codex child', () => {
     expect(w.calls.some((call) => call.argv[0] === 'git' && call.argv.includes('worktree'))).toBe(false)
     expect(CODEX_SHIP_ENV_SCRUB).not.toContain('echo')
     expect(CODEX_SHIP_ENV_SCRUB).not.toContain('printenv')
+    expect(CODEX_SHIP_ENV_SCRUB).toContain('[A-Za-z_][A-Za-z0-9_]*')
     const child = w.calls.find((call) => call.argv[0] === 'mint-run')
     expect(child?.stdin).toStartWith(shipFirstSentence)
     expect(Object.keys(child?.env ?? {}).sort()).toEqual(['HOME', 'PATH'])
