@@ -244,16 +244,38 @@ export const ENGINE_TOOL_CALL_LIMIT_MS = 1_200_000
 // A foreground route ends a minute inside the engine's limit, to log and return its answer or refusal.
 export const FOREGROUND_ROUTE_LIMIT_MS = ENGINE_TOOL_CALL_LIMIT_MS - 60_000
 
+export const CODEX_SHIP_PROMPT = `You may change the repository named in this task and open a draft pull request there. Your working directory is empty. \`gh\` reads its credential from the environment.
+1. Clone: gh repo clone OWNER/REPO repo && cd repo
+2. Make the change and run the checks the task names. Do not run git commit or git push: the repository accepts only signed commits and you hold no signing key.
+3. Create the branch on GitHub from the default branch head: gh api repos/OWNER/REPO/git/refs -f ref=refs/heads/BRANCH -f sha="$(git rev-parse HEAD)"
+4. Commit through the API, which signs the commit. Build one JSON request for the GraphQL mutation createCommitOnBranch with branch { repositoryNameWithOwner, branchName }, expectedHeadOid (the sha from step 3), message { headline }, and fileChanges { additions: [{ path, contents }] with each changed or new file's content base64-encoded, deletions: [{ path }] for removed files }. List the files with: git status --porcelain. Send it with: gh api graphql --input FILE
+5. Open the pull request: gh pr create --draft --head BRANCH --title TITLE --body BODY
+Use a conventional commit headline (type(scope): summary). Never print, echo, log or write the credential, never use it for another repository, never merge. End your reply with the draft pull request URL.`
+// Starts the worker with only the listed variables, so nothing the launcher holds reaches the worker process.
+export const CODEX_SHIP_ENV_SCRUB = 'for v in $(env | cut -d= -f1); do case "$v" in PATH|HOME|USER|LANG|TMPDIR|CODEX_HOME|GH_TOKEN|GITHUB_TOKEN) ;; *) unset "$v" 2>/dev/null ;; esac; done; exec "$@"'
+
+export function codexShipArgs(home: string): string[] {
+  if (!home.startsWith('/') || home.includes('"')) throw new Error('codex ship home must be an absolute path without double quotes')
+  return [
+    '-c', 'approval_policy="never"',
+    '-c', 'default_permissions="ship"',
+    '-c', `permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","${home}/.cache"="write","${home}/.ssh"="deny","${home}/.gnupg"="deny","${home}/.config/doppler"="deny"}`,
+    '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
+    '-c', 'shell_environment_policy.ignore_default_excludes=true',
+    '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN"]',
+  ]
+}
+
 // The only way to build a `codex exec` command. Reject mismatched families and unsupported efforts;
 // a missing model throws too, because `codex` would then fall back to its configured default.
-export function codexArgv(sandbox: Sandbox, route: Route, model: string | undefined, outputFile: string): string[] {
+export function codexArgv(sandbox: Sandbox, route: Route, model: string | undefined, outputFile: string, ship?: { home: string }): string[] {
   const { family, effort } = route as { family: string; effort: string }
   if (family !== 'luna') throw new Error(`codex model must be the luna family, got ${family}`)
   if (!model || !model.endsWith(`-${family}`)) throw new Error(`codex model must be the ${family} family, got ${model ?? 'none'}`)
   const allowed = CODEX_EFFORTS[family]
   if (!allowed.includes(effort)) throw new Error(`codex ${family} effort must be one of ${allowed.join(', ')}, got ${effort}`)
   if (!outputFile) throw new Error('codex final-message output file is required')
-  return ['codex', 'exec', '--json', '-s', sandbox, '-c', `model_reasoning_effort="${effort}"`, '--skip-git-repo-check', '-m', model, '-o', outputFile, '-']
+  return ['codex', 'exec', '--json', ...(ship ? codexShipArgs(ship.home) : ['-s', sandbox]), '-c', `model_reasoning_effort="${effort}"`, '--skip-git-repo-check', '-m', model, '-o', outputFile, '-']
 }
 
 // The last result event carries agy's final response; only successful non-empty results answer the route.
@@ -282,7 +304,8 @@ export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?:
   if (forbiddenHarnessModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
-  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
+  const settings = cwd ? ['--settings', JSON.stringify({ permissions: { allow: [`read_file(${cwd})`] } })] : []
+  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
 }
 
 // Subscription executors as data, in static order; no Claude rung sits outside this table. Rows may be
@@ -310,7 +333,7 @@ export type ExecutorRow = {
   peak?: Peak[]
   kind?: 'promotion'
   expires?: string
-  ship?: unknown
+  ship?: string[]
 }
 export function rowOffers(row: ExecutorRow): Need[] {
   if (row.transport === 'harness') return ['local', 'ship', 'web']
@@ -343,6 +366,7 @@ export function validRow(r: unknown): ExecutorRow | undefined {
   const v = r as ExecutorRow
   if (!v || typeof v.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.id) || (CLAUDE_MODEL_NAMES as readonly string[]).includes(v.id)) return undefined
   if (v.transport !== 'codex' && v.transport !== 'agy' && v.transport !== 'sandbox' && v.transport !== 'router-chat' && v.transport !== 'harness') return undefined
+  if (v.ship !== undefined && (v.transport !== 'codex' || !Array.isArray(v.ship) || v.ship.length === 0 || !v.ship.every((arg) => typeof arg === 'string' && arg.length > 0))) return undefined
   if (v.transport === 'sandbox' && (typeof v.tool !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.tool))) return undefined
   if (v.transport === 'router-chat' && (typeof v.model !== 'string' || !/^[A-Za-z0-9._:/-]{1,80}$/.test(v.model))) return undefined
   if (v.transport === 'harness' && (typeof v.model !== 'string' || !/^[a-z0-9-]{1,40}$/i.test(v.model) || forbiddenHarnessModel(v.model) ||

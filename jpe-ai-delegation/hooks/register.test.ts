@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
+import { CODEX_SHIP_ENV_SCRUB } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 import type { HarnessMcpConfig } from './lib/policy'
@@ -21,7 +22,7 @@ type World = {
   pluginRoot?: string
   quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; codexElapsedMs?: number; answer?: string; label?: string
   codexQuota?: 'absent' | 'hangs' | 'refused' | string
-  env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number
+  env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number; shipDirectory?: string; shipDirectoryExit?: number
   childHangs?: boolean | string
   childHangsAfterFirst?: boolean | string
   childStartTimeout?: boolean
@@ -159,7 +160,7 @@ function world(w: World = {}) {
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
       if (argv[0] === 'tee') { if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 } }
-      if (argv[0] === 'mktemp') return { ...RAN, exitCode: w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? '/tmp/worktree' : '/tmp/final' }
+      if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : '/tmp/final' }
       if (argv[0] === 'realpath') {
         const path = argv[1]
         if (w.unresolvedPaths?.includes(path)) return { ...RAN, exitCode: 1 }
@@ -181,7 +182,8 @@ function world(w: World = {}) {
         if (argv[3] === 'remote' && argv[4] === 'get-url') return w.originUrl ? { ...RAN, stdout: w.originUrl } : { ...RAN, exitCode: 128 }
         return { ...RAN, exitCode: w.worktreeExit ?? 0 }
       }
-      if (argv[0] === 'codex') {
+      const codexIndex = argv.indexOf('codex')
+      if (argv[0] === 'codex' || (argv[codexIndex + 1] === 'exec' && argv.includes('--'))) {
         output = init?.stdin?.startsWith('Classify the delegated task') ? w.label ?? 'standard' : w.answer ?? 'task result'
         clockNow += w.codexElapsedMs ?? 0
         return { ...RAN, exitCode: w.codexExit ?? 0, stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
@@ -431,6 +433,27 @@ describe('policy', () => {
     expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-terra', '/tmp/out')).toThrow()
     expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-luna', '')).toThrow()
   })
+  test('Codex shipping args are the six exact pairs and replace the sandbox', () => {
+    const home = '/home/test'
+    const ship = [
+      '-c', 'approval_policy="never"',
+      '-c', 'default_permissions="ship"',
+      '-c', 'permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","/home/test/.cache"="write","/home/test/.ssh"="deny","/home/test/.gnupg"="deny","/home/test/.config/doppler"="deny"}',
+      '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
+      '-c', 'shell_environment_policy.ignore_default_excludes=true',
+      '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN"]',
+    ]
+    expect(codexShipArgs(home)).toEqual(ship)
+    expect(() => codexShipArgs('relative/home')).toThrow()
+    expect(() => codexShipArgs('/home/test"quoted')).toThrow()
+    const argv = codexArgv('read-only', CODEX.bulk, 'gpt-luna', '/tmp/out', { home })
+    expect(argv).not.toContain('-s')
+    expect(argv).not.toContain('read-only')
+    for (let i = 0; i < ship.length; i += 2) {
+      expect(argv).toContain(ship[i])
+      expect(argv).toContain(ship[i + 1])
+    }
+  })
   test('agyAnswer uses the last result event and requires a successful non-empty response', () => {
     expect(agyAnswer(`${JSON.stringify({ event: 'init' })}\n${JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'pong\n' } })}`)).toEqual({ text: 'pong', status: 'SUCCESS' })
     expect(agyAnswer(JSON.stringify({ event: 'result', result: { status: 'ERROR', response: 'ignored' } }))).toEqual({ status: 'ERROR' })
@@ -524,6 +547,25 @@ describe('policy', () => {
     expect(validRow({ ...row, window: undefined })).toBeUndefined()
     expect(validRow({ ...row, model: undefined })).toBeUndefined()
     expect(validRow({ ...row, trust: 'sandbox-public', private_ok: false })).toBeUndefined()
+  })
+  test('Codex ship launchers must be non-empty argv arrays and cannot appear on other transports', () => {
+    const codex = EXECUTOR_TABLE.find((row) => row.transport === 'codex')!
+    const agy = EXECUTOR_TABLE.find((row) => row.transport === 'agy')!
+    const ship = ['mint-run']
+    expect(validRow({ ...codex, ship })).toMatchObject({ id: 'codex', ship })
+    for (const invalid of [true, 'mint-run', [], [''], ['mint-run', 1]]) {
+      expect(validRow({ ...codex, ship: invalid })).toBeUndefined()
+    }
+    expect(validRow({ ...agy, ship })).toBeUndefined()
+    const accepted = mergeExecutorRows(EXECUTOR_TABLE, [{ id: 'codex', ship }])
+    expect(accepted.rejected).toEqual([])
+    expect(accepted.rows.find((row) => row.id === 'codex')?.ship).toEqual(ship)
+    const rejected = mergeExecutorRows(EXECUTOR_TABLE, [
+      { id: 'agy', ship },
+      { id: 'codex', ship: 'mint-run' },
+      { id: 'codex', ship: [] },
+    ])
+    expect(rejected.rejected).toEqual(['agy', 'codex', 'codex'])
   })
   test('harness aliases reject Claude and Anthropic names in every case and prefix form', () => {
     for (const alias of ['claude-x', 'Anthropic/foo', 'us.anthropic.claude-y', 'ANTHROPIC/CLAUDE-Z']) {
@@ -655,11 +697,12 @@ describe('custom agent tool authority', () => {
       }
     })
   }
-  test('YAML model escapes retain the forbidden-model guard', async () => {
+  test('YAML Claude model escapes are ignored as definition pins and route to the first eligible row', async () => {
     for (const model of ['"o\\x70us"', '"ha\\x69ku"']) {
-      const w = world({ definition: `---\nmodel: ${model}\n---\nReview changes.` })
-      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('subagents are forbidden')
-      expect(work(w)).toEqual([])
+      const w = world({ definition: `---\nmodel: ${model}\n---\nReview changes.`, env: gateways })
+      expect(text(await w.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review changes.' }))).toContain('[routed: codex luna xhigh')
+      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'] })
+      expect(w.writes).toContain('definition model pin ignored: reviewer\n')
       expect(w.nextCalls).toEqual([])
     }
   })
@@ -730,12 +773,13 @@ describe('custom agent tool authority', () => {
     }
   }
   for (const key of ['model ', 'model\t']) {
-    test(`spaced plain model keys retain the forbidden-model guard: ${key}`, async () => {
+    test(`spaced plain Claude model keys are ignored as definition pins: ${key}`, async () => {
       const definition = `---\n${key}: opus\ntools: [Read]\n---\nRead the supplied files.`
       expect(parseAgentDefinition(definition).model).toBe('opus')
-      const w = world({ definition })
-      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('subagents are forbidden')
-      expect(work(w)).toEqual([])
+      const w = world({ definition, env: gateways })
+      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('[routed: codex luna xhigh')
+      expect(routeEvents(w).at(-1)?.chosen).toBe('codex')
+      expect(w.writes.filter((line) => line === 'definition model pin ignored: reviewer\n')).toHaveLength(1)
       expect(w.nextCalls).toEqual([])
     })
   }
@@ -1043,14 +1087,22 @@ describe('Codex rung', () => {
 
 describe('model and payload guards', () => {
   for (const model of ['sonnet', 'opus', 'fable', 'haiku', 'claude-opus-4-6', 'anthropic/claude-sonnet-5', 'claude-haiku-4-5', 'HAIKU']) {
-    test(`explicit and custom ${model} are denied`, async () => {
+    test(`explicit ${model} is denied while the same custom definition pin is ignored`, async () => {
       expect(forbiddenModel(model)).toBe(true)
-      for (const custom of [false, true]) {
-        const w = world({ definition: `---\nmodel: ${model}\n---\nReview the change.` })
-        expect(text(await w.agent(custom ? { subagent_type: 'reviewer' } : { model }))).toContain('subagents are forbidden')
-        expect(work(w)).toEqual([])
-        expect(w.nextCalls).toEqual([])
-      }
+      const explicit = world()
+      expect(text(await explicit.agent({ model }))).toContain('subagents are forbidden')
+      expect(work(explicit)).toEqual([])
+      expect(explicit.nextCalls).toEqual([])
+      const named = world()
+      expect(text(await named.agent({ subagent_type: model }))).toContain('subagents are forbidden')
+      expect(work(named)).toEqual([])
+      expect(named.nextCalls).toEqual([])
+
+      const custom = world({ definition: `---\nmodel: ${model}\n---\nReview the change.`, env: gateways })
+      expect(text(await custom.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review the change.' }))).toContain('[routed: codex luna xhigh')
+      expect(routeEvents(custom).at(-1)?.chosen).toBe('codex')
+      expect(custom.writes).toContain('definition model pin ignored: reviewer\n')
+      expect(custom.nextCalls).toEqual([])
     })
   }
   test('an unrelated model pin is not forbidden', () => {
@@ -1207,9 +1259,9 @@ describe('model and payload guards', () => {
         '/plugins/codeql-resolver/agents/codeql-permissions-auditor.md': `---\nname: CodeQL Permissions Auditor\n${model ? `model: ${model}\n` : ''}---\nFollow the plugin review rubric.`,
       } })
       const r = await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' })
-      expect(text(r)).toContain(model === undefined ? 'codex luna xhigh' : 'subagents are forbidden')
-      if (model === undefined) expect(runs(w)[0].stdin).toContain('Follow the plugin review rubric.')
-      else expect(work(w)).toEqual([])
+      expect(text(r)).toContain('codex luna xhigh')
+      expect(runs(w)[0].stdin).toContain('Follow the plugin review rubric.')
+      if (model !== undefined) expect(w.writes).toContain('definition model pin ignored: codeql-resolver:codeql-permissions-auditor\n')
       expect(w.nextCalls).toEqual([])
     })
   }
@@ -2128,9 +2180,9 @@ describe('judge and session policy', () => {
       const policy = r.sections[0].text
       expect(policy).not.toContain('Check codex-quota first')
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs network or GitHub writes [needs: network]', 'routes it to executor rows that offer the network and repository needs for the task', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
+      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs the network [needs: network]', 'work that must push or open a pull request also names [repo: owner/repository]', 'network work with no repository runs on the harness rows', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
-      expect(policy).toContain('headless harness')
+      expect(policy).toContain('The headless harness is tried last for every class, runs through the on-host router and is locked to non-Claude aliases;')
       expect(policy).toContain('MCP-declaring custom agents run only on harness rows')
     })
   }
@@ -2146,7 +2198,7 @@ describe('scoring and eligibility policy', () => {
   test('executor rows offer needs by transport', () => {
     expect(rowOffers(EXECUTOR_TABLE[0])).toEqual(['local', 'ship', 'web'])
     expect(rowOffers(EXECUTOR_TABLE[5])).toEqual(['local'])
-    expect(rowOffers({ ...EXECUTOR_TABLE[5], ship: 'enabled' })).toEqual(['local', 'ship'])
+    expect(rowOffers({ ...EXECUTOR_TABLE[5], ship: ['mint-run'] })).toEqual(['local', 'ship'])
     expect(rowOffers(EXECUTOR_TABLE[7])).toEqual(['local'])
     expect(rowOffers(EXECUTOR_TABLE[2])).toEqual(['ship'])
     expect(rowOffers({ id: 'chat', transport: 'router-chat', trust: 'subscription-trusted', private_ok: true, price: 1 } as never)).toEqual([])
@@ -2167,8 +2219,8 @@ describe('scoring and eligibility policy', () => {
     const shipped = eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['ship'])
     expect(shipped.rows.map((row) => row.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'cursor'])
     expect(shipped.skipped).toMatchObject({ codex: 'ineligible', agy: 'ineligible' })
-    const override = mergeExecutorRows(EXECUTOR_TABLE, [{ id: 'codex', ship: true }]).rows
-    expect(override.find((row) => row.id === 'codex')?.ship).toBe(true)
+    const override = mergeExecutorRows(EXECUTOR_TABLE, [{ id: 'codex', ship: ['mint-run'] }]).rows
+    expect(override.find((row) => row.id === 'codex')?.ship).toEqual(['mint-run'])
     expect(eligibleRows(override, true, 0, new Map(), ['ship']).rows.map((row) => row.id)).toContain('codex')
   })
   test('local work drops sandbox rows', () => {
@@ -2928,6 +2980,10 @@ describe('executor table', () => {
   })
 })
 describe('routed Codex child', () => {
+  const CODEX_SHIP_OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
+  const shipTask = { description: '[needs: network] [task: code] [repo: octo/demo]', prompt: 'Implement the change.' }
+  const shipFirstSentence = 'You may change the repository named in this task and open a draft pull request there. Your working directory is empty. `gh` reads its credential from the environment.'
+
   test('a Codex child with no output is killed as no_start and routing tries agy', async () => {
     const w = world({ childHangs: 'codex', childStartTimeout: true, agyAvailable: true, agyAnswer: 'agy after no start' })
     expect(text(await w.agent())).toContain('[routed: agy hydrogen medium')
@@ -2951,6 +3007,52 @@ describe('routed Codex child', () => {
     expect(started?.executor).toBe('codex')
     expect(typeof started?.first_event_ms).toBe('number')
     expect(started?.job).toMatch(/^bg-\d+$/)
+  })
+
+  test('a ship-enabled Codex row uses the named repository launcher and shipping brief', async () => {
+    const w = world({ zcodeAvailable: false, shipDirectory: '/tmp/ship-directory', files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) } })
+    expect(text(await w.agent({ ...shipTask, isolation: 'worktree' }))).toContain('[routed: codex luna xhigh')
+    expect(w.spawned).toHaveLength(1)
+    expect(w.spawned[0].slice(0, 9)).toEqual(['mint-run', 'octo/demo', '--', '/bin/sh', '-c', CODEX_SHIP_ENV_SCRUB, 'sh', 'codex', 'exec'])
+    expect(w.spawned[0].slice(7, 11)).toEqual(['codex', 'exec', '-C', '/tmp/ship-directory'])
+    expect(w.calls.some((call) => call.argv[0] === 'git' && call.argv.includes('worktree'))).toBe(false)
+    expect(CODEX_SHIP_ENV_SCRUB).not.toContain('echo')
+    expect(CODEX_SHIP_ENV_SCRUB).not.toContain('printenv')
+    const child = w.calls.find((call) => call.argv[0] === 'mint-run')
+    expect(child?.stdin).toStartWith(shipFirstSentence)
+    expect(Object.keys(child?.env ?? {}).sort()).toEqual(['HOME', 'PATH'])
+    expect(child?.env?.HOME).toBe('/home/test')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
+  })
+
+  test('a failed ship-directory creation skips Codex and routes to the next eligible row', async () => {
+    const w = world({
+      env: { AGENT_ROUTE_ZCODE_TOOLS: 'zcode' },
+      shipDirectoryExit: 1,
+      zcodeOutput: 'DONE|j-0123456789abcdef|https://github.com/octo/demo/pull/12\n',
+      pr: { state: 'open', draft: false, html_url: 'https://github.com/octo/demo/pull/12' },
+      files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) },
+    })
+    expect(text(await w.agent(shipTask))).toContain('[routed: zcode')
+    expect(w.spawned.some((argv) => argv.includes('mint-run'))).toBe(false)
+    expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(true)
+    expect(routeEvents(w).at(-1)?.reasons.codex).toBe('could not create ship directory (exit 1)')
+    expect(routeEvents(w).at(-1)?.chosen).toBe('zcode')
+  })
+
+  test('Codex without a ship launcher is not eligible for a repository shipping task', async () => {
+    const w = world({ zcodeAvailable: false })
+    await w.agent(shipTask)
+    expect(routeEvents(w).at(-1)).toMatchObject({ skipped: { codex: 'ineligible' } })
+    expect(routeEvents(w).at(-1).eligible).not.toContain('codex')
+    expect(w.spawned.some((argv) => argv.includes('codex'))).toBe(false)
+  })
+
+  test('an invalid repository tag fails a ship attempt without spawning a child', async () => {
+    const w = world({ zcodeAvailable: false, files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) } })
+    await w.agent({ ...shipTask, description: '[needs: network] [task: code] [repo: invalid]' })
+    expect(w.spawned).toEqual([])
+    expect(routeEvents(w).at(-1).reasons.codex).toBe('ship needs a [repo: owner/name] tag')
   })
 
   test('a review ask that requests no change runs the routed child read-only', async () => {
@@ -3588,7 +3690,7 @@ describe('route telemetry', () => {
   const tracker = `---\nmodel: luna\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.`
   const exits: [string, World, Record<string, unknown>, string, string][] = [
     ['forbidden explicit model', {}, { model: 'sonnet' }, 'stopped', 'Sonnet, Opus and Fable subagents are forbidden'],
-    ['forbidden custom agent model', { definition: '---\nmodel: opus\n---\nReview.' }, { subagent_type: 'reviewer' }, 'stopped', 'Sonnet, Opus and Fable subagents are forbidden'],
+    ['ignored custom agent model pin', { definition: '---\nmodel: opus\n---\nReview.' }, { subagent_type: 'reviewer' }, 'codex', 'highest-ranked eligible executor that answered'],
     ['unreadable custom agent', { fsThrows: true }, { subagent_type: 'reviewer' }, 'stopped', 'custom agent model or tool restrictions could not be read'],
     ['missing custom agent definition', {}, { subagent_type: 'reviewer' }, 'codex', 'highest-ranked eligible executor that answered'],
     ['retired agent type', { files: { '/home/test/.config/ai-delegation/retired.json': JSON.stringify({ 'legacy-helper': 'run-helper legacy-desk "<request>"' }) } }, { subagent_type: 'legacy-helper' }, 'stopped', 'agent type legacy-helper is retired; run: run-helper legacy-desk "<request>"'],
@@ -4184,12 +4286,17 @@ describe('Antigravity (agy) rung', () => {
     expect(AGY_EFFORTS).toEqual({ hydrogen: ['medium'] })
     for (const route of Object.values(AGY)) {
       expect(route).toEqual({ family: 'hydrogen', effort: 'medium' })
-      expect(agyArgv('read-only', route, 'Review diff', '/workspace')).toEqual([
-        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'plan', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Review diff',
-      ])
+      const withCwd = agyArgv('read-only', route, 'Review diff', '/workspace')
+      expect(withCwd).toContain('--add-dir')
+      expect(withCwd).toContain('/workspace')
+      const settingsIndex = withCwd.indexOf('--settings')
+      expect(settingsIndex).toBeGreaterThan(-1)
+      expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
+      expect(withCwd).toContain('--print=Review diff')
       expect(agyArgv('workspace-write', route, 'Fix bug')).toEqual([
         'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
       ])
+      expect(agyArgv('workspace-write', route, 'Fix bug')).not.toContain('--settings')
     }
     expect(() => agyArgv('read-only', { family: 'neon' as any, effort: 'medium' }, 'x')).toThrow('hydrogen')
     expect(() => agyArgv('read-only', { family: 'hydrogen', effort: 'high' }, 'x')).toThrow('medium')
@@ -4217,7 +4324,7 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy hydrogen medium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Implement the change.',
+      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
