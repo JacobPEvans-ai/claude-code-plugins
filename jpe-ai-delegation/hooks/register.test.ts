@@ -1503,7 +1503,7 @@ describe('background spawns', () => {
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
     expect(w.appended).toHaveLength(1)
-    expect(w.appended[0]).toContain('[routed: harness medium-homelab]')
+    expect(w.appended[0]).toContain('[routed: harness fusion]')
     expect(w.submitted).toHaveLength(1)
     expect(w.submitted[0]).toMatch(wake)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex', 'agy'], reasons: { codex: codexTimeoutReason, agy: 'not installed' } })
@@ -1545,11 +1545,18 @@ describe('background spawns', () => {
 
   test('a foreground call in the same state is refused at once and never waits', async () => {
     const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: 'deep answer', logTail: coolingTail })
-    expect(text(await w.agent(deep))).toBe(`FAIL | router | no non-Claude executor answered; codex timed out and may have left partial work Retry after ${new Date(T1 + 10 * MIN).toISOString()}.\n\n[fell through: codex: ${codexTimeoutReason}; agy: not installed]\n\n[routing stopped]`)
+    const result = text(await w.agent(deep))
+    const route = routeEvents(w).filter((line) => line.event === 'route').at(-1)
+    expect(result).toContain(`Retry after ${new Date(T1 + 10 * MIN).toISOString()}.`)
+    expect(result).toContain('[fell through: codex: timeout after ')
+    expect(result).toContain('; agy: the foreground route has no time left; spawn with run_in_background: true]')
     expect(waitingLines(w)).toEqual([])
     expect(w.appended).toEqual([])
     expect(w.submitted).toEqual([])
     expect(routeEvents(w).filter((line) => line.event === 'route')).toHaveLength(1)
+    expect(route).toMatchObject({ chosen: 'stopped', retry_after_ms: T1 + 10 * MIN, fell_through_from: ['codex', 'agy'] })
+    expect(route!.reasons.codex).toMatch(/^timeout after \d+ min ; uncommitted: none$/)
+    expect(route!.reasons.agy).toBe('the foreground route has no time left; spawn with run_in_background: true')
   })
 
   test('the cooldown wait holds no child', async () => {
@@ -1681,10 +1688,10 @@ describe('harness executor', () => {
   test('one-sided chat-template forms from harness answers fail privately and fall through to the next row', async () => {
     const leaked = '<|channel>call:Bash{command:<|"|>ls<|"|>}<tool_call|>'
     const w = world({ env: gateways, harnessStdouts: [
-      JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { 'medium-homelab': {} } }),
-      JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { medium: {} } }),
+      JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { fusion: {} } }),
+      JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { fusion: {} } }),
     ] })
-    expect(text(await w.agent())).toContain('[routed: harness medium]')
+    expect(text(await w.agent())).toContain('[routed: harness fusion]')
     expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(2)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'host-harness', skipped: { 'homelab-harness': 'failed' }, reasons: { 'homelab-harness': 'harness answer contains chat-template syntax' } })
     expect(w.logs.some((line) => line.includes('harness failed: harness answer contains chat-template syntax'))).toBe(true)
@@ -1751,7 +1758,7 @@ describe('network work', () => {
   })
   test('a successful harness result remains successful with the SDK unrecognized_model warning', async () => {
     const w = world({ env: gateways, harnessAnswer: 'merged', harnessStderr: UNRECOGNIZED_MODEL_WARNING })
-    expect(text(await w.agent(call))).toContain('[routed: harness medium-homelab]')
+    expect(text(await w.agent(call))).toContain('[routed: harness fusion]')
     expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
       .toEqual([['homelab-harness', 'ok']])
   })
@@ -1787,7 +1794,7 @@ describe('network work', () => {
     try {
       await settle()
       expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-      expect(w.childPeaks['claude/medium-homelab']).toBe(2)
+      expect(w.childPeaks['claude/fusion']).toBe(2)
       expect(w.timers.filter((timer) => timer.delay === ROUTED_CHILD_TIMEOUT_MS)).toHaveLength(2)
       expect(text(await first)).toContain('Started background job bg-')
       expect(text(await second)).toContain('Started background job bg-')
