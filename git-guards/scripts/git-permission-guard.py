@@ -127,9 +127,6 @@ DENY_GH = [
 BLOCKED_ON_MAIN = {"add", "commit", "push"}
 
 DENY_GH_REGEX = [
-    (r"pr\s+merge\s+.*--admin\b",
-     "bypasses all branch protection rules including required status checks",
-     "Use the standard merge workflow instead."),
     (r"api\b(?=.*(?:-X|--method)\s+(?:PUT|PATCH|DELETE))(?=.*\b(?:rulesets|branches/[^/]+/protection)\b)",
      "modifies repository branch protection or rulesets directly",
      "Manage branch protections through the GitHub web interface instead."),
