@@ -43,7 +43,7 @@ stampede.
 5. **Every stale PR has exactly one owner, one next action, and one wake
    condition at every round boundary.**
 
-Never pass `--admin`. Never merge a draft. Never bypass a failing check —
+Never merge a draft. Never bypass a failing check —
 repair it or route it to ESCALATE or HANDOFF.
 
 > **State warning**: PR status, CI, and mergeability change constantly, and
