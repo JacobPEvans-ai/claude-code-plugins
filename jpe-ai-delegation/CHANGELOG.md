@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.41.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.40.0...jpe-ai-delegation-v1.41.0) (2026-12-06)
+
+
+### Features
+
+* **jpe-ai-delegation:** send both harness rows to the fusion router ([#990](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/990)) ([40e087b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/40e087b1fc4997fc31ef172383f0f8fe98ba21ca))
+* **jpe-ai-delegation:** wait out one executor-row cooldown on detached background routes ([#994](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/994)) ([42153ce](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/42153ceac7930b6e568d2e1c029c12bfda2940cd))
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** actionable harness failure reasons and detached background network routes ([#977](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/977)) ([5b060a5](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5b060a5b6b1c1eae54fa9721a308fb5382a11c98))
+
 ## [1.40.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.39.4...jpe-ai-delegation-v1.40.0) (2026-12-05)
 
 
