@@ -1,6 +1,7 @@
 ---
 name: delegation-ladder
-description: "Describes how the maintainer's delegation hook places every spawn: task tags, route lines, refusals and verification rules. Use when tagging, sending or checking delegated work on the maintainer's own setup."
+description: "Describes how the maintainer's delegation hook places every spawn: task tags, route lines, refusals and verification rules.
+  Use when tagging, sending or checking delegated work on the maintainer's own setup."
 ---
 
 # Delegation ladder
@@ -56,6 +57,16 @@ decision to `~/.claude/ai-delegation.log`:
    OpenCode Go (`zcode-job --tool opencode`) and Cursor
    (`zcode-job --tool cursor-agent`) see only non-sensitive `[task: code]` work
    in a verified public repository; their dispatcher refuses private ones.
+   A row takes a job only when it offers everything the job needs. A job that names an absolute local path or asks for a worktree
+   needs a local workspace, which the public sandboxes lack. `[needs: network]` with `[repo: owner/repository]` needs repository
+   egress: a Codex row with an operator ship launcher, a public sandbox for a public repository, or a harness row. `[needs: network]`
+   alone needs the open web: harness rows only.
+
+   A shipping Codex worker starts in an empty directory, clones the tagged repository, commits through the GitHub API so the commit is
+   signed, and opens a draft pull request. It never sees the caller's checkout: push a local branch first.
+
+   Codex and Antigravity run in event mode: no event in 60 seconds ends `no_start`, 5 quiet minutes ends `stalled`, and the job moves
+   to the next eligible row. Each start writes a `started` line to the decision log.
 2. Local. A generic, non-isolated, non-code spawn marked `[class: text]` goes
    to the on-host `small` alias, or `local-only` when the prompt is larger.
    A generic spawn without a recognized class tag or `[task: code]` is classified
@@ -84,10 +95,8 @@ decision to `~/.claude/ai-delegation.log`:
    `quota_missing`. Unknown is never scored as empty or full, and the route
    event lists each reason under `quota_unknown`. An executor with a
    live window at 95% or more drops out. The hook then ranks the eligible
-   executors at call time: promotions by pace first, then, for the
-   `bulk-complex`, `complex`, `plan` and `deep` classes, the remaining rows by
-   pace with the harness rows last, and, for every other class and no class,
-   the harness rows followed by the remaining rows by pace. Within one pace
+   executors at call time: promotions by pace first, then the remaining rows by
+   pace, then Antigravity, then the harness rows, for every class. Within one pace
    group, rows with a reading rank by distance (furthest under the line
    first, least over first); rows with no reading rank by price times peak
    multiplier, lowest first, then in table order.
@@ -218,8 +227,10 @@ agy -p="Read <brief-file> and review the diff it names. Reply with findings only
 
 ## Verification
 
-Never ask an executor to merge, approve a gate, or use a credential. The trusted
-lead verifies the exact PR, repository, base branch, diff, checks, and head SHA
+Never ask an executor to merge or approve a gate. A shipping Codex worker holds
+one credential scoped to the repository its task names, supplied by the operator's
+launcher and never by the brief. The trusted lead verifies the exact PR,
+repository, base branch, diff, checks, and head SHA
 before any merge. Classify the complete input before submission and leak-scan
 the output before merge. Apply the prohibited-content rule to every executor
 and second-opinion reviewer.
