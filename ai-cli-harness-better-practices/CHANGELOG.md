@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.35.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.35.0...ai-cli-harness-better-practices-v4.35.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **track-followups:** remove direct Vikunja API guidance ([#991](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/991)) ([e99fb32](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/e99fb32d837c418b3857ce9e4c8d8e5a1a320284))
+
 ## [4.35.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.34.0...ai-cli-harness-better-practices-v4.35.0) (2026-12-05)
 
 
