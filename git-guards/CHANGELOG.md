@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.2.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.5...git-guards-v6.2.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* **git-guards:** align the merge guard and PR sweep rules with the current merge policy ([#995](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/995)) ([ddb4f1e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/ddb4f1e0bf6704e2ef1ab514b2a871a1cf483b16))
+
 ## [6.2.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.4...git-guards-v6.2.5) (2026-11-22)
 
 
