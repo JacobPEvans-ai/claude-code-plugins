@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.17.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.17.1...github-workflows-v6.17.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* reference the prompt catalog by its major version tag ([#986](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/986)) ([b6cb288](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b6cb2882bb9639d7d1c5e4aeac263ffceadba231))
+
 ## [6.17.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.17.0...github-workflows-v6.17.1) (2026-11-28)
 
 
