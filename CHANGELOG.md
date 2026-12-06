@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.89.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.1...v6.89.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** route by what a job needs and watch each worker start ([#1000](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1000)) ([b3d9189](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b3d9189ad5af5c105636307e9a5eb09e8cab4af4))
+
 ## [6.89.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.0...v6.89.1) (2026-12-06)
 
 

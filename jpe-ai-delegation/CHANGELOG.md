@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.41.0...jpe-ai-delegation-v1.41.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** route by what a job needs and watch each worker start ([#1000](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1000)) ([b3d9189](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b3d9189ad5af5c105636307e9a5eb09e8cab4af4))
+
 ## [1.41.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.40.0...jpe-ai-delegation-v1.41.0) (2026-12-06)
 
 
