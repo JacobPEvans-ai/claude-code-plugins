@@ -849,13 +849,13 @@ export function parseCodexQuota(stdout: string, threshold: number): CodexQuotaRe
   }
 }
 
-// Small read-only spawns rank harness rows with 60% prompt headroom first, then promotions by pace, regular rows by pace,
-// Antigravity and other harness rows. Every other spawn ranks promotions by pace first, then regular rows by pace,
-// Antigravity and harness rows; exhausted rows skip and no row drops by ranking. Under-line rows rank by distance descending,
-// unknown rows by price times peak multiplier, and over-line rows by least over; ties keep table order and each row uses
-// its smallest distance. Pace line is 0 at start, 100 one day before reset (at reset for <2-day windows); effective score
-// is route-line telemetry only.
-export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Executor, Score>>, nowMs: number, options: { sandbox?: Sandbox; estimatedTokens?: number } = {}): { order: Executor[]; skipped: Record<Executor, SkipReason>; effective: Record<Executor, number | null>; firstHarness: Executor[] } {
+// Small read-only spawns and background spawns whose prompt fits rank harness rows with 60% prompt headroom first, then
+// promotions by pace, regular rows by pace, Antigravity and other harness rows. Every other spawn ranks promotions by pace
+// first, then regular rows by pace, Antigravity and harness rows; exhausted rows skip and no row drops by ranking.
+// Under-line rows rank by distance descending, unknown rows by price times peak multiplier, and over-line rows by least
+// over; ties keep table order and each row uses its smallest distance. Pace line is 0 at start, 100 one day before reset
+// (at reset for <2-day windows); effective score is route-line telemetry only.
+export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Executor, Score>>, nowMs: number, options: { sandbox?: Sandbox; estimatedTokens?: number; background?: boolean } = {}): { order: Executor[]; skipped: Record<Executor, SkipReason>; effective: Record<Executor, number | null>; firstHarness: Executor[] } {
   const skipped: Record<Executor, SkipReason> = {}
   const effective: Record<Executor, number | null> = {}
   const open = rows.filter((r) => {
@@ -882,7 +882,7 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
     const over = group.filter((r) => distance(r) !== undefined && distance(r)! < 0).sort(compareDistance)
     return [...under, ...unknown, ...over]
   }
-  const firstHarness = options.sandbox === 'read-only' && options.estimatedTokens !== undefined
+  const firstHarness = (options.sandbox === 'read-only' || options.background === true) && options.estimatedTokens !== undefined
     ? orderByPace(harness.filter((r) => Number.isFinite(r.window) && options.estimatedTokens! <= r.window! * 0.6))
     : []
   const firstHarnessIds = new Set(firstHarness.map((r) => r.id))

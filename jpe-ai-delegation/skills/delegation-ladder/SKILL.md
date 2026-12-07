@@ -97,7 +97,8 @@ decision to `~/.claude/ai-delegation.log`:
    live window at 95% or more drops out. The hook then ranks the eligible
    executors at call time: promotions by pace first, then the remaining rows by
    pace, then Antigravity, then the harness rows for other spawns; small read-only
-   spawns try a harness row first, with a 5-minute limit. Within one pace
+   spawns and background spawns whose prompt fits a harness window try a harness
+   row first, with a 5-minute limit. Within one pace
    group, rows with a reading rank by distance (furthest under the line
    first, least over first); rows with no reading rank by price times peak
    multiplier, lowest first, then in table order.
