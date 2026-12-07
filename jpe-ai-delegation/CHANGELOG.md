@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.42.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.42.0...jpe-ai-delegation-v1.42.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** single sources for the worker variable list and the path scan ([#1017](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1017)) ([a578087](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a57808746b34dcd1b345753625019be2deb3c8e6))
+* **jpe-ai-delegation:** single-source worker variable names and prompt path scan ([a578087](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a57808746b34dcd1b345753625019be2deb3c8e6))
+
 ## [1.42.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.41.3...jpe-ai-delegation-v1.42.0) (2026-12-07)
 
 
