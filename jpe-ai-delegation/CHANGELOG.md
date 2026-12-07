@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.42.1...jpe-ai-delegation-v1.43.0) (2026-12-07)
+
+
+### Features
+
+* **jpe-ai-delegation:** send started and outcome records to the log collector ([#1020](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1020)) ([f142c05](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f142c05ce926ce8ec1fe35801f15bf9d488850fd))
+
 ## [1.42.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.42.0...jpe-ai-delegation-v1.42.1) (2026-12-07)
 
 
