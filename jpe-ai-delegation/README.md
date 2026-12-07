@@ -68,6 +68,13 @@ eligible executor. Add `scripts/` to `PATH` to invoke it as `agent-route`.
 `AGENT_ROUTE_CODEX_QUOTA=available|exhausted` replaces the Codex quota check
 for tests.
 
+Add `--command` to print the reported executor's worker command as one shell-quoted
+line after the route, with `<prompt-file>`, `<output-file>`, `<owner/repo>`, `<prompt>`
+and `<luna-model>` placeholders; Codex reads its prompt from stdin. The command uses the
+writing sandbox (`-s workspace-write`, `--mode accept-edits`); read-only work uses
+`-s read-only` and `--mode plan`. Executors without a worker CLI print
+`no worker command: <executor>`.
+
 ## License
 
 MIT

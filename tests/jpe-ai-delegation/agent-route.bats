@@ -112,6 +112,29 @@ STUB
   assert_route 'OpenCode Go' exhausted other AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost AGENT_ROUTE_AGY_AVAILABLE=yes
 }
 
+@test "--command prints the worker command after the route line" {
+  run env AGENT_ROUTE_CODEX_QUOTA=available agent-route private --command
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'Codex' ]
+  [ "${lines[1]}" = "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -" ]
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_ZCODE_AVAILABLE=yes agent-route code --command
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'Qwen sandbox' ]
+  [ "${lines[1]}" = "zcode-job start --tool opencode-qwen '<owner/repo>' '<prompt>'" ]
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_AGY_AVAILABLE=yes agent-route private --command
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'Antigravity' ]
+  [ "${lines[1]}" = "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'" ]
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_GLM_MODEL=glm LITELLM_LOCAL_BASE_URL=http://localhost agent-route other --command
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'Z.ai GLM' ]
+  [ "${lines[1]}" = 'no worker command: Z.ai GLM' ]
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost agent-route other --command
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = 'OpenCode Go' ]
+  [ "${lines[1]}" = 'no worker command: OpenCode Go' ]
+}
+
 @test "Antigravity availability is detected natively when not overridden" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/agy"
