@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.41.2...jpe-ai-delegation-v1.41.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** request the coding alias from harness rows ([#1014](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1014)) ([8f558ae](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8f558ae95aec794413613bc063c0928cfc193e4c))
+
 ## [1.41.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.41.1...jpe-ai-delegation-v1.41.2) (2026-12-07)
 
 
