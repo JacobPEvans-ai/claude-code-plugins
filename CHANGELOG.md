@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.90.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.4...v6.90.0) (2026-12-07)
+
+
+### Features
+
+* **agent:** opencode-qwen run j-c96ce8b77ec769de ([f7ed029](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f7ed02975ed483e5e3a96c4d0d93bf90eb0e8e5f))
+* **jpe-ai-delegation:** print the worker command from agent-route ([#1016](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1016)) ([f7ed029](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f7ed02975ed483e5e3a96c4d0d93bf90eb0e8e5f))
+
 ## [6.89.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.3...v6.89.4) (2026-12-07)
 
 
