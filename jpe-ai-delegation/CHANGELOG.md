@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.45.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.44.0...jpe-ai-delegation-v1.45.0) (2026-12-07)
+
+
+### Features
+
+* **jpe-ai-delegation:** try a harness row first for background spawns that fit ([#1026](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1026)) ([1dfc10b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1dfc10bbd9e79dbdfb9674c04463ddbd191f9bbd))
+
 ## [1.44.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.43.0...jpe-ai-delegation-v1.44.0) (2026-12-07)
 
 
