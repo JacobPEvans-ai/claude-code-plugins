@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
-import { CODEX_SHIP_ENV_SCRUB } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
@@ -3051,9 +3051,13 @@ describe('routed Codex child', () => {
 
   test('an invalid repository tag fails a ship attempt without spawning a child', async () => {
     const w = world({ zcodeAvailable: false, files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) } })
-    await w.agent({ ...shipTask, description: '[needs: network] [task: code] [repo: invalid]' })
+    await w.agent({ ...shipTask, description: '[needs: network] [task: code] [repo: o_w/ner]' })
     expect(w.spawned).toEqual([])
     expect(routeEvents(w).at(-1).reasons.codex).toBe('ship needs a [repo: owner/name] tag')
+    expect(repositoryTag('[repo: owner/repository.name]')).toBe('owner/repository.name')
+    expect(repositoryTag('[repo: -x/name]')).toBeUndefined()
+    expect(repositoryTag('[repo: owner/..]')).toBeUndefined()
+    expect(repositoryTag('[repo: owner/.]')).toBeUndefined()
   })
 
   test('a review ask that requests no change runs the routed child read-only', async () => {
