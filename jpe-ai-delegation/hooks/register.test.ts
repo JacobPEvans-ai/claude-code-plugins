@@ -90,10 +90,11 @@ function world(w: World = {}) {
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
   let output = ''
   let clockNow = w.now ?? 1_000_000
-  // A hung streamed child arms the next registered 1,500,000 ms timer, so only its own time limit fires; a child that
-  // answers keeps its timer silent.
+  // A hung streamed child arms its own time limit, so only that limit fires: the 1,500,000 ms routed limit, or the
+  // 300,000 ms harness-first limit for a hung harness child; a child that answers keeps its timer silent.
   let hungChild = false
   let hungChildHasFirstPiece = false
+  let hungChildIsHarness = false
   let childKillElapsedMs = ROUTED_CHILD_TIMEOUT_MS
   const fs: Pick<EngineInterface['fs'], 'exists' | 'stat'> = {
     exists: async (path: string) => {
@@ -137,7 +138,7 @@ function world(w: World = {}) {
       timerCallbacks.push(entry)
       const drop = () => { const at = timerCallbacks.indexOf(entry); if (at !== -1) timerCallbacks.splice(at, 1) }
       const shortChildTimeout = hungChild && ((w.childStartTimeout && !hungChildHasFirstPiece && delay === CHILD_START_MS) || (w.childStallTimeout && hungChildHasFirstPiece && delay === CHILD_STALL_MS))
-      const firesChildTimeout = shortChildTimeout || (delay > LONG_TIMER_MS && hungChild && !w.childStartTimeout && !w.childStallTimeout)
+      const firesChildTimeout = shortChildTimeout || (hungChild && !w.childStartTimeout && !w.childStallTimeout && (delay > LONG_TIMER_MS || (delay === HARNESS_FIRST_TIMEOUT_MS && hungChildIsHarness)))
       if (firesChildTimeout) { childKillElapsedMs = delay; hungChild = false }
       if (firesChildTimeout || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
       if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback)
@@ -303,7 +304,7 @@ function world(w: World = {}) {
     const markEnd = () => { childCounts[kind] = Math.max((childCounts[kind] ?? 1) - 1, 0) }
     const hangsAfterFirst = w.childHangsAfterFirst === true || w.childHangsAfterFirst === req.argv[0]
     const hung = w.childHangs === true || w.childHangs === req.argv[0] || hangsAfterFirst
-    if (hung) { hungChild = true; hungChildHasFirstPiece = hangsAfterFirst }
+    if (hung) { hungChild = true; hungChildHasFirstPiece = hangsAfterFirst; hungChildIsHarness = req.env?.ANTHROPIC_MODEL !== undefined }
     type ChildResult = { exitCode: number; signal?: string | null; stdout: string; stderr: string }
     const ran: Promise<ChildResult> = hung ? new Promise<never>(() => {})
       : w.holdChild?.includes(req.argv[0]) ? new Promise<ChildResult>((resolve) => {
@@ -1878,7 +1879,7 @@ describe('network work', () => {
     expect(text(await w.agent(spawn))).toContain('[routed: harness coding]')
     expect(w.nextCalls).toEqual([])
   })
-  test('two background network spawns start detached harness jobs with the background time limit', async () => {
+  test('two background network spawns start detached harness jobs with the harness-first time limit', async () => {
     const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
     const w = world({ env: gateways, holdChild: ['claude'], harnessAnswer: 'merged' })
     const first = w.agent({ ...call, prompt: 'First network task.', run_in_background: true })
@@ -1887,7 +1888,7 @@ describe('network work', () => {
       await settle()
       expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
       expect(w.childPeaks['claude/coding']).toBe(2)
-      expect(w.timers.filter((timer) => timer.delay === ROUTED_CHILD_TIMEOUT_MS)).toHaveLength(2)
+      expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(2)
       expect(text(await first)).toContain('Started background job bg-')
       expect(text(await second)).toContain('Started background job bg-')
     } finally {
@@ -2185,7 +2186,7 @@ describe('judge and session policy', () => {
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
       for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs the network [needs: network]', 'work that must push or open a pull request also names [repo: owner/repository]', 'network work with no repository runs on the harness rows', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
-      expect(policy).toContain('The headless harness tries a row first for small read-only spawns with a 5-minute limit and last for every other class, runs through the on-host router and is locked to non-Claude aliases;')
+      expect(policy).toContain('The headless harness tries a row first for small read-only spawns and for background spawns that fit its window, with a 5-minute limit, and last for every other spawn, runs through the on-host router and is locked to non-Claude aliases;')
       expect(policy).toContain('MCP-declaring custom agents run only on harness rows')
     })
   }
@@ -2243,9 +2244,35 @@ describe('scoring and eligibility policy', () => {
     expect(routeEvents(w).at(-1)!).toMatchObject({ chosen: 'codex', fell_through_from: ['homelab-harness', 'host-harness'] })
     expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(3)
   })
+  test('a background write-capable executor spawn with a short prompt tries a harness row before Codex', async () => {
+    const w = world({ env: gateways, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
+    await detached(w, { subagent_type: 'executor', description: '[class: standard]', prompt: 'Implement a small change.' })
+    const event = routeEvents(w).at(-1)!
+    expect(event).toMatchObject({ chosen: 'codex', fell_through_from: ['homelab-harness', 'host-harness'] })
+    expect(event.fell_through_from[0]).toStartWith('homelab-harness')
+    expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(3)
+    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('acceptEdits')
+  })
+  test('rankRows ranks fitting harness rows first for a background spawn whatever its sandbox', () => {
+    const now = Date.parse('2026-11-14T12:00:00Z')
+    const estimatedTokens = estimateTokens('Implement a small change.')
+    const background = rankRows(EXECUTOR_TABLE, {}, now, { sandbox: 'workspace-write', estimatedTokens, background: true })
+    expect(background.order.slice(0, 2)).toEqual(['homelab-harness', 'host-harness'])
+    expect(background.firstHarness).toEqual(['homelab-harness', 'host-harness'])
+    const foreground = rankRows(EXECUTOR_TABLE, {}, now, { sandbox: 'workspace-write', estimatedTokens })
+    expect(foreground.order.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
+    expect(foreground.firstHarness).toEqual([])
+  })
   test('a read-only Plan spawn above the harness window keeps harness rows last', async () => {
     const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
     await w.agent({ subagent_type: 'Plan', prompt: 'a'.repeat(200_000) })
+    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
+    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
+    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
+  })
+  test('a background spawn above the harness window keeps harness rows last', async () => {
+    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
+    await detached(w, { subagent_type: 'executor', description: '[class: standard]', prompt: 'a'.repeat(200_000) })
     const fellThrough = routeEvents(w).at(-1)!.fell_through_from
     expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
     expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
@@ -3192,19 +3219,19 @@ describe('failure reasons', () => {
   test('a harness timeout names the limit and the uncommitted files in the directory it worked in', async () => {
     const w = world({ env: gateways, codexExit: 7, childHangs: 'claude', gitStatus: ' M src/a.ts\n?? src/b.ts\n' })
     const result = await detached(w)
-    expect(result).toContain(`[fell through: codex: exit 7; ${AGY_LADDER}; homelab-harness: timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts]`)
+    expect(result).toContain(`[fell through: homelab-harness: timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts; codex: exit 7; ${AGY_LADDER}]`)
     expect(result).toContain('[routing stopped]')
     const event = routeEvents(w).at(-1)
-    expect(event.reasons['homelab-harness']).toBe(`timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`)
+    expect(event.reasons['homelab-harness']).toBe(`timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`)
     // The second harness row is skipped after a slow first row, so it is not a fall-through and gets no reason.
-    expect(event.fell_through_from).toEqual(['codex', 'agy', 'homelab-harness'])
+    expect(event.fell_through_from).toEqual(['homelab-harness', 'codex', 'agy'])
     expect(w.calls.filter((c) => c.argv[0] === 'git' && c.argv[3] === 'status')).toEqual([{ argv: ['git', '-C', '/workspace', 'status', '--porcelain'], timeoutMs: 5_000 }])
   })
   test('a timeout whose status call prints nothing reports no uncommitted files', async () => {
     const w = world({ env: gateways, codexExit: 7, childHangs: 'claude' })
     const result = await detached(w)
-    expect(result).toContain(`[fell through: codex: exit 7; ${AGY_LADDER}; homelab-harness: timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: none]`)
-    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe(`timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: none`)
+    expect(result).toContain(`[fell through: homelab-harness: timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: none; codex: exit 7; ${AGY_LADDER}]`)
+    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe(`timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: none`)
   })
   test('a refused ladder with a timeout names the partial work instead of nothing ran', async () => {
     const w = world({ codexExit: 7, childHangs: 'claude', env: gateways })
@@ -3213,7 +3240,7 @@ describe('failure reasons', () => {
     expect(result).not.toContain('nothing ran')
     expect(result).toContain('[fell through: ')
     expect(result.endsWith('[routing stopped]')).toBe(true)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex', 'agy', 'homelab-harness'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['homelab-harness', 'codex', 'agy'] })
   })
   test('a child an outside signal stopped ends cancelled and names the signal in its fall-through reason', async () => {
     const w = world({ env: gateways, codexExit: 7, harnessSignal: 'SIGTERM' })
