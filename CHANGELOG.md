@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.89.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.2...v6.89.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** validate the repository tag with one parser ([#1003](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1003)) ([4e5b901](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4e5b901febeb63e1b0a9a5774b53ae0709316bbe))
+
 ## [6.89.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.89.1...v6.89.2) (2026-12-06)
 
 
