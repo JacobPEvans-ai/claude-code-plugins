@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.92.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.91.0...v6.92.0) (2026-12-07)
+
+
+### Features
+
+* **jpe-ai-delegation:** try a harness row first for small read-only spawns ([#1024](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1024)) ([8d62019](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8d62019cd4d1016dced0e1f69f4f3a1719f1b248))
+
 ## [6.91.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.90.1...v6.91.0) (2026-12-07)
 
 
