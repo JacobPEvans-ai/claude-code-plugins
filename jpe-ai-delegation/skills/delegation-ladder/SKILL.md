@@ -96,7 +96,8 @@ decision to `~/.claude/ai-delegation.log`:
    event lists each reason under `quota_unknown`. An executor with a
    live window at 95% or more drops out. The hook then ranks the eligible
    executors at call time: promotions by pace first, then the remaining rows by
-   pace, then Antigravity, then the harness rows, for every class. Within one pace
+   pace, then Antigravity, then the harness rows for other spawns; small read-only
+   spawns try a harness row first, with a 5-minute limit. Within one pace
    group, rows with a reading rank by distance (furthest under the line
    first, least over first); rows with no reading rank by price times peak
    multiplier, lowest first, then in table order.

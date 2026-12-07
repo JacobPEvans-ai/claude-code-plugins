@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, HARNESS_FIRST_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 import type { HarnessMcpConfig } from './lib/policy'
@@ -737,10 +737,10 @@ describe('custom agent tool authority', () => {
           if (quota === 0) {
             expect(runs(w)).toHaveLength(1)
             expect(runs(w)[0].argv).toContain('read-only')
-            expect(runs(w)[0].argv).not.toContain('workspace-write')
+            expect(runs(w)[0]!.argv).not.toContain('workspace-write')
           } else {
             expect(runs(w)).toEqual([])
-            expect(result).toBe(refusedWith(HARNESS_LADDER))
+            expect(result).toBe(refusedWith(`${HARNESS_LADDER}; ${AGY_LADDER}`, NO_EXECUTOR, false))
           }
           expect(w.nextCalls).toEqual([])
           expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
@@ -871,7 +871,10 @@ describe('custom agent tool authority', () => {
     test(`capped restricted agents retain their type and skip sandbox jobs: ${fields}`, async () => {
       const call = { ...coding, subagent_type: 'reviewer' }
       const w = world({ quota: 1, env: gateways, definition: `---\nmodel: inherit\n${fields}\n---\nFollow the custom instructions.` })
-      expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+      const order = fields === 'tools: [Read, Grep, Glob]'
+        ? `${HARNESS_LADDER}; ${AGY_LADDER}`
+        : `${AGY_LADDER}; ${HARNESS_LADDER}`
+      expect(text(await w.agent(call))).toBe(refusedWith(order, NO_EXECUTOR, false))
       expect(w.nextCalls).toEqual([])
       expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
       expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
@@ -1323,11 +1326,11 @@ describe('capped ladder', () => {
   for (const [task, note, includeAgy] of [
     [{ description: '[class: standard]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
     [coding, SANDBOX_LADDER, true],
-    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER, true],
-    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, `${AGY_LADDER}; ${HARNESS_LADDER}`, false],
+    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
+    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
     [{ description: '[class: text] [task: code]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
-    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, HARNESS_LADDER, true],
-    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, `${AGY_LADDER}; ${HARNESS_LADDER}`, false],
+    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
+    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
   ] as const) {
     test(`tool-dependent tasks skip chat gateways and are refused when nothing answers: ${task.prompt}`, async () => {
       const w = world({ quota: 1, zcodeAvailable: false, env: gateways })
@@ -1577,7 +1580,7 @@ describe('background spawns', () => {
     attemptOutcome('homelab-harness', T1 - 30 * MIN), attemptOutcome('homelab-harness', T1 - 25 * MIN), attemptOutcome('homelab-harness', T1 - 20 * MIN),
     attemptOutcome('host-harness', T1 - 25 * MIN), attemptOutcome('host-harness', T1 - 20 * MIN), attemptOutcome('host-harness', T1 - 5 * MIN),
   ]
-  const deep = { description: '[class: deep]', prompt: 'Inspect the repository architecture and report.' }
+  const deep = { description: '[class: deep]', prompt: `Inspect the repository architecture and report. ${'a'.repeat(200_000)}` }
   const codexTimeoutReason = 'timeout after 25 min ; uncommitted: none'
 
   test('a background route waits out one cooling row and its second pass delivers the answer', async () => {
@@ -2182,7 +2185,7 @@ describe('judge and session policy', () => {
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
       for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs the network [needs: network]', 'work that must push or open a pull request also names [repo: owner/repository]', 'network work with no repository runs on the harness rows', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
-      expect(policy).toContain('The headless harness is tried last for every class, runs through the on-host router and is locked to non-Claude aliases;')
+      expect(policy).toContain('The headless harness tries a row first for small read-only spawns with a 5-minute limit and last for every other class, runs through the on-host router and is locked to non-Claude aliases;')
       expect(policy).toContain('MCP-declaring custom agents run only on harness rows')
     })
   }
@@ -2233,6 +2236,28 @@ describe('scoring and eligibility policy', () => {
     const ordered = rankRows(EXECUTOR_TABLE, {}, Date.parse('2026-11-14T12:00:00Z')).order
     expect(ordered.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
     expect(ordered.indexOf('agy')).toBeLessThan(ordered.indexOf('homelab-harness'))
+  })
+  test('a small read-only Plan spawn tries a harness row before Codex', async () => {
+    const w = world({ env: gateways, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
+    await w.agent({ subagent_type: 'Plan', prompt: 'Plan a short approach.' })
+    expect(routeEvents(w).at(-1)!).toMatchObject({ chosen: 'codex', fell_through_from: ['homelab-harness', 'host-harness'] })
+    expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(3)
+  })
+  test('a read-only Plan spawn above the harness window keeps harness rows last', async () => {
+    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
+    await w.agent({ subagent_type: 'Plan', prompt: 'a'.repeat(200_000) })
+    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
+    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
+    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
+  })
+  test('a short write-capable executor spawn keeps harness rows last', async () => {
+    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
+    await w.agent({ subagent_type: 'executor', description: '[class: standard]', prompt: 'Implement a small change.' })
+    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
+    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
+    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
+    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('--permission-mode')
+    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('acceptEdits')
   })
   test('score is unused-at-pace per hour left, the binding window wins, 95% excludes', () => {
     const at = (used: number) => ({ used_percent: used, window_seconds: 2000, reset_at: 2000 })
@@ -2484,7 +2509,7 @@ describe('routing batch', () => {
   test('10: Explore needs tools and is refused when Codex is exhausted', async () => {
     const call = { description: 'read', subagent_type: 'Explore', prompt: 'Summarize the repository layout.' }
     const w = world({ quota: 1, env: gateways })
-    expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(call))).toBe(refusedWith(`${HARNESS_LADDER}; ${AGY_LADDER}`, NO_EXECUTOR, false))
     expect(w.fetches).toEqual([])
     expect(w.nextCalls).toEqual([])
   })
