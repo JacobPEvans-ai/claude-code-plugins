@@ -82,6 +82,12 @@ const tagValue = (description: string | undefined, prompt: string | undefined, k
   const value = key === 'repo' ? String.raw`[^\]\s]+` : '[a-z-]+'
   return taggedText(description, prompt).match(new RegExp(String.raw`\[${key}: (${value})\]`))?.[1]
 }
+// The validated owner/name from the [repo:] tag: the owner starts with a letter or digit, and the name is neither "." nor "..".
+export const repositoryTag = (description: string | undefined, prompt?: string): string | undefined => {
+  const repo = tagValue(description, prompt, 'repo')
+  if (!repo || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(repo)) return undefined
+  return ['.', '..'].includes(repo.split('/')[1]!) ? undefined : repo
+}
 
 // A lead escalating an off-base answer names the class itself; the classifier is skipped.
 export const explicitLabel = (description: string | undefined, prompt?: string): Label | undefined => {
