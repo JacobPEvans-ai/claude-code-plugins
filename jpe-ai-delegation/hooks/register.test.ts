@@ -2209,6 +2209,7 @@ describe('scoring and eligibility policy', () => {
     expect(jobNeeds({ description: 'inspect files', prompt: 'Open /Users/x/repo and summarize it.' })).toEqual(['local'])
     expect(jobNeeds({ prompt: 'Inspect `/Users/x/repo/file.ts`.' })).toEqual(['local'])
     expect(jobNeeds({ prompt: 'Inspect https://example.com/tmp/x.' })).toEqual([])
+    expect(jobNeeds({ prompt: 'Inspect https://example.com/var/data.' })).toEqual([])
     expect(jobNeeds({ description: '[needs: net.work] [repo: owner/project]', prompt: 'Check the release.' })).toEqual([])
     expect(jobNeeds({ description: '[needs: network] [repo: owner/project.name]', prompt: 'Publish the change.' })).toEqual(['ship'])
   })

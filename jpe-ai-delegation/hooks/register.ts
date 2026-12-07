@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
-import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -916,14 +916,6 @@ async function refuse($: Engine, e: AgentCall, event: RouteEvent, text: string, 
   const note = fellThroughLine(event)
   await logRoute($, event, 'stopped', reason)
   return routedResult(e, 'ai-delegation-policy', note ? `FAIL | router | ${said}\n\n${note}` : `FAIL | router | ${said}`, '[routing stopped]', 0)
-}
-
-// File paths named in the prompt, with URL schemes stripped and wrapping punctuation removed; deduplicated.
-function promptPaths(prompt: string): string[] {
-  const text = prompt.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*/gi, ' ')
-  const pattern = /(?:^|[\s("'`\[(,:=<>])(\S*[\\/]\S*|[A-Za-z0-9._-]+\.[A-Za-z0-9]{1,12})(?=$|[\s)\],;:!?<>"'`]|\.(?:\s|$))/gm
-  const paths = [...text.matchAll(pattern)].map((match) => match[1].replace(/^["'`(\[]+|[),.;:!?"'`\]]+$/g, ''))
-  return [...new Set(paths.filter((path) => path.length > 1))]
 }
 
 function parentPath(path: string): string {
