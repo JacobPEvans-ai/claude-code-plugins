@@ -3723,6 +3723,8 @@ describe('route telemetry', () => {
 describe('route telemetry collector', () => {
   const endpoint = 'http://collector.example.test:4318'
   const collectorFetches = (w: ReturnType<typeof world>) => w.allFetches.filter((fetch) => fetch.url.endsWith('/v1/logs'))
+  const recordOf = (fetch: { body?: string }) => JSON.parse(fetch.body!).resourceLogs[0].scopeLogs[0].logRecords[0]
+  const routeFetches = (w: ReturnType<typeof world>) => collectorFetches(w).filter((fetch) => recordOf(fetch).attributes[0].value.stringValue === 'ai_delegation.route')
 
   test('does not send a collector request when the endpoint is unset', async () => {
     const w = world()
@@ -3740,7 +3742,7 @@ describe('route telemetry collector', () => {
     await w.agent()
 
     const lines = w.writes.filter((line) => line.startsWith('{')).flatMap((line) => line.trim().split('\n')).filter((line) => JSON.parse(line).event === 'route')
-    const requests = collectorFetches(w)
+    const requests = routeFetches(w)
     expect(requests).toHaveLength(lines.length)
     for (const [index, request] of requests.entries()) {
       expect(request.url).toBe(`${endpoint}/v1/logs`)
@@ -3765,10 +3767,30 @@ describe('route telemetry collector', () => {
     }
   })
 
+  test('posts an outcome record with the executor and end attributes', async () => {
+    const w = world({
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint },
+      pluginRoot: '/plugin-collector',
+      files: { '/plugin-collector/.claude-plugin/plugin.json': '{"version":"9.9.9"}' },
+    })
+    await w.agent()
+    const lines = w.writes.filter((line) => line.startsWith('{')).flatMap((line) => line.trim().split('\n')).filter((line) => JSON.parse(line).event === 'outcome')
+    const records = collectorFetches(w).map(recordOf).filter((record) => record.attributes[0].value.stringValue === 'outcome')
+    expect(records).toHaveLength(lines.length)
+    expect(records[0].body).toEqual({ stringValue: lines[0] })
+    expect(records[0].attributes).toEqual([
+      { key: 'event.name', value: { stringValue: 'outcome' } },
+      { key: 'executor', value: { stringValue: 'codex' } },
+      { key: 'end', value: { stringValue: 'ok' } },
+      { key: 'hook_version', value: { stringValue: '9.9.9' } },
+    ])
+    expect(lines[0]).not.toContain('Implement the change.')
+  })
+
   test('removes a trailing slash from the configured endpoint', async () => {
     const w = world({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: `${endpoint}/` } })
     await w.agent()
-    expect(collectorFetches(w).map((fetch) => fetch.url)).toEqual([`${endpoint}/v1/logs`])
+    expect(routeFetches(w).map((fetch) => fetch.url)).toEqual([`${endpoint}/v1/logs`])
   })
 
   test('parses and sends URL-encoded OTLP headers', async () => {
@@ -3795,11 +3817,24 @@ describe('route telemetry collector', () => {
       const w = world({ ...options, env: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint } })
       expect(text(await w.agent())).toBe(expected)
       expect(routeEvents(w).filter((event) => event.event === 'route')).toHaveLength(1)
-      expect(collectorFetches(w)).toHaveLength(1)
+      expect(routeFetches(w)).toHaveLength(1)
       expect(w.logs.filter((line) => line === 'ai-delegation: telemetry collector request failed')).toHaveLength(1)
       expect(w.logs.join('\n')).not.toContain(endpoint)
     })
   }
+
+  test('a collector that throws preserves the routed result and the outcome file line', async () => {
+    const baseline = world()
+    const expected = text(await baseline.agent())
+    const w = world({ collectorThrows: true, env: { OTEL_EXPORTER_OTLP_ENDPOINT: endpoint } })
+    expect(text(await w.agent())).toBe(expected)
+    const outcomes = routeEvents(w).filter((event) => event.event === 'outcome')
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0]).toMatchObject({ executor: 'codex', end: 'ok' })
+    expect(collectorFetches(w)).toHaveLength(3)
+    expect(w.logs.filter((line) => line === 'ai-delegation: telemetry collector request failed')).toHaveLength(1)
+    expect(w.logs.join('\n')).not.toContain(endpoint)
+  })
 
   test('logs only one generic notice per session when the collector refuses multiple routes', async () => {
     const w = world({ collectorStatus: 500, env: {
@@ -3808,7 +3843,7 @@ describe('route telemetry collector', () => {
     } })
     await w.agent()
     await w.agent()
-    expect(collectorFetches(w)).toHaveLength(2)
+    expect(routeFetches(w)).toHaveLength(2)
     expect(w.logs.filter((line) => line === 'ai-delegation: telemetry collector request failed')).toHaveLength(1)
     expect(w.logs.join('\n')).not.toContain('test-value')
   })

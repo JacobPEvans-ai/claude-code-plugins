@@ -591,7 +591,9 @@ async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt:
 async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null): Promise<void> {
   const ended_ms = await clockNow($)
   const duration_ms = startedMs !== null && ended_ms !== null && ended_ms >= startedMs ? ended_ms - startedMs : undefined
-  await logDecision($, JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(duration_ms === undefined ? {} : { duration_ms }) }))
+  const hook_version = await hookVersion($)
+  const line = JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(duration_ms === undefined ? {} : { duration_ms }) })
+  if (await logDecision($, line)) await exportTelemetry($, line, ended_ms, hook_version, 'outcome', { executor, end, hook_version })
 }
 
 // Append-only decision log; `tee -a` keeps parallel hooks from dropping each other's lines. Every step is bounded by
@@ -610,7 +612,9 @@ async function logDecision($: Engine, line: string): Promise<boolean> {
 
 async function logChildStarted($: Engine, executor: 'codex' | 'agy', firstEventMs: number | null, job?: string): Promise<void> {
   const ts_ms = await clockNow($)
-  await logDecision($, JSON.stringify({ ts_ms, event: 'started', executor, first_event_ms: firstEventMs, ...(job === undefined ? {} : { job }) }))
+  const hook_version = await hookVersion($)
+  const line = JSON.stringify({ ts_ms, event: 'started', executor, first_event_ms: firstEventMs, ...(job === undefined ? {} : { job }) })
+  if (await logDecision($, line)) await exportTelemetry($, line, ts_ms, hook_version, 'started', { executor, first_event_ms: firstEventMs, hook_version, ...(job === undefined ? {} : { job }) })
 }
 
 // One log line when a foreground call starts to wait for a busy executor row, with the calls ahead of it.
@@ -1050,7 +1054,11 @@ async function logOutcomes($: Engine, ended: { record: JobRecord; state: JobStat
   const ts_ms = await clockNow($)
   if (ts_ms === null) return []
   const outcomes = ended.map(({ record, state }) => ({ job: record.job, repo: record.repo, executor: record.executor, end: state.end, ts_ms, ended_ms: endAnchor(record, state, ts_ms), ...(state.end === 'pr_opened' ? {} : { reason: `job ${state.end}` }) }))
-  await logDecision($, outcomes.map((o) => JSON.stringify({ ts_ms, event: 'outcome', job: o.job, repo: o.repo, executor: o.executor, end: o.end, ended_ms: o.ended_ms, ...(o.reason === undefined ? {} : { reason: o.reason }) })).join('\n'))
+  const hook_version = await hookVersion($)
+  const lines = outcomes.map((o) => JSON.stringify({ ts_ms, event: 'outcome', job: o.job, repo: o.repo, executor: o.executor, end: o.end, ended_ms: o.ended_ms, ...(o.reason === undefined ? {} : { reason: o.reason }) }))
+  if (await logDecision($, lines.join('\n'))) {
+    for (const [index, o] of outcomes.entries()) await exportTelemetry($, lines[index], ts_ms, hook_version, 'outcome', { executor: o.executor, end: o.end, hook_version, job: o.job, repo: o.repo, ...(o.reason === undefined ? {} : { reason: o.reason }) })
+  }
   return outcomes
 }
 
@@ -1232,7 +1240,8 @@ function reportRouteTelemetryFailure($: Engine): void {
   }
 }
 
-async function exportRouteTelemetry($: Engine, line: string, ts_ms: number | null, hook_version: string | null, event: RouteEvent, chosen: string, reason: string): Promise<void> {
+// One OTLP log record carrying a decision-log line as its body, with the event name and a flat attribute map.
+async function exportTelemetry($: Engine, line: string, ts_ms: number | null, hook_version: string | null, eventName: string, attributes: Record<string, string | number | null | undefined>): Promise<void> {
   try {
     const outcome = await withTimeout($, (async () => {
       const endpoint = (await $.env.get('OTEL_EXPORTER_OTLP_ENDPOINT'))?.trim().replace(/\/+$/, '')
@@ -1243,10 +1252,8 @@ async function exportRouteTelemetry($: Engine, line: string, ts_ms: number | nul
         severityText: 'INFO',
         body: { stringValue: line },
         attributes: [
-          { key: 'event.name', value: { stringValue: 'ai_delegation.route' } },
-          { key: 'chosen', value: { stringValue: chosen } },
-          { key: 'reason', value: { stringValue: reason } },
-          { key: 'agent_type', value: { stringValue: event.agent_type } },
+          { key: 'event.name', value: { stringValue: eventName } },
+          ...Object.entries(attributes).flatMap(([key, value]) => value === null || value === undefined ? [] : [{ key, value: typeof value === 'number' ? { intValue: String(value) } : { stringValue: value } }]),
         ],
       }
       const payload = {
@@ -1277,7 +1284,7 @@ async function logRoute($: Engine, event: RouteEvent, chosen: string, reason: st
     const ts_ms = await clockNow($)
     const hook_version = await hookVersion($)
     const line = JSON.stringify({ ts_ms, hook_version, event: 'route', ...event, chosen, reason })
-    if (await logDecision($, line)) await exportRouteTelemetry($, line, ts_ms, hook_version, event, chosen, reason)
+    if (await logDecision($, line)) await exportTelemetry($, line, ts_ms, hook_version, 'ai_delegation.route', { chosen, reason, agent_type: event.agent_type })
   } catch {
     // The log is advisory.
   }
