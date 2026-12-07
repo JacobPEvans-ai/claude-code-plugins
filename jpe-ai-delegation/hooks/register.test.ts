@@ -1592,7 +1592,7 @@ describe('background spawns', () => {
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
     expect(w.appended).toHaveLength(1)
-    expect(w.appended[0]).toContain('[routed: harness fusion]')
+    expect(w.appended[0]).toContain('[routed: harness coding]')
     expect(w.submitted).toHaveLength(1)
     expect(w.submitted[0]).toMatch(wake)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex', 'agy'], reasons: { codex: codexTimeoutReason, agy: 'not installed' } })
@@ -1720,17 +1720,17 @@ describe('harness executor', () => {
   })
   test('a read-only spawn gets a sandboxed harness and a successful answer routes', async () => {
     const w = world({ quota: 1, env: gateways, harnessAnswer: 'found' })
-    expect(text(await w.agent({ subagent_type: 'Explore', description: 'read and triage', prompt: 'Read app.ts.' }))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent({ subagent_type: 'Explore', description: 'read and triage', prompt: 'Read app.ts.' }))).toContain('[routed: harness coding]')
     const child = w.calls.find((call) => call.argv[0] === 'claude')!
     expect(child.argv).toEqual(harnessArgv('read-only', '/workspace'))
     expect(child.stdin).toBe('Read app.ts.')
-    expect(child.env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://localhost:8000', ANTHROPIC_AUTH_TOKEN: 'local-proxy', ANTHROPIC_MODEL: 'fusion', ANTHROPIC_SMALL_FAST_MODEL: 'fusion', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+    expect(child.env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://localhost:8000', ANTHROPIC_AUTH_TOKEN: 'local-proxy', ANTHROPIC_MODEL: 'coding', ANTHROPIC_SMALL_FAST_MODEL: 'coding', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered' })
   })
   test('a custom MCP agent reaches the harness with its declared server and tool patterns', async () => {
     const definition = '---\nname: task-agent\ntools:\n  - Read\n  - mcp__tasks__get_task\nmcpServers:\n  - tasks:\n      type: stdio\n      command: /usr/bin/tasks\n      args:\n        - --read-only\n      env:\n        MODE: safe\n---\nUse the task server.'
     const w = world({ env: gateways, harnessAnswer: 'task result', definition })
-    expect(text(await w.agent({ subagent_type: 'task-agent', description: '[class: standard]', prompt: 'Get task 1.' }))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent({ subagent_type: 'task-agent', description: '[class: standard]', prompt: 'Get task 1.' }))).toContain('[routed: harness coding]')
     const child = w.calls.find((call) => call.argv[0] === 'claude')!
     expect(child.argv).toEqual(harnessArgv('read-only', '/workspace', {
       mcpServers: { tasks: { type: 'stdio', command: '/usr/bin/tasks', args: ['--read-only'], env: { MODE: 'safe' } } },
@@ -1753,7 +1753,7 @@ describe('harness executor', () => {
   })
   test('a checked harness answer routes under its row id', async () => {
     const w = world({ env: gateways, codexExit: 7, harnessAnswer: 'done' })
-    expect(text(await w.agent())).toContain('[routed: harness fusion]')
+    expect(text(await w.agent())).toContain('[routed: harness coding]')
     expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(1)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness' })
   })
@@ -1767,7 +1767,7 @@ describe('harness executor', () => {
         JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { 'medium-homelab': {} } }),
         JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { medium: {} } }),
       ] })
-      expect(text(await w.agent())).toContain('[routed: harness fusion]')
+      expect(text(await w.agent())).toContain('[routed: harness coding]')
       expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(2)
       expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'host-harness', skipped: { 'homelab-harness': 'failed' } })
       expect(w.logs.some((line) => line.includes('harness failed: harness answer contains chat-template syntax'))).toBe(true)
@@ -1780,7 +1780,7 @@ describe('harness executor', () => {
       JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { fusion: {} } }),
       JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { fusion: {} } }),
     ] })
-    expect(text(await w.agent())).toContain('[routed: harness fusion]')
+    expect(text(await w.agent())).toContain('[routed: harness coding]')
     expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(2)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'host-harness', skipped: { 'homelab-harness': 'failed' }, reasons: { 'homelab-harness': 'harness answer contains chat-template syntax' } })
     expect(w.logs.some((line) => line.includes('harness failed: harness answer contains chat-template syntax'))).toBe(true)
@@ -1797,7 +1797,7 @@ describe('harness executor', () => {
     expect(text(await w.agent())).toContain('[routing stopped]')
     const children = w.calls.filter((call) => call.argv[0] === 'claude')
     expect(children).toHaveLength(2)
-    expect(children[1].env?.ANTHROPIC_MODEL).toBe('fusion')
+    expect(children[1].env?.ANTHROPIC_MODEL).toBe('coding')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', fell_through_from: ['codex', 'agy', 'homelab-harness', 'host-harness'], skipped: { codex: 'failed', 'homelab-harness': 'failed', 'host-harness': 'failed' } })
   })
   test('a harness modelUsage violation is logged and blocks that row for the rest of the session', async () => {
@@ -1840,21 +1840,21 @@ describe('network work', () => {
   const call = { description: '[class: standard] [needs: network]', prompt: 'Merge the green PRs.' }
   test('a [needs: network] spawn uses the web-capable harness rows and never a Claude model', async () => {
     const w = world({ env: gateways, harnessAnswer: 'merged' })
-    expect(text(await w.agent(call))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent(call))).toContain('[routed: harness coding]')
     expect(w.nextCalls).toEqual([])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', eligible: ['homelab-harness', 'host-harness'] })
-    expect(w.calls.find((item) => item.argv[0] === 'claude')?.env?.ANTHROPIC_MODEL).toBe('fusion')
+    expect(w.calls.find((item) => item.argv[0] === 'claude')?.env?.ANTHROPIC_MODEL).toBe('coding')
   })
   test('a successful harness result remains successful with the SDK unrecognized_model warning', async () => {
     const w = world({ env: gateways, harnessAnswer: 'merged', harnessStderr: UNRECOGNIZED_MODEL_WARNING })
-    expect(text(await w.agent(call))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent(call))).toContain('[routed: harness coding]')
     expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
       .toEqual([['homelab-harness', 'ok']])
   })
   test('a prompt-head [needs: network] tag runs on a harness row', async () => {
     const spawn = { description: 'review request', prompt: '[needs: network] Merge the green PRs.' }
     const w = world({ env: gateways, harnessAnswer: 'merged' })
-    expect(text(await w.agent(spawn))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent(spawn))).toContain('[routed: harness coding]')
     expect(w.nextCalls).toEqual([])
   })
   test('a network spawn with no eligible executor answer uses the normal refusal', async () => {
@@ -1872,7 +1872,7 @@ describe('network work', () => {
   test('a custom agent declaring egress: network runs on the harness rows', async () => {
     const w = world({ env: gateways, harnessAnswer: 'merged', definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
     const spawn = { subagent_type: 'gh-ops', description: '[class: standard]', prompt: 'Merge the green PRs.' }
-    expect(text(await w.agent(spawn))).toContain('[routed: harness fusion]')
+    expect(text(await w.agent(spawn))).toContain('[routed: harness coding]')
     expect(w.nextCalls).toEqual([])
   })
   test('two background network spawns start detached harness jobs with the background time limit', async () => {
@@ -1883,7 +1883,7 @@ describe('network work', () => {
     try {
       await settle()
       expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-      expect(w.childPeaks['claude/fusion']).toBe(2)
+      expect(w.childPeaks['claude/coding']).toBe(2)
       expect(w.timers.filter((timer) => timer.delay === ROUTED_CHILD_TIMEOUT_MS)).toHaveLength(2)
       expect(text(await first)).toContain('Started background job bg-')
       expect(text(await second)).toContain('Started background job bg-')
@@ -2873,7 +2873,7 @@ describe('executor table', () => {
   test('the built-in table holds every row and validates', () => {
     expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
-    expect(EXECUTOR_TABLE[0]).toEqual({ id: 'homelab-harness', transport: 'harness', model: 'fusion', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 })
+    expect(EXECUTOR_TABLE[0]).toEqual({ id: 'homelab-harness', transport: 'harness', model: 'coding', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 })
     expect(EXECUTOR_TABLE[5]).toEqual({ id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 })
     expect(EXECUTOR_TABLE[7]).toEqual({ id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 })
   })
@@ -4027,23 +4027,23 @@ describe('foreground executor queue', () => {
     const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
     await settle()
     // The first call holds the row alone; the second has not started an attempt.
-    expect(w.childCounts['claude/fusion']).toBe(1)
-    expect(w.childPeaks['claude/fusion']).toBe(1)
+    expect(w.childCounts['claude/coding']).toBe(1)
+    expect(w.childPeaks['claude/coding']).toBe(1)
     expect(w.heldCount()).toBe(1)
     expect(queuedLines(w)).toHaveLength(1)
     expect(queuedLines(w)[0]).toMatchObject({ event: 'queued', executor: 'homelab-harness', ahead: 1 })
     w.releaseChild()
     const ra = await pa
     expect(text(ra)).toContain('first answer')
-    expect(text(ra)).toContain('[routed: harness fusion]')
+    expect(text(ra)).toContain('[routed: harness coding]')
     // The second call starts only after the first ends, and still never shares the row.
     await settle()
     expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-    expect(w.childCounts['claude/fusion']).toBe(1)
-    expect(w.childPeaks['claude/fusion']).toBe(1)
+    expect(w.childCounts['claude/coding']).toBe(1)
+    expect(w.childPeaks['claude/coding']).toBe(1)
     w.releaseChild()
     expect(text(await pb)).toContain('second answer')
-    expect(w.childPeaks['claude/fusion']).toBe(1)
+    expect(w.childPeaks['claude/coding']).toBe(1)
     expect(queuedLines(w)).toHaveLength(1)
   })
 
@@ -4058,11 +4058,11 @@ describe('foreground executor queue', () => {
     const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
     const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
     await settle()
-    expect(w.childCounts['claude/fusion']).toBe(1)
+    expect(w.childCounts['claude/coding']).toBe(1)
     w.releaseChild()
     await settle()
     // The failed route moves to the second row while the queued call takes the freed first row.
-    expect(w.childPeaks['claude/fusion']).toBe(2)
+    expect(w.childPeaks['claude/coding']).toBe(2)
     w.releaseChild()
     await settle()
     w.releaseChild()
@@ -4070,7 +4070,7 @@ describe('foreground executor queue', () => {
     const [ra, rb] = await Promise.all([pa, pb])
     expect(text(ra)).toContain('[routing stopped]')
     expect(text(rb)).toContain('second answer')
-    expect(w.childPeaks['claude/fusion']).toBe(2)
+    expect(w.childPeaks['claude/coding']).toBe(2)
     expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
   })
 
@@ -4103,7 +4103,7 @@ describe('foreground executor queue', () => {
     const pa = w.agent({ description: '[class: text]', prompt: 'Summarize this supplied text: A small change.' })
     const pb = w.agent({ description: '[class: standard] [needs: network]', prompt: 'Implement the change.' })
     await settle()
-    expect(w.childCounts['claude/fusion']).toBe(1)
+    expect(w.childCounts['claude/coding']).toBe(1)
     expect(w.childCounts['codex']).toBe(1)
     expect(queuedLines(w)).toEqual([])
     w.releaseChild()
@@ -4111,19 +4111,19 @@ describe('foreground executor queue', () => {
     const [ra, rb] = await Promise.all([pa, pb])
     expect(text(ra)).toContain('[routed: codex')
     expect(text(rb)).toContain('standard answer')
-    expect(text(rb)).toContain('[routed: harness fusion]')
+    expect(text(rb)).toContain('[routed: harness coding]')
   })
 
   test('a background spawn during a foreground attempt starts at once and never queues behind the row', async () => {
     const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
     const pa = w.agent({ prompt: 'First task.' })
     await settle()
-    expect(w.childCounts['claude/fusion']).toBe(1)
+    expect(w.childCounts['claude/coding']).toBe(1)
     expect(text(await w.agent({ prompt: 'Second task.', run_in_background: true }))).toContain('Started background job bg-')
     await settle()
     // The detached attempt runs unqueued: two children on the row at once, and the foreground call was not delayed.
-    expect(w.childCounts['claude/fusion']).toBe(2)
-    expect(w.childPeaks['claude/fusion']).toBe(2)
+    expect(w.childCounts['claude/coding']).toBe(2)
+    expect(w.childPeaks['claude/coding']).toBe(2)
     w.releaseChild()
     w.releaseChild()
     await settle()
@@ -4192,7 +4192,7 @@ describe('foreground executor queue', () => {
     const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
     await settle()
     // The first call holds the first row; the second call queues behind it there.
-    expect(w.childPeaks['claude/fusion']).toBe(1)
+    expect(w.childPeaks['claude/coding']).toBe(1)
     expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
     w.releaseChild()
     await settle()
@@ -4200,7 +4200,7 @@ describe('foreground executor queue', () => {
     await settle()
     // Both first-row attempts failed; the first call now holds the second row and the queued call waits for it there.
     // Both rows run the same model, so the one counter peaked at one child per row.
-    expect(w.childPeaks['claude/fusion']).toBe(2)
+    expect(w.childPeaks['claude/coding']).toBe(2)
     expect(queuedLines(w)).toMatchObject([
       { executor: 'homelab-harness', ahead: 1 },
       { executor: 'host-harness', ahead: 1 },
@@ -4208,13 +4208,13 @@ describe('foreground executor queue', () => {
     w.releaseChild()
     const ra = await pa
     expect(text(ra)).toContain('first answer')
-    expect(text(ra)).toContain('[routed: harness fusion]')
+    expect(text(ra)).toContain('[routed: harness coding]')
     await settle()
     w.releaseChild()
     const rb = await pb
     expect(text(rb)).toContain('second answer')
-    expect(text(rb)).toContain('[routed: harness fusion]')
-    expect(w.childPeaks['claude/fusion']).toBe(2)
+    expect(text(rb)).toContain('[routed: harness coding]')
+    expect(w.childPeaks['claude/coding']).toBe(2)
   })
 })
 
@@ -4233,13 +4233,13 @@ describe('routed result usage', () => {
   test('a harness result with usage reports the counters; without one or malformed they stay at zero', async () => {
     const withUsage = world({ quota: 1, env: gateways, harnessStdout: harnessJson({ input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 10 }) })
     const r = await withUsage.agent() as any
-    expect(text(r)).toContain('[routed: harness fusion]')
+    expect(text(r)).toContain('[routed: harness coding]')
     expect(r.result.totalTokens).toBe(165)
     expect(r.result.usage.input_tokens).toBe(120)
     expect(r.result.usage.output_tokens).toBe(45)
     const without = world({ quota: 1, env: gateways, harnessAnswer: 'done' })
     const r2 = await without.agent() as any
-    expect(text(r2)).toContain('[routed: harness fusion]')
+    expect(text(r2)).toContain('[routed: harness coding]')
     expect(r2.result.totalTokens).toBe(0)
     expect(r2.result.usage.input_tokens).toBe(0)
     expect(r2.result.usage.output_tokens).toBe(0)

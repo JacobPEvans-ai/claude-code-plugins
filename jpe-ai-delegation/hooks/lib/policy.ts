@@ -353,8 +353,8 @@ export function rowOffers(row: ExecutorRow): Need[] {
 // The headless CLI can only reach non-Claude aliases at the local router. These rows lead the ladder and may take private work.
 // Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
 export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
-  { id: 'homelab-harness', transport: 'harness', model: 'fusion', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
-  { id: 'host-harness', transport: 'harness', model: 'fusion', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
+  { id: 'homelab-harness', transport: 'harness', model: 'coding', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
+  { id: 'host-harness', transport: 'harness', model: 'coding', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 },
   { id: 'qwen', transport: 'sandbox', tool: 'opencode-qwen', trust: 'sandbox-public', private_ok: false, price: 0.5 },
   { id: 'zcode', transport: 'sandbox', tool: 'zcode', trust: 'sandbox-public', private_ok: false, price: 1, peak: [{ days: [1, 2, 3, 4, 5], start_utc: 6, end_utc: 10, multiplier: 2 }] },
   { id: 'opencode-go', transport: 'sandbox', tool: 'opencode', trust: 'sandbox-public', private_ok: false, price: 1 },
