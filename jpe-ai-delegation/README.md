@@ -31,7 +31,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
 - **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of ZCode, OpenCode Go and Cursor
-- **Route telemetry** - Route events also go to the session's telemetry collector when one is configured
+- **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
+  configured. A collector failure never changes the routed result
 
 ## Headless harness
 
