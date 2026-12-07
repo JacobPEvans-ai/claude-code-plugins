@@ -8,12 +8,39 @@ fail() {
   exit "$status"
 }
 
+# Prints one shell-quoted worker command for the named executor; placeholders stand in for task-specific values.
+worker_command() {
+  case "$1" in
+    Codex)
+      printf '%s\n' "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -"
+      ;;
+    Antigravity)
+      printf '%s\n' "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'"
+      ;;
+    'Qwen sandbox')
+      printf '%s\n' "zcode-job start --tool opencode-qwen '<owner/repo>' '<prompt>'"
+      ;;
+    'zcode-job sandbox')
+      printf '%s\n' "zcode-job start --tool zcode '<owner/repo>' '<prompt>'"
+      ;;
+    *)
+      printf 'no worker command: %s\n' "$1"
+      ;;
+  esac
+}
+
 if (($# == 0)); then
   fail 2 'usage: agent-route <code|private|other>'
 fi
 
 kind=$1
 shift
+
+want_command=0
+if (($# > 0)) && [[ $1 == --command ]]; then
+  want_command=1
+  shift
+fi
 
 (($# == 0)) || fail 2 'usage: agent-route <code|private|other>'
 
@@ -73,6 +100,9 @@ while IFS=$'\t' read -r executor gate; do
   esac
 
   printf '%s\n' "$executor"
+  if ((want_command)); then
+    worker_command "$executor"
+  fi
   exit 0
 done < <(jq -r --arg kind "$kind" '.kinds[$kind].rungs[] | [.name, .gate] | @tsv' "$ladder_file")
 
