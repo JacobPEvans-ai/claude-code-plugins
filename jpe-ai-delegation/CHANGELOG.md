@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.45.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.45.0...jpe-ai-delegation-v1.45.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** remove the headless Claude harness rows from executor routing ([#1028](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1028)) ([bf8942b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bf8942baf44c04bf1c1d397834fe5841e799352e))
+
 ## [1.45.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.44.0...jpe-ai-delegation-v1.45.0) (2026-12-07)
 
 
