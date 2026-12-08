@@ -8,7 +8,7 @@ import type { AgentDefinition } from './lib/agent-definition'
 type Engine = EngineInterface
 type AgentCall = { description?: string; prompt: string; subagent_type?: string; model?: string; effort?: string; name?: string; isolation?: string; run_in_background?: boolean; backgroundJob?: string }
 // One child CLI attempt: its answer text on success, with the usage it reported, or one bounded line on why it failed.
-type ChildAttempt = { text?: string; reason?: string; usage?: TokenUsage; notInstalled?: true }
+type ChildAttempt = { text?: string; reason?: string; notInstalled?: true }
 // One executor attempt: the routed result on success, or the reason its rung fell through.
 type Attempt = { result?: unknown; reason?: string }
 // A fall-through reason is one bounded line; only an uncommitted-files suffix may exceed that bound.
@@ -25,6 +25,8 @@ const CODEX_QUOTA_TIMEOUT_MS = 15_000
 const CODEX_QUOTA_TTL_MS = 14_400_000
 const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
+// The detached background path waits at most this long for a cooling executor row before it gives up.
+const BACKGROUND_WAIT_MAX_MS = 2_700_000
 // The Codex child streams through `$.process.spawn`: `$.process.run` stops every child at ten minutes, and a long
 // task is not a failure. This bound ends the stream instead; leaving the loop kills the child.
 const LONG_RUN_MS = 3_600_000
@@ -535,6 +537,12 @@ async function logQueued($: Engine, executor: Executor, ahead: number): Promise<
   await logDecision($, JSON.stringify({ ts_ms, event: 'queued', executor, ahead }))
 }
 
+// One log line when the detached background path starts to wait for a cooling executor row, with the wait's end.
+async function logWaiting($: Engine, executor: Executor, until: number): Promise<void> {
+  const ts_ms = await clockNow($)
+  await logDecision($, JSON.stringify({ ts_ms, event: 'waiting', executor, until }))
+}
+
 const NO_FOREGROUND_TIME = 'the foreground route has no time left; spawn with run_in_background: true'
 
 // A routed child's time limit: its own bound, cut to what is left of a foreground route ending at `until`.
@@ -767,7 +775,7 @@ const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; d
 
 // The earliest time in milliseconds at which an executor skipped for its recent failures may run again, with the row
 // that names it, or undefined when none was skipped for that reason or its cooldown cannot be dated without a clock
-// reading. Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
+// reading. Harness, Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
 // repository; `cancelled` ends never cool an executor down. When `repo` and the job outcomes are unknown, only the
 // routed-attempt cooldown is dated, which is what a refusal's retry time uses.
 async function earliestCooldownEnd($: Engine, event: RouteEvent, repo: string | undefined, jobs: JobOutcome[] | undefined): Promise<{ executor: Executor; end: number } | undefined> {
@@ -1067,7 +1075,6 @@ type RouteEvent = {
   reasons: Record<string, string>
   skipped: Record<string, SkipReason>; jobs: JobRecord[]
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
-  background_job?: string
   retry_after_ms?: number
   error?: string
 }
@@ -1183,7 +1190,7 @@ const agentType = (e: AgentCall, verified: boolean): string => {
   const type = e.subagent_type ?? 'general-purpose'
   return (verified || isGenericType(e)) && /^[\w:.-]{1,80}$/.test(type) && safePayload(type) ? type : 'unrecognized'
 }
-const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {}, ...(e.backgroundJob === undefined ? {} : { background_job: e.backgroundJob }) })
+const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {} })
 
 // Every exit that stops routing writes its route line too.
 async function stopRoute($: Engine, e: AgentCall, event: RouteEvent, reason: string): Promise<unknown> {
@@ -1446,6 +1453,20 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     return undefined
   }
   const answer = await runRows()
+  // Detached background only: when no row answered and at least one sat out for recent failures, wait once until the
+  // earliest such row's cooldown end (never past the wait bound) and run the rows once more. A foreground call is
+  // already blocked on its answer and never waits out a cooldown. The wait holds no child and no executor row.
+  if (answer === undefined && !foreground) {
+    const cooling = await earliestCooldownEnd($, event, repo, outcomes)
+    const waitStart = cooling === undefined ? null : await clockNow($)
+    const waitMs = cooling !== undefined && waitStart !== null ? cooling.end - waitStart : 0
+    if (cooling !== undefined && waitMs > 0 && waitMs <= BACKGROUND_WAIT_MAX_MS) {
+      await logWaiting($, cooling.executor, cooling.end)
+      await new Promise<void>((resolve) => { $.clock.after(waitMs, resolve) })
+      const retried = await runRows()
+      if (retried !== undefined) return retried
+    }
+  }
   if (answer !== undefined) return answer
   // No executor took the task and no Claude rung remains: refuse instead of handing the spawn to the session.
   if (needsMcp) return refuse($, e, event, MCP_NO_EXECUTOR, MCP_NO_EXECUTOR)
