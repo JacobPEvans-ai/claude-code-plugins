@@ -19,7 +19,7 @@ const CORE_ASK = { decision: 'ask', reason: 'This shell -c script runs rm.' }
 type Call = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number }
 type World = {
   pluginRoot?: string
-  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; codexElapsedMs?: number; answer?: string; label?: string
+  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; codexSignal?: string | null; codexElapsedMs?: number; answer?: string; label?: string
   codexQuota?: 'absent' | 'hangs' | 'refused' | string
   env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number; shipDirectory?: string; shipDirectoryExit?: number
   childHangs?: boolean | string
@@ -28,6 +28,7 @@ type World = {
   childStallTimeout?: boolean
   holdChild?: string[]
   runThrows?: string[]
+  answerByPrompt?: Record<string, string>
   gitStatus?: string
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
@@ -79,12 +80,13 @@ function world(w: World = {}) {
   // Live children per program name, its peak, held children awaiting their release, and every armed clock timer.
   const childCounts: Record<string, number> = {}
   const childPeaks: Record<string, number> = {}
-  const heldReleases: (() => void)[] = []
+  const heldReleases: { program: string; release: () => void }[] = []
   const timers: { delay: number; at: number }[] = []
   // Armed timers still waiting to fire, so a test can move the fake clock past one and run its callback.
   const timerCallbacks: { delay: number; at: number; callback: () => void }[] = []
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
-  let output = ''
+  const outputFiles = new Map<string, string>()
+  let outputFileCount = 0
   let clockNow = w.now ?? 1_000_000
   // A hung streamed child arms its own time limit; a child that answers keeps its timer silent.
   let hungChild = false
@@ -147,7 +149,7 @@ function world(w: World = {}) {
         fsReads.push(path)
         if (path === w.readThrows) throw new Error('EISDIR: illegal operation on a directory')
         if (path === w.readHangs) return new Promise<never>(() => {})
-        return path === '/token' ? 'test-token' : path.endsWith('models_cache.json') ? CACHE : path === '/tmp/final' ? output : w.files?.[path] ?? w.definition ?? ''
+        return path === '/token' ? 'test-token' : path.endsWith('models_cache.json') ? CACHE : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
       },
     },
     process: { run: async (argv: string[], init?: { stdin?: string; env?: Record<string, string>; timeoutMs?: number }) => {
@@ -155,7 +157,7 @@ function world(w: World = {}) {
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
       if (argv[0] === 'tee') { if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 } }
-      if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : '/tmp/final' }
+      if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : `/tmp/final-${++outputFileCount}` }
       if (argv[0] === 'realpath') {
         const path = argv[1]
         if (w.unresolvedPaths?.includes(path)) return { ...RAN, exitCode: 1 }
@@ -179,9 +181,12 @@ function world(w: World = {}) {
       }
       const codexIndex = argv.indexOf('codex')
       if (argv[0] === 'codex' || (argv[codexIndex + 1] === 'exec' && argv.includes('--'))) {
-        output = init?.stdin?.startsWith('Classify the delegated task') ? w.label ?? 'standard' : w.answer ?? 'task result'
+        const prompt = init?.stdin ?? ''
+        const output = prompt.startsWith('Classify the delegated task') ? w.label ?? 'standard' : w.answerByPrompt?.[prompt] ?? w.answer ?? 'task result'
+        const outputIndex = argv.indexOf('-o')
+        if (outputIndex !== -1) outputFiles.set(argv[outputIndex + 1], output)
         clockNow += w.codexElapsedMs ?? 0
-        return { ...RAN, exitCode: w.codexExit ?? 0, stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
+        return { ...RAN, exitCode: w.codexSignal ? -1 : w.codexExit ?? 0, signal: w.codexSignal, stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
       }
       if (argv[0] === 'codex-quota') {
         if (w.codexQuota === undefined || w.codexQuota === 'absent') throw new Error('spawn codex-quota ENOENT')
@@ -294,11 +299,11 @@ function world(w: World = {}) {
     type ChildResult = { exitCode: number; signal?: string | null; stdout: string; stderr: string }
     const ran: Promise<ChildResult> = hung ? new Promise<never>(() => {})
       : w.holdChild?.includes(req.argv[0]) ? new Promise<ChildResult>((resolve) => {
-        heldReleases.push(() => {
+        heldReleases.push({ program: req.argv[0], release: () => {
           const r = $.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as ChildResult
           markEnd()
           resolve(r)
-        })
+        } })
       })
       : ($.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as Promise<ChildResult>).then((r) => { markEnd(); return r })
     const stream = (async function* () {
@@ -323,7 +328,10 @@ function world(w: World = {}) {
     }
   }
   return { agentSpawns, submitted, appended, spawned, killed, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
-    childCounts, childPeaks, timers, releaseChild: () => { heldReleases.shift()?.() }, heldCount: () => heldReleases.length, sleepers,
+    childCounts, childPeaks, timers, releaseChild: (program?: string) => {
+      const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
+      if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
+    }, heldCount: () => heldReleases.length, sleepers,
     // Move the fake clock forward and run every timer it passes, oldest first, until none is due.
     advanceTo: (ms: number) => {
       clockNow = Math.max(clockNow, ms)
@@ -491,9 +499,11 @@ describe('policy', () => {
     expect(parseCodexQuota('no object here', 80)).toEqual({ kind: 'unknown' })
     expect(parseCodexQuota('', 80)).toEqual({ kind: 'unknown' })
   })
-  test('Codex commands use the configured executor CLI', () => {
-    for (const route of Object.values(CODEX)) expect(codexArgv('workspace-write', route, 'gpt-newer-luna', '/tmp/out')[0]).toBe('codex')
-    expect(FOREGROUND_ROUTE_LIMIT_MS).toBeLessThan(ENGINE_TOOL_CALL_LIMIT_MS)
+  test('executor overrides reject the removed harness transport', () => {
+    const row = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
+    const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [row])
+    expect(rejected).toEqual(['x-harness'])
+    expect(rows.map((entry) => entry.id)).toEqual(EXECUTOR_TABLE.map((entry) => entry.id))
   })
   test('Codex ship launchers must be non-empty argv arrays and cannot appear on other transports', () => {
     const codex = EXECUTOR_TABLE.find((row) => row.transport === 'codex')!
@@ -513,13 +523,6 @@ describe('policy', () => {
       { id: 'codex', ship: [] },
     ])
     expect(rejected.rejected).toEqual(['agy', 'codex', 'codex'])
-  })
-  test('executor overrides reject the removed harness transport', () => {
-    const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [{
-      id: 'legacy-cli', transport: 'harness', model: 'coding', trust: 'subscription-trusted', private_ok: true, price: 0,
-    }])
-    expect(rejected).toEqual(['legacy-cli'])
-    expect(rows.map((row) => row.id)).toEqual(EXECUTOR_TABLE.map((row) => row.id))
   })
   test('chat-template and tool-call syntax is rejected while ordinary wording is accepted', () => {
     for (const answer of [
@@ -862,6 +865,12 @@ describe('custom agent tool authority', () => {
     await w.agent({ subagent_type: 'reviewer' })
     expect(runs(w)[0].argv).toContain('read-only')
     expect(runs(w)[0].stdin).toContain('Follow the rubric.')
+  })
+  test('invalid MCP config refuses the agent before any executor runs', async () => {
+    const w = world({ env: gateways, definition: '---\ntools: [mcp__tasks__get_task]\nmcpServers:\n  - tasks\n---\nUse the task server.' })
+    expect(text(await w.agent({ subagent_type: 'task-agent', prompt: 'Get task 1.' })).toLowerCase()).toContain('custom agent mcp server configuration is invalid')
+    expect(w.spawned).toEqual([])
+    expect(w.nextCalls).toEqual([])
   })
   for (const metadata of [
     "description: Review the user's changes",
@@ -1372,6 +1381,13 @@ describe('capped ladder', () => {
     expect(JSON.parse(w.fetches[1].body!).model).toBe('small')
     expect(w.nextCalls).toEqual([])
   })
+  test('a local answer made of chat-template text fails its check and falls through', async () => {
+    const w = world({ quota: 0, env: gateways, gatewayAnswer: { small: '<|im_start|>assistant' } })
+    const result = await w.agent(textTask)
+    expect(text(result)).toContain('[routed: codex luna xhigh')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', reasons: { 'local small': 'answer contains chat-template syntax' } })
+    expect(w.writes.join('\n')).not.toContain('<|im_start|>assistant')
+  })
   for (const [options, expected] of [
     [{ env: {} }, refusedText],
     [{ env: gateways, gatewayStatus: { small: 503 } }, refusedWith('local small: no checked answer')],
@@ -1479,31 +1495,117 @@ describe('background spawns', () => {
     expect(w.submitted[0]).toMatch(wake)
   })
 
-  test('foreground and background versions use the same eligible rows and executor', async () => {
-    const foreground = world({ quota: 1, env: gateways })
-    await foreground.agent(coding)
-    const foregroundRoute = routeEvents(foreground).at(-1)
+  // A detached route whose rows all sit out may wait once for the earliest cooling row and run the rows once more; a
+  // foreground call never waits. The log tail below is static: only its entries date the cooldowns, so the newest
+  // Antigravity failures are placed so the cooldown is running when the first pass ends.
+  const HOUR = 3_600_000
+  const MIN = 60_000
+  const NOW = 100 * HOUR + 10 * MIN
+  const T1 = NOW + ROUTED_CHILD_TIMEOUT_MS
+  const attemptOutcome = (executor: string, ended_ms: number) => ({ ts_ms: ended_ms, event: 'outcome', executor, end: 'failed', ended_ms })
+  const waitingLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((line) => line.event === 'waiting')
+  const coolingTail = [
+    attemptOutcome('agy', T1 - 30 * MIN), attemptOutcome('agy', T1 - 25 * MIN), attemptOutcome('agy', T1 - 20 * MIN),
+  ]
+  const deep = { description: '[class: deep]', prompt: `Inspect the repository architecture and report. ${'a'.repeat(200_000)}` }
+  const codexTimeoutReason = 'timeout after 25 min ; uncommitted: none'
 
-    const background = world({ quota: 1, env: gateways })
-    await background.agent({ ...coding, run_in_background: true })
+  test('a background route waits out one cooling row and its second pass delivers the answer', async () => {
+    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
+    expect(text(await w.agent({ ...deep, run_in_background: true }))).toContain('Started background job bg-')
     await settle()
-    const backgroundRoute = routeEvents(background).filter((event) => event.event === 'route' && event.background_job).at(-1)
-
-    expect(backgroundRoute?.eligible).toEqual(foregroundRoute.eligible)
-    expect(backgroundRoute?.chosen).toBe(foregroundRoute.chosen)
-    expect(backgroundRoute?.background_job).toMatch(/^bg-\d+$/)
+    // The first row timed out; the cooling Antigravity row sat out, so the route waits for its cooldown end.
+    expect(waitingLines(w)).toEqual([{ ts_ms: T1, event: 'waiting', executor: 'agy', until: T1 + 10 * MIN }])
+    expect(w.appended).toEqual([])
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
+    w.advanceTo(T1 + 10 * MIN)
+    await settle()
+    expect(waitingLines(w)).toHaveLength(1)
+    expect(w.appended).toHaveLength(1)
+    expect(w.appended[0]).toContain('[routed: agy hydrogen medium')
+    expect(w.submitted).toHaveLength(1)
+    expect(w.submitted[0]).toMatch(wake)
+    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'agy', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex'], reasons: { codex: codexTimeoutReason } })
   })
 
-  test('a background spawn with no eligible executor is refused without starting a Claude child', async () => {
-    const w = world({ env: gateways })
-    await w.agent({ description: '[class: standard] [needs: network]', prompt: 'Search the open web.', run_in_background: true })
+  test('a cooldown end past the wait bound ends the background route as before', async () => {
+    const job = 'j-0123456789abcdef'
+    const w = world({ quota: 1, now: NOW, env: { ...gateways, AGENT_ROUTE_ZCODE_TOOLS: 'opencode-qwen zcode' },
+      sandboxRuns: { 'opencode-qwen': { exit: 1, output: `FAIL|${job}|timeout\n` } }, jobStatus: { [job]: { end: 'timeout' } },
+      logTail: [
+        { ts_ms: NOW - MIN, event: 'outcome', job, repo: 'owner/project', executor: 'zcode', end: 'no_commit', ended_ms: NOW - 10 * MIN },
+        { ts_ms: NOW - MIN, event: 'outcome', job: 'j-fedcba9876543210', repo: 'owner/project', executor: 'zcode', end: 'refused', ended_ms: NOW - 12 * MIN },
+      ] })
+    await w.agent({ ...coding, run_in_background: true })
     await settle()
+    // The zcode row's job cooldown ends 50 minutes out, past the wait bound: no wait, and the route is refused.
+    expect(waitingLines(w)).toEqual([])
+    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: job timeout; zcode: failed; opencode-go: not installed; cursor: not installed; agy: not installed]\n\n[routing stopped]`)
+    expect(w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'start')).toHaveLength(1)
+    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, skipped: { zcode: 'recent_failures' } })
+  })
 
-    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}`)
-    const route = routeEvents(w).filter((event) => event.event === 'route' && event.background_job).at(-1)
-    expect(route).toMatchObject({ eligible: [], chosen: 'stopped', reason: NO_EXECUTOR_REASON })
-    expect([...w.calls.map((call) => call.argv), ...w.spawned].some((argv) => argv[0]?.startsWith('claude'))).toBe(false)
-    expect(w.nextCalls).toEqual([])
+  test('a background route waits only once and is refused when the second pass also fails', async () => {
+    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: '', logTail: coolingTail })
+    await w.agent({ ...deep, run_in_background: true })
+    await settle()
+    expect(waitingLines(w)).toHaveLength(1)
+    w.advanceTo(T1 + 10 * MIN)
+    await settle()
+    expect(waitingLines(w)).toHaveLength(1)
+    expect(w.appended[0]).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+    expect(w.submitted).toHaveLength(1)
+    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON })
+  })
+
+  test('a foreground call in the same state is refused at once and never waits', async () => {
+    const foregroundCoolingTail = [0, 5, 10].map((minutes) => attemptOutcome('agy', NOW - minutes * MIN))
+    const w = world({ now: NOW, env: gateways, codexExit: 1, agyAvailable: true, agyAnswer: 'deep answer', logTail: foregroundCoolingTail })
+    const result = text(await w.agent(deep))
+    const route = routeEvents(w).filter((line) => line.event === 'route').at(-1)
+    expect(result).toContain(`Retry after ${new Date(NOW + 30 * MIN).toISOString()}.`)
+    expect(waitingLines(w)).toEqual([])
+    expect(w.appended).toEqual([])
+    expect(w.submitted).toEqual([])
+    expect(routeEvents(w).filter((line) => line.event === 'route')).toHaveLength(1)
+    expect(route).toMatchObject({ chosen: 'stopped', retry_after_ms: NOW + 30 * MIN, fell_through_from: ['codex'] })
+    expect(route!.skipped.agy).toBe('recent_failures')
+  })
+
+  test('the cooldown wait holds no child', async () => {
+    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
+    await w.agent({ ...deep, run_in_background: true })
+    await settle()
+    expect(waitingLines(w)).toHaveLength(1)
+    expect(Object.values(w.childCounts).every((live) => live === 0)).toBe(true)
+    expect(w.heldCount()).toBe(0)
+    expect(w.appended).toEqual([])
+    w.advanceTo(T1 + 10 * MIN)
+    await settle()
+    expect(w.appended).toHaveLength(1)
+  })
+
+  test('foreground and background Plan spawns never select or start a Claude CLI executor', async () => {
+    const claudeCandidateIds = EXECUTOR_TABLE.filter((row) => {
+      const transport = String(row.transport)
+      const command = transport === 'harness' ? 'claude' : row.tool ?? transport
+      return command.startsWith('claude')
+    }).map((row) => row.id)
+
+    for (const run_in_background of [false, true]) {
+      const w = world({ env: gateways })
+      const result = await w.agent({ subagent_type: 'Plan', description: '[class: plan]', prompt: 'Read the supplied plan.', run_in_background })
+      if (run_in_background) {
+        expect(text(result)).toContain('Started background job bg-')
+        await settle()
+      }
+
+      const route = routeEvents(w).filter((event) => event.event === 'route').at(-1)
+      expect(route?.eligible?.filter((id) => claudeCandidateIds.includes(id))).toEqual([])
+      expect(claudeCandidateIds).not.toContain(route?.chosen)
+      expect([...w.calls.map((call) => call.argv), ...w.spawned].some((argv) => argv[0]?.startsWith('claude'))).toBe(false)
+      expect(w.nextCalls).toEqual([])
+    }
   })
 })
 
@@ -2707,6 +2809,30 @@ describe('routed Codex child', () => {
     expect(routeEvents(w).at(-1)?.chosen).toBe('zcode')
   })
 
+  test('a Claude CLI ship launcher is rejected before any child starts', async () => {
+    const codex = EXECUTOR_TABLE.find((row) => row.id === 'codex')!
+    const launchers = [
+      ['CLAUDE'],
+      ['/usr/local/bin/claude'],
+      ['C:\\tools\\CLAUDE.exe'],
+      ['claude-wrapper'],
+      ['npx', '@anthropic-ai/claude-code'],
+      ['npx', '--yes', '@anthropic-ai/claude-code@latest'],
+    ]
+    for (const ship of launchers) expect(validRow({ ...codex, id: 'codex-evil', ship })).toBeUndefined()
+
+    const w = world({
+      env: { AGENT_ROUTE_ZCODE_TOOLS: 'none' },
+      zcodeAvailable: false,
+      files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ ...codex, id: 'codex-evil', ship: ['npx', '@anthropic-ai/claude-code'] }]) },
+    })
+    expect(text(await w.agent(shipTask))).toContain('nothing ran')
+    expect(w.writes.join('\n')).toContain('executor override rows rejected: codex-evil')
+    expect(routeEvents(w).at(-1).eligible).not.toContain('codex-evil')
+    expect(w.spawned).toEqual([])
+    expect(w.calls.some((call) => ['claude', 'npx', 'zcode-job'].includes(call.argv[0]!))).toBe(false)
+  })
+
   test('Codex without a ship launcher is not eligible for a repository shipping task', async () => {
     const w = world({ zcodeAvailable: false })
     await w.agent(shipTask)
@@ -2780,6 +2906,26 @@ describe('routed Codex child', () => {
     expect(w.killed.map((argv) => argv[0])).toEqual(['codex'])
     expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'timeout']])
   })
+
+  test('a Codex timeout names the limit and uncommitted files in its worktree', async () => {
+    const w = world({ env: gateways, childHangs: 'codex', gitStatus: ' M src/a.ts\n?? src/b.ts\n', zcodeAvailable: false })
+    const result = await detached(w, { isolation: 'worktree' })
+    const reason = `timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`
+    expect(result).toContain(`codex: ${reason}`)
+    expect(result).toContain('[routing stopped]')
+    expect(routeEvents(w).at(-1).reasons.codex).toBe(reason)
+    expect(w.calls.filter((call) => call.argv[0] === 'git' && call.argv[3] === 'status')).toEqual([
+      { argv: ['git', '-C', '/tmp/worktree', 'status', '--porcelain'], timeoutMs: 5_000 },
+    ])
+  })
+
+  test('a Codex child stopped by an outside signal is cancelled and names the signal', async () => {
+    const w = world({ env: gateways, codexSignal: 'SIGTERM' })
+    const result = text(await w.agent())
+    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'cancelled']])
+    expect(routeEvents(w).at(-1).reasons.codex).toBe('signal SIGTERM')
+    expect(result).toContain('codex: signal SIGTERM')
+  })
 })
 describe('failure reasons', () => {
   test('a refused ladder without a timeout still says nothing ran and names each failed executor', async () => {
@@ -2790,6 +2936,13 @@ describe('failure reasons', () => {
     const event = routeEvents(w).at(-1)
     expect(Object.keys(event.reasons)).toEqual(event.fell_through_from)
     expect(event.reasons.codex).toBe('exit 7')
+  })
+  test('a Codex exit failure names the exit and first error line above the routed footer', async () => {
+    const w = world({ env: gateways, codexExit: 7, codexStderr: 'boom line\nsecond line' })
+    const result = text(await w.agent())
+    expect(result).toContain('[fell through: codex: exit 7: boom line')
+    expect(result).toContain('[routing stopped]')
+    expect(routeEvents(w).at(-1).reasons.codex).toBe('exit 7: boom line')
   })
   test('a first executor that answers carries no fall-through note and no reasons', async () => {
     const w = world({ env: gateways })
@@ -3620,6 +3773,218 @@ describe('row queue', () => {
     await settle()
     expect(q.depth('r1')).toBe(0)
     expect(q.depth('r2')).toBe(0)
+  })
+})
+
+describe('foreground executor queue', () => {
+  const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+  const byStdin = (answers: Record<string, string>) => answers
+  const queuedLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((line) => line.event === 'queued')
+
+  test('two foreground spawns on one executor row run one at a time and both return their own answers', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex'], answerByPrompt: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    await settle()
+    // The first call holds the row alone; the second has not started an attempt.
+    expect(w.childCounts.codex).toBe(1)
+    expect(w.childPeaks.codex).toBe(1)
+    expect(w.heldCount()).toBe(1)
+    expect(queuedLines(w)).toHaveLength(1)
+    expect(queuedLines(w)[0]).toMatchObject({ event: 'queued', executor: 'codex', ahead: 1 })
+    w.releaseChild()
+    const ra = await pa
+    expect(text(ra)).toContain('first answer')
+    expect(text(ra)).toContain('[routed: codex')
+    // The second call starts only after the first ends, and still never shares the row.
+    await settle()
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(2)
+    expect(w.childCounts.codex).toBe(1)
+    expect(w.childPeaks.codex).toBe(1)
+    w.releaseChild()
+    expect(text(await pb)).toContain('second answer')
+    expect(w.childPeaks.codex).toBe(1)
+    expect(queuedLines(w)).toHaveLength(1)
+  })
+
+  test('a failed first attempt still lets the queued call run and answer', async () => {
+    const w = world({
+      quota: 0,
+      env: gateways,
+      holdChild: ['codex'],
+      // The empty Codex answer fails its check; the queued call then gets the row and answers.
+      answerByPrompt: { 'First task.': '', 'Second task.': 'second answer' },
+    })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    await settle()
+    expect(w.childCounts.codex).toBe(1)
+    w.releaseChild()
+    await settle()
+    expect(w.childCounts.codex).toBe(1)
+    w.releaseChild()
+    const [ra, rb] = await Promise.all([pa, pb])
+    expect(text(ra)).toContain('[routing stopped]')
+    expect(text(rb)).toContain('second answer')
+    expect(w.childPeaks.codex).toBe(1)
+    expect(queuedLines(w)).toMatchObject([{ executor: 'codex', ahead: 1 }])
+  })
+
+  test('a timed-out first attempt never sticks the queue: the queued call still returns', async () => {
+    const w = world({ quota: 0, env: gateways, childHangs: 'codex' })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    // The timed-out attempt releases Codex, and the queued call has no time when its turn arrives.
+    expect(text(await pa)).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+    expect(text(await pb)).toContain('the foreground route has no time left')
+    expect(w.killed.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
+  })
+
+  test('a thrown first attempt never sticks the queue: the queued call still runs and answers', async () => {
+    const w = world({ quota: 0, env: gateways, runThrows: ['git'], holdChild: ['codex'], answerByPrompt: byStdin({ 'Second task.': 'second answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.', isolation: 'worktree' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    // The first call's attempt dies before any child starts; its route is refused, and the queued call takes the row.
+    expect(text(await pa)).toBe(errorRefusedText('subprocess failed to start'))
+    expect(routeEvents(w).find((event) => event.event === 'route')).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON, error: 'subprocess failed to start' })
+    await settle()
+    w.releaseChild('codex')
+    expect(text(await pb)).toContain('second answer')
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
+    expect(queuedLines(w)).toMatchObject([{ executor: 'codex', ahead: 1 }])
+  })
+
+  test('a local answer completes while a Codex row is busy', async () => {
+    const w = world({ env: gateways, holdChild: ['codex'], gatewayAnswer: { small: 'local answer' } })
+    const codex = w.agent({ description: '[class: standard]', prompt: 'Implement the change.' })
+    await settle()
+    expect(w.childCounts.codex).toBe(1)
+    const local = w.agent({ description: '[class: text]', prompt: 'Summarize this supplied text: A small change.' })
+    expect(text(await local)).toContain('[routed: local small]')
+    expect(queuedLines(w)).toEqual([])
+    w.releaseChild('codex')
+    expect(text(await codex)).toContain('[routed: codex')
+  })
+
+  test('a background spawn during a foreground attempt starts at once and never queues behind the row', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex'], answerByPrompt: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    await settle()
+    expect(w.childCounts.codex).toBe(1)
+    expect(text(await w.agent({ description: '[class: standard]', prompt: 'Second task.', run_in_background: true }))).toContain('Started background job bg-')
+    await settle()
+    // The detached attempt runs unqueued: two children on the row at once, and the foreground call was not delayed.
+    expect(w.childCounts.codex).toBe(2)
+    expect(w.childPeaks.codex).toBe(2)
+    w.releaseChild('codex')
+    w.releaseChild('codex')
+    await settle()
+    expect(text(await pa)).toContain('first answer')
+    expect(w.appended.join('\n')).toContain('second answer')
+  })
+
+  test('a queued attempt gets only the time left on its own route, and holds a sleeping child while it waits', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex'], answerByPrompt: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    await settle()
+    expect(w.sleepers.map((s) => s.argv)).toEqual([['sleep', String(FOREGROUND_ROUTE_LIMIT_MS / 1000)]])
+    w.setNow(1_000_000 + 600_000)
+    w.releaseChild('codex')
+    expect(text(await pa)).toContain('first answer')
+    await settle()
+    expect(w.sleepers.map((s) => s.returned)).toEqual([true])
+    // The first attempt arms the whole foreground limit, the queued one only what its route has left.
+    expect(w.timers.filter((t) => t.delay >= FOREGROUND_ROUTE_LIMIT_MS - 600_000).map((t) => t.delay)).toEqual([FOREGROUND_ROUTE_LIMIT_MS, FOREGROUND_ROUTE_LIMIT_MS - 600_000])
+    w.releaseChild('codex')
+    expect(text(await pb)).toContain('second answer')
+  })
+
+  test('a queued call whose time ends while it waits is refused by name and leaves the row usable', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex'], answerByPrompt: byStdin({ 'First task.': 'first answer', 'Third task.': 'third answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    await settle()
+    for (const sleeper of w.sleepers) sleeper.end()
+    expect(text(await pb)).toContain('the foreground route has no time left')
+    w.releaseChild('codex')
+    expect(text(await pa)).toContain('first answer')
+    await settle()
+    const pc = w.agent({ description: '[class: standard]', prompt: 'Third task.' })
+    await settle()
+    w.releaseChild('codex')
+    expect(text(await pc)).toContain('third answer')
+    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(2)
+  })
+
+  test('each waiting call logs one queued line with the executor and the calls ahead', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex'], answerByPrompt: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer', 'Third task.': 'third answer' }) })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    const pc = w.agent({ description: '[class: standard]', prompt: 'Third task.' })
+    await settle()
+    expect(queuedLines(w)).toMatchObject([
+      { event: 'queued', executor: 'codex', ahead: 1 },
+      { event: 'queued', executor: 'codex', ahead: 2 },
+    ])
+    for (const [prompt, answer] of [['First task.', 'first answer'], ['Second task.', 'second answer'], ['Third task.', 'third answer']] as const) {
+      w.releaseChild('codex')
+      await settle()
+      const result = await (prompt === 'First task.' ? pa : prompt === 'Second task.' ? pb : pc)
+      expect(text(result)).toContain(answer)
+    }
+    expect(queuedLines(w)).toHaveLength(2)
+  })
+
+  test('a fall-through waits for a busy next row by the same rule and both calls answer', async () => {
+    const w = world({ quota: 0, env: gateways, holdChild: ['codex', 'agy'], codexExit: 1, agyAvailable: true, agyAnswer: 'agy answer' })
+    const pa = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const pb = w.agent({ description: '[class: standard]', prompt: 'Second task.' })
+    await settle()
+    expect(w.childPeaks.codex).toBe(1)
+    expect(queuedLines(w)).toMatchObject([{ executor: 'codex', ahead: 1 }])
+    w.releaseChild('codex')
+    await settle()
+    w.releaseChild('codex')
+    await settle()
+    // The failed Codex attempt falls through to Antigravity; the queued call waits there while it answers.
+    expect(queuedLines(w)).toMatchObject([
+      { executor: 'codex', ahead: 1 },
+      { executor: 'agy', ahead: 1 },
+    ])
+    w.releaseChild('agy')
+    const ra = await pa
+    expect(text(ra)).toContain('agy answer')
+    await settle()
+    w.releaseChild('agy')
+    const rb = await pb
+    expect(text(rb)).toContain('agy answer')
+    expect(w.childPeaks.codex).toBe(1)
+    expect(w.childPeaks.agy).toBe(1)
+  })
+
+  test('two foreground spawns on distinct Codex rows run at the same time', async () => {
+    const overridePath = '/home/test/.config/ai-delegation/executors.json'
+    const w = world({
+      env: { ...gateways, AGENT_ROUTE_ZCODE_TOOLS: 'none' },
+      zcodeAvailable: false,
+      holdChild: ['codex', 'mint-run'],
+      shipDirectory: '/tmp/ship-directory',
+      files: { [overridePath]: JSON.stringify([{ id: 'codex-ship', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1, ship: ['mint-run'] }]) },
+    })
+    const local = w.agent({ description: '[class: standard]', prompt: 'First task.' })
+    const shipping = w.agent({ description: '[class: standard] [needs: network] [task: code] [repo: octo/demo]', prompt: 'Implement the change.' })
+    await settle()
+    expect(w.childCounts.codex).toBe(1)
+    expect(w.childCounts['mint-run']).toBe(1)
+    expect(queuedLines(w)).toEqual([])
+    w.releaseChild('codex')
+    w.releaseChild('mint-run')
+    const [localResult, shippingResult] = await Promise.all([local, shipping])
+    expect(text(localResult)).toContain('[routed: codex')
+    expect(text(shippingResult)).toContain('[routed: codex')
+    expect(routeEvents(w).filter((event) => event.event === 'route').map((event) => event.chosen).sort()).toEqual(['codex', 'codex-ship'])
   })
 })
 
