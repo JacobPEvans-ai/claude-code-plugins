@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.93.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.93.1...v6.93.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** reject Claude launchers and restore routed child coverage ([#1030](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1030)) ([b91874b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b91874bf0d85cabb35d1d02a16d95ec0af38d375))
+
 ## [6.93.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.93.0...v6.93.1) (2026-12-08)
 
 
