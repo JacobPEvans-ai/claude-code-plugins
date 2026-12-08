@@ -31,7 +31,7 @@ sends the request to the router model `agent-<app>-clerk` with a fresh
 clerk envelope schema, so a malformed reply never reaches you as data.
 
 ```sh
-ASK_AGENT_CALLER=<harness> ask-agent <app>-clerk "<request in plain words>"
+ASK_AGENT_CALLER=<caller> ask-agent <app>-clerk "<request in plain words>"
 ```
 
 By default the call goes through the workstation's local proxy and runs as the

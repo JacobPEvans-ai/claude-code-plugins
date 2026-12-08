@@ -31,7 +31,7 @@ router from `LLM_ROUTER_URL` and `LLM_ROUTER_TOKEN_FILE`; exit 2
 means this session cannot reach the router, so say so and stop.
 
 ```sh
-printf '%s\n' "[caller=<harness> request=<id>]" "<request>" \
+printf '%s\n' "[caller=<caller> request=<id>]" "<request>" \
   | fast-subagent.sh --model agent-semaphore-converge --max-tokens 4096 --timeout 900 \
       --system 'Follow your own rules.'
 ```
@@ -66,7 +66,7 @@ operator's word.
   missing or unknown id, a limit without `localhost`. Report the reason.
 - A failure carries the agent's failure analysis. Pass it on; do not act on it
   without the operator.
-- Exit 3 from the script is an auth refusal: this harness's router key does not
+- Exit 3 from the script is an auth refusal: this caller's router key does not
   hold the agent. Report it; never borrow another key.
 - A `400` naming an unknown model means the agent is switched off on this
   router. Report it; there is no fallback path to Semaphore.

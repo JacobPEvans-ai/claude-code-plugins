@@ -59,8 +59,8 @@ decision to `~/.claude/ai-delegation.log`:
    in a verified public repository; their dispatcher refuses private ones.
    A row takes a job only when it offers everything the job needs. A job that names an absolute local path or asks for a worktree
    needs a local workspace, which the public sandboxes lack. `[needs: network]` with `[repo: owner/repository]` needs repository
-   egress: a Codex row with an operator ship launcher, a public sandbox for a public repository, or a harness row. `[needs: network]`
-   alone needs the open web: harness rows only.
+   egress: a Codex row with an operator ship launcher or a public sandbox for a public repository. `[needs: network]`
+   alone needs open-web access, which no executor currently offers, so the spawn is refused.
 
    A shipping Codex worker starts in an empty directory, clones the tagged repository, commits through the GitHub API so the commit is
    signed, and opens a draft pull request. It never sees the caller's checkout: push a local branch first.
@@ -96,9 +96,8 @@ decision to `~/.claude/ai-delegation.log`:
    event lists each reason under `quota_unknown`. An executor with a
    live window at 95% or more drops out. The hook then ranks the eligible
    executors at call time: promotions by pace first, then the remaining rows by
-   pace, then Antigravity, then the harness rows for other spawns; small read-only
-   spawns and background spawns whose prompt fits a harness window try a harness
-   row first, with a 5-minute limit. Within one pace
+   pace, then Antigravity. Foreground and background spawns use the same
+   eligibility and ranking rules. Within one pace
    group, rows with a reading rank by distance (furthest under the line
    first, least over first); rows with no reading rank by price times peak
    multiplier, lowest first, then in table order.
@@ -126,12 +125,8 @@ decision to `~/.claude/ai-delegation.log`:
    `skipped` rows with a reason: `ineligible`, `exhausted`, `expired`,
    `not_installed`, `failed`, `recent_failures`, `budget_unknown` or
    `budget_spent`.
-4. On the detached background path, if the first row pass has no answer and a
-   row was skipped for `recent_failures`, the hook logs one `waiting` line for
-   the earliest cooldown ending within 45 minutes, waits for it and runs the
-   rows once more. Foreground routes never wait, and the hook does not wait a
-   second time. An executor failure, an empty answer or an unknown quota moves
-   to the next executor; when no executor answers, the spawn is refused with `no non-Claude
+4. An executor failure, an empty answer or an unknown quota moves to the next
+   executor; when no executor answers, the spawn is refused with `no non-Claude
    executor answered; nothing ran` and the route line records `stopped`. When
    an executor was cut off at its time limit, the refusal names it instead:
    `no non-Claude executor answered; <executor> timed out and may have left
@@ -143,7 +138,8 @@ decision to `~/.claude/ai-delegation.log`:
    end, ISO 8601 UTC) and the route line carries `retry_after_ms`.
    Every routed result carries a `[fell through: <executor>: <reason>; ...]`
    line directly above its footer when earlier executors were tried, and the
-   route line carries the same `reasons` map keyed by executor. Only
+   route line carries the same `reasons` map keyed by executor. A detached
+   route also records its generated `background_job` id. Only
    forbidden models, retired agent types, prohibited payloads and a sandbox
    job that may still open a PR stop routing earlier.
 

@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
-import { attemptCooldownEnd, attemptEnd, attemptHistory, checkHarnessResult, endAnchor, forbiddenHarnessModel, hasChatTemplateLeak, harnessArgv, harnessEnv, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
+import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, HARNESS_FIRST_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse, usageFromClaudeResult } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
-import type { HarnessMcpConfig } from './lib/policy'
 
 const RAN = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false }
 const CACHE = JSON.stringify({ models: [
@@ -30,8 +29,6 @@ type World = {
   holdChild?: string[]
   runThrows?: string[]
   gitStatus?: string
-  harnessAnswer?: string; harnessStdout?: string; harnessStdouts?: string[]; harnessStderr?: string; harnessExit?: number; harnessElapsedMs?: number; harnessSignal?: string
-  harnessAnswerByStdin?: Record<string, string>
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean
@@ -60,7 +57,6 @@ function world(w: World = {}) {
   }
   register(on as never)
   const calls: Call[] = []
-  let harnessRunCount = 0
   const writes: string[] = []
   const storeMap = new Map<string, unknown>()
   const fetches: { url: string; body?: string }[] = []
@@ -90,11 +86,9 @@ function world(w: World = {}) {
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
   let output = ''
   let clockNow = w.now ?? 1_000_000
-  // A hung streamed child arms its own time limit, so only that limit fires: the 1,500,000 ms routed limit, or the
-  // 300,000 ms harness-first limit for a hung harness child; a child that answers keeps its timer silent.
+  // A hung streamed child arms its own time limit; a child that answers keeps its timer silent.
   let hungChild = false
   let hungChildHasFirstPiece = false
-  let hungChildIsHarness = false
   let childKillElapsedMs = ROUTED_CHILD_TIMEOUT_MS
   const fs: Pick<EngineInterface['fs'], 'exists' | 'stat'> = {
     exists: async (path: string) => {
@@ -138,7 +132,7 @@ function world(w: World = {}) {
       timerCallbacks.push(entry)
       const drop = () => { const at = timerCallbacks.indexOf(entry); if (at !== -1) timerCallbacks.splice(at, 1) }
       const shortChildTimeout = hungChild && ((w.childStartTimeout && !hungChildHasFirstPiece && delay === CHILD_START_MS) || (w.childStallTimeout && hungChildHasFirstPiece && delay === CHILD_STALL_MS))
-      const firesChildTimeout = shortChildTimeout || (hungChild && !w.childStartTimeout && !w.childStallTimeout && (delay > LONG_TIMER_MS || (delay === HARNESS_FIRST_TIMEOUT_MS && hungChildIsHarness)))
+      const firesChildTimeout = shortChildTimeout || (hungChild && !w.childStartTimeout && !w.childStallTimeout && delay > LONG_TIMER_MS)
       if (firesChildTimeout) { childKillElapsedMs = delay; hungChild = false }
       if (firesChildTimeout || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
       if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback)
@@ -188,13 +182,6 @@ function world(w: World = {}) {
         output = init?.stdin?.startsWith('Classify the delegated task') ? w.label ?? 'standard' : w.answer ?? 'task result'
         clockNow += w.codexElapsedMs ?? 0
         return { ...RAN, exitCode: w.codexExit ?? 0, stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
-      }
-      if (argv[0] === 'claude') {
-        if (w.harnessAnswer === undefined && w.harnessStdout === undefined && w.harnessStdouts === undefined && w.harnessExit === undefined && w.harnessSignal === undefined && w.harnessAnswerByStdin === undefined) return RAN
-        clockNow += w.harnessElapsedMs ?? 0
-        const harnessStdout = w.harnessStdouts?.[harnessRunCount++] ?? w.harnessStdout
-        const byStdin = w.harnessAnswerByStdin?.[init?.stdin ?? '']
-        return { ...RAN, exitCode: w.harnessSignal ? -1 : w.harnessExit ?? 0, signal: w.harnessSignal, stderr: w.harnessStderr ?? '', stdout: harnessStdout ?? JSON.stringify({ is_error: false, subtype: 'success', result: byStdin ?? w.harnessAnswer, modelUsage: { [init?.env?.ANTHROPIC_MODEL ?? 'medium']: {} } }) }
       }
       if (argv[0] === 'codex-quota') {
         if (w.codexQuota === undefined || w.codexQuota === 'absent') throw new Error('spawn codex-quota ENOENT')
@@ -297,14 +284,13 @@ function world(w: World = {}) {
     }
     spawned.push(req.argv)
     if (w.runThrows?.includes(req.argv[0])) throw new Error('subprocess failed to start')
-    // Harness children of different rows run the same program; the row's model alias keeps their counts separate.
-    const kind = req.env?.ANTHROPIC_MODEL ? `${req.argv[0]}/${req.env.ANTHROPIC_MODEL}` : req.argv[0]
+    const kind = req.argv[0]
     childCounts[kind] = (childCounts[kind] ?? 0) + 1
     childPeaks[kind] = Math.max(childPeaks[kind] ?? 0, childCounts[kind] ?? 0)
     const markEnd = () => { childCounts[kind] = Math.max((childCounts[kind] ?? 1) - 1, 0) }
     const hangsAfterFirst = w.childHangsAfterFirst === true || w.childHangsAfterFirst === req.argv[0]
     const hung = w.childHangs === true || w.childHangs === req.argv[0] || hangsAfterFirst
-    if (hung) { hungChild = true; hungChildHasFirstPiece = hangsAfterFirst; hungChildIsHarness = req.env?.ANTHROPIC_MODEL !== undefined }
+    if (hung) { hungChild = true; hungChildHasFirstPiece = hangsAfterFirst }
     type ChildResult = { exitCode: number; signal?: string | null; stdout: string; stderr: string }
     const ran: Promise<ChildResult> = hung ? new Promise<never>(() => {})
       : w.holdChild?.includes(req.argv[0]) ? new Promise<ChildResult>((resolve) => {
@@ -365,7 +351,7 @@ async function detached(w: ReturnType<typeof world>, e: Record<string, unknown> 
 const NO_EXECUTOR = 'no non-Claude executor answered; nothing ran'
 const NO_EXECUTOR_REASON = 'no executor answered (Claude terminal rung removed)'
 const NO_EXECUTOR_AFTER_ERROR_REASON = 'no executor answered after error (Claude terminal rung removed)'
-const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no harness executor answered'
+const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no executor supports them'
 const TRACKER_MCP_SERVERS = 'mcpServers:\n  - tracker: { type: stdio, command: /usr/bin/tracker }'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
 const AGY_LADDER = 'agy: not installed'
@@ -373,14 +359,9 @@ const errorRefusedText = (cause: string) => `FAIL | router | ${NO_EXECUTOR} (err
 const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}]\n\n[routing stopped]`
 const refusedRoute = { chosen: 'stopped', reason: NO_EXECUTOR_REASON }
 // The fall-through note the hook inserts directly above the footer: every executor tried first, each with its reason.
-const HARNESS_EOF = 'harness invocation failed: JSON Parse error: Unexpected EOF'
-const UNRECOGNIZED_MODEL_WARNING = '[claude-code:unrecognized_model] {"model":"medium-homelab","query_source":"sdk"}'
-const HARNESS_LADDER = `homelab-harness: ${HARNESS_EOF}; host-harness: ${HARNESS_EOF}`
 const SANDBOX_LADDER = 'qwen: not installed; zcode: not installed; opencode-go: not installed; cursor: not installed'
 const refusedWith = (note: string, text: string = NO_EXECUTOR, includeAgy = text === NO_EXECUTOR): string => {
-  const fallThrough = includeAgy
-    ? note === HARNESS_LADDER ? `${AGY_LADDER}; ${note}` : `${note}; ${AGY_LADDER}`
-    : note
+  const fallThrough = includeAgy && note !== AGY_LADDER ? `${note}; ${AGY_LADDER}` : note
   return `FAIL | router | ${text}\n\n[fell through: ${fallThrough}]\n\n[routing stopped]`
 }
 const runs = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'codex' && c.argv[1] === 'exec')
@@ -510,44 +491,9 @@ describe('policy', () => {
     expect(parseCodexQuota('no object here', 80)).toEqual({ kind: 'unknown' })
     expect(parseCodexQuota('', 80)).toEqual({ kind: 'unknown' })
   })
-  test('harness rows lead the table and build the sandboxed headless CLI commands', () => {
-    expect(EXECUTOR_TABLE.slice(0, 2).map((r) => r.id)).toEqual(['homelab-harness', 'host-harness'])
-    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.slice(0, 2).map((r) => r.id)).toEqual(['homelab-harness', 'host-harness'])
-    expect(harnessArgv('read-only', '/workspace')).toEqual(['claude', '-p', '--max-turns', '100', '--bare', '--exclude-dynamic-system-prompt-sections', '--no-session-persistence', '--output-format', 'json', '--permission-mode', 'dontAsk', '--tools', 'Bash,Read', '--settings', JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true, filesystem: { denyWrite: ['/workspace'] } } })])
-    for (const argv of [harnessArgv('read-only', '/workspace'), harnessArgv('workspace-write')]) {
-      const toolList = argv.flatMap((arg, index) => arg === '--tools' || arg === '--allowedTools' ? argv.slice(index + 1, index + 2) : [])
-      expect(toolList.join(' ')).not.toMatch(/\b(?:Agent|Task)\b/)
-    }
-    expect(() => harnessArgv('read-only')).toThrow('absolute directory')
-    expect(() => harnessArgv('read-only', 'relative/path')).toThrow('absolute directory')
-    expect(harnessArgv('workspace-write')).toEqual(['claude', '-p', '--max-turns', '100', '--bare', '--exclude-dynamic-system-prompt-sections', '--no-session-persistence', '--output-format', 'json', '--permission-mode', 'acceptEdits', '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--settings', JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true } })])
+  test('Codex commands use the configured executor CLI', () => {
     for (const route of Object.values(CODEX)) expect(codexArgv('workspace-write', route, 'gpt-newer-luna', '/tmp/out')[0]).toBe('codex')
     expect(FOREGROUND_ROUTE_LIMIT_MS).toBeLessThan(ENGINE_TOOL_CALL_LIMIT_MS)
-  })
-  test('MCP server config and allowed tools are appended exactly for both harness sandboxes', () => {
-    const mcp: HarnessMcpConfig = {
-      mcpServers: { tasks: { type: 'stdio', command: '/usr/bin/tasks', args: ['--read-only'], env: { MODE: 'safe' } } },
-      allowedTools: ['mcp__tasks__get_task', 'mcp__tasks__list_tasks'],
-    }
-    const mcpArgs = ['--mcp-config', JSON.stringify({ mcpServers: mcp.mcpServers }), '--strict-mcp-config', '--allowedTools', 'mcp__tasks__get_task,mcp__tasks__list_tasks']
-    expect(harnessArgv('read-only', '/workspace', mcp)).toEqual([
-      'claude', '-p', '--max-turns', '100', '--bare', '--exclude-dynamic-system-prompt-sections', '--no-session-persistence', '--output-format', 'json', '--permission-mode', 'dontAsk',
-      '--tools', 'Bash,Read', '--settings', JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true, filesystem: { denyWrite: ['/workspace'] } } }),
-      ...mcpArgs,
-    ])
-    expect(harnessArgv('workspace-write', undefined, mcp)).toEqual([
-      'claude', '-p', '--max-turns', '100', '--bare', '--exclude-dynamic-system-prompt-sections', '--no-session-persistence', '--output-format', 'json', '--permission-mode', 'acceptEdits',
-      '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--settings', JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, failIfUnavailable: true } }),
-      ...mcpArgs,
-    ])
-  })
-  test('harness rows validate only with a non-Claude alias and valid window', () => {
-    const row = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
-    expect(validRow({ ...row, model: 'claude-sonnet-5-5' })).toBeUndefined()
-    expect(validRow(row)).toEqual(row)
-    expect(validRow({ ...row, window: undefined })).toBeUndefined()
-    expect(validRow({ ...row, model: undefined })).toBeUndefined()
-    expect(validRow({ ...row, trust: 'sandbox-public', private_ok: false })).toBeUndefined()
   })
   test('Codex ship launchers must be non-empty argv arrays and cannot appear on other transports', () => {
     const codex = EXECUTOR_TABLE.find((row) => row.transport === 'codex')!
@@ -568,38 +514,12 @@ describe('policy', () => {
     ])
     expect(rejected.rejected).toEqual(['agy', 'codex', 'codex'])
   })
-  test('harness aliases reject Claude and Anthropic names in every case and prefix form', () => {
-    for (const alias of ['claude-x', 'Anthropic/foo', 'us.anthropic.claude-y', 'ANTHROPIC/CLAUDE-Z']) {
-      expect(forbiddenHarnessModel(alias)).toBe(true)
-      expect(() => harnessEnv({ ...EXECUTOR_TABLE[0], model: alias }, 'http://localhost:8000')).toThrow()
-    }
-    expect(forbiddenHarnessModel('medium-homelab')).toBe(false)
-  })
-  test('an override can update a valid harness row and invalid rows stay non-fatal', () => {
-    const row = { id: 'host-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
-    const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [row, { id: 'codex', price: 3 }, { id: 'new-harness', transport: 'harness', model: 'anthropic/x', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }])
-    expect(rejected).toEqual(['new-harness'])
-    expect(rows.find((r) => r.id === 'codex')?.price).toBe(3)
-  })
-  test('harness environment pins every model selector and clears credential alternatives', () => {
-    const row = EXECUTOR_TABLE[0]
-    const env = harnessEnv(row, 'http://localhost:8000')
-    for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL']) expect(env[key]).toBe(row.model)
-    expect(env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://localhost:8000', ANTHROPIC_AUTH_TOKEN: 'local-proxy', ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: '', ANTHROPIC_CUSTOM_HEADERS: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
-    for (const model of ['claude-haiku-5-5', 'sonnet', 'anthropic/x']) expect(() => harnessEnv({ ...row, model }, 'http://localhost:8000')).toThrow()
-    expect(() => harnessEnv(row, 'https://api.anthropic.com')).toThrow()
-    expect(() => harnessEnv(row, 'https://router.anthropic.com')).toThrow()
-    expect(() => harnessEnv(row, 'https://tools.anthropic.com')).toThrow()
-    expect(() => harnessEnv(row, 'https://api.anthropic.com.')).toThrow()
-    expect(() => harnessEnv(row, undefined)).toThrow()
-  })
-  test('harness result validation requires success, text and non-Claude model usage', () => {
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: 'Task 1 title', modelUsage: { medium: {} } }, 'medium')).toEqual({ ok: true, text: 'Task 1 title' })
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: 'Task 1 title', modelUsage: { 'claude-haiku-5-5': {} } }, 'medium').ok).toBe(false)
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: 'partial', modelUsage: { 'us.anthropic.claude-y': {} } }, 'medium')).toEqual({ ok: false, violation: true, reason: 'harness modelUsage includes a forbidden model' })
-    expect(checkHarnessResult({ is_error: false, subtype: 'error_max_turns', result: 'partial', modelUsage: { medium: {} } }, 'medium').ok).toBe(false)
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: '  ', modelUsage: { medium: {} } }, 'medium').ok).toBe(false)
-    expect(forbiddenHarnessModel('ANTHROPIC/Small')).toBe(true)
+  test('executor overrides reject the removed harness transport', () => {
+    const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [{
+      id: 'legacy-cli', transport: 'harness', model: 'coding', trust: 'subscription-trusted', private_ok: true, price: 0,
+    }])
+    expect(rejected).toEqual(['legacy-cli'])
+    expect(rows.map((row) => row.id)).toEqual(EXECUTOR_TABLE.map((row) => row.id))
   })
   test('chat-template and tool-call syntax is rejected while ordinary wording is accepted', () => {
     for (const answer of [
@@ -611,28 +531,22 @@ describe('policy', () => {
       '<tool_call>{}</tool_call>',
     ]) expect(hasChatTemplateLeak(answer)).toBe(true)
     for (const answer of ['a | b', 'if (a < b || c > d)', 'Array<string | number>', '| first | second |', 'The word tool_call appears here without angle brackets.']) expect(hasChatTemplateLeak(answer)).toBe(false)
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: '<|message_model|><|content_thinking|>Need use tool.<|end_message|>', modelUsage: { medium: {} } }, 'medium'))
-      .toEqual({ ok: false, reason: 'harness answer contains chat-template syntax' })
-    expect(checkHarnessResult({ is_error: false, subtype: 'success', result: '<|channel>call:Bash{command:<|"|>ls<|"|>}<tool_call|>', modelUsage: { medium: {} } }, 'medium'))
-      .toEqual({ ok: false, reason: 'harness answer contains chat-template syntax' })
   })
   test('the executor table carries only valid rows', () => {
-    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
   })
-  test('harness rows rank after unscored subscription rows', () => {
+  test('Antigravity ranks after the other subscriptions', () => {
     const now = Date.parse('2026-11-14T12:00:00Z')
     const atDistance = (distance: number) => ({ exhausted: false, used: 50 - distance, line: 50, distance })
-    const scores = { 'host-harness': atDistance(99), 'homelab-harness': { exhausted: true } }
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
-    expect(rankRows(EXECUTOR_TABLE, scores, now).order).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'host-harness'])
-    expect(rankRows(EXECUTOR_TABLE, { ...scores, codex: atDistance(30) }, now).order).toEqual(['codex', 'qwen', 'zcode', 'opencode-go', 'cursor', 'agy', 'host-harness'])
-    expect(rankRows(EXECUTOR_TABLE, { ...scores, qwen: atDistance(-1), codex: atDistance(1), cursor: { exhausted: true } }, now).order).toEqual(['codex', 'zcode', 'opencode-go', 'qwen', 'agy', 'host-harness'])
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, { codex: atDistance(30) }, now).order).toEqual(['codex', 'qwen', 'zcode', 'opencode-go', 'cursor', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, { qwen: atDistance(-1), codex: atDistance(1), cursor: { exhausted: true } }, now).order).toEqual(['codex', 'zcode', 'opencode-go', 'qwen', 'agy'])
   })
   test('unknown scores keep table order and private work reaches trusted executors only', () => {
     const now = Date.parse('2026-11-14T12:00:00Z')
-    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
-    expect(rankRows(EXECUTOR_TABLE, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 }, zcode: { score: 9, exhausted: false, used: 0, line: 50, distance: 50 } }, now).order).toEqual(['zcode', 'codex', 'qwen', 'opencode-go', 'cursor', 'agy', 'homelab-harness', 'host-harness'])
+    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['codex', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 }, zcode: { score: 9, exhausted: false, used: 0, line: 50, distance: 50 } }, now).order).toEqual(['zcode', 'codex', 'qwen', 'opencode-go', 'cursor', 'agy'])
     expect(rankRows(EXECUTOR_TABLE, {}, now).skipped).toEqual({})
   })
   test('the operator retired map matches a spawn by its plain name, namespace or not', () => {
@@ -702,7 +616,7 @@ describe('custom agent tool authority', () => {
     for (const model of ['"o\\x70us"', '"ha\\x69ku"']) {
       const w = world({ definition: `---\nmodel: ${model}\n---\nReview changes.`, env: gateways })
       expect(text(await w.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review changes.' }))).toContain('[routed: codex luna xhigh')
-      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'] })
+      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['codex', 'agy'] })
       expect(w.writes).toContain('definition model pin ignored: reviewer\n')
       expect(w.nextCalls).toEqual([])
     }
@@ -741,7 +655,7 @@ describe('custom agent tool authority', () => {
             expect(runs(w)[0]!.argv).not.toContain('workspace-write')
           } else {
             expect(runs(w)).toEqual([])
-            expect(result).toBe(refusedWith(`${HARNESS_LADDER}; ${AGY_LADDER}`, NO_EXECUTOR, false))
+            expect(result).toBe(refusedWith(`${AGY_LADDER}`, NO_EXECUTOR, false))
           }
           expect(w.nextCalls).toEqual([])
           expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
@@ -764,7 +678,7 @@ describe('custom agent tool authority', () => {
             expect(runs(w)[0].argv).toContain('workspace-write')
           } else {
             expect(runs(w)).toEqual([])
-            expect(result).toBe(refusedWith(HARNESS_LADDER))
+            expect(result).toBe(refusedWith(AGY_LADDER))
           }
           expect(w.nextCalls).toEqual([])
           expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
@@ -827,8 +741,8 @@ describe('custom agent tool authority', () => {
         const call = { ...coding, subagent_type: 'tracker-specialist', model: 'luna', isolation: 'worktree' }
         const result = text(await w.agent(call))
         if (tools.includes('mcp__')) {
-          expect(result).toBe(refusedWith(HARNESS_LADDER, MCP_NO_EXECUTOR))
-          expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness'], chosen: 'stopped', reason: MCP_NO_EXECUTOR })
+          expect(result).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
+          expect(routeEvents(w).at(-1)).toMatchObject({ eligible: [], chosen: 'stopped', reason: MCP_NO_EXECUTOR })
           expect(runs(w)).toEqual([])
         } else if (quota === 0) {
           expect(runs(w)).toHaveLength(1)
@@ -836,7 +750,7 @@ describe('custom agent tool authority', () => {
           expect(runs(w)[0].argv.slice(0, 4)).toEqual(['codex', 'exec', '-C', '/tmp/worktree'])
         } else {
           expect(runs(w)).toEqual([])
-          expect(result).toBe(refusedWith(HARNESS_LADDER))
+          expect(result).toBe(refusedWith(AGY_LADDER))
         }
         expect(w.nextCalls).toEqual([])
         expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
@@ -872,10 +786,7 @@ describe('custom agent tool authority', () => {
     test(`capped restricted agents retain their type and skip sandbox jobs: ${fields}`, async () => {
       const call = { ...coding, subagent_type: 'reviewer' }
       const w = world({ quota: 1, env: gateways, definition: `---\nmodel: inherit\n${fields}\n---\nFollow the custom instructions.` })
-      const order = fields === 'tools: [Read, Grep, Glob]'
-        ? `${HARNESS_LADDER}; ${AGY_LADDER}`
-        : `${AGY_LADDER}; ${HARNESS_LADDER}`
-      expect(text(await w.agent(call))).toBe(refusedWith(order, NO_EXECUTOR, false))
+      expect(text(await w.agent(call))).toBe(refusedWith(AGY_LADDER, NO_EXECUTOR, false))
       expect(w.nextCalls).toEqual([])
       expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
       expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
@@ -1320,18 +1231,18 @@ describe('capped ladder', () => {
   test('custom tool-using agents cannot opt into a text gateway', async () => {
     const call = { ...textTask, subagent_type: 'reviewer' }
     const w = world({ quota: 1, env: gateways, definition: '---\nmodel: luna\n---\nRead app.ts and run its tests.' })
-    expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(call))).toBe(refusedWith(AGY_LADDER))
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     expect(w.nextCalls).toEqual([])
   })
   for (const [task, note, includeAgy] of [
-    [{ description: '[class: standard]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
+    [{ description: '[class: standard]', prompt: 'Edit app.ts and run its tests.' }, AGY_LADDER, true],
     [coding, SANDBOX_LADDER, true],
-    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
-    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
-    [{ description: '[class: text] [task: code]', prompt: 'Edit app.ts and run its tests.' }, HARNESS_LADDER, true],
-    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
-    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, `${HARNESS_LADDER}; ${AGY_LADDER}`, false],
+    [{ description: 'read and triage', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${AGY_LADDER}`, false],
+    [{ description: '[class: deep]', prompt: 'Review the repository architecture.' }, `${AGY_LADDER}`, false],
+    [{ description: '[class: text] [task: code]', prompt: 'Edit app.ts and run its tests.' }, AGY_LADDER, true],
+    [{ description: '[class: text]', subagent_type: 'Explore', prompt: 'Read app.ts and inspect the repository.' }, `${AGY_LADDER}`, false],
+    [{ description: '[class: text]', subagent_type: 'Plan', prompt: 'Inspect the repository and plan changes.' }, `${AGY_LADDER}`, false],
   ] as const) {
     test(`tool-dependent tasks skip chat gateways and are refused when nothing answers: ${task.prompt}`, async () => {
       const w = world({ quota: 1, zcodeAvailable: false, env: gateways })
@@ -1376,7 +1287,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Create /tmp/example/absent/child/new.ts and run the checks.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy'])
   })
   test('paths in two repositories leave the repository uninferred', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
@@ -1385,7 +1296,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Update /tmp/example/repo/src/main.ts and /tmp/example/other/notes.md.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy'])
   })
   test('a relative prompt path resolves against the session directory and infers the repository', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'git@github.com:example-org/example-repo.git', pathGitRoots: { '/workspace': '/workspace' } })
@@ -1412,17 +1323,17 @@ describe('capped ladder', () => {
     test(`private or unverifiable repositories never dispatch zcode: ${JSON.stringify(options)}`, async () => {
       const call = { ...coding, description: `${coding.description} [payload: classified-safe]` }
       const w = world({ quota: 1, env: gateways, ...options })
-      expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+      expect(text(await w.agent(call))).toBe(refusedWith(AGY_LADDER))
       expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
       expect(w.fetches.some((f) => f.url.endsWith('/chat/completions') && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toBe(false)
       expect(w.nextCalls).toEqual([])
     })
   }
   for (const [options, note] of [
-    [{}, HARNESS_LADDER],
-    [{ githubError: true }, HARNESS_LADDER],
-    [{ githubInvalidJson: true }, HARNESS_LADDER],
-    [{ repository: { visibility: 'public', private: true } }, HARNESS_LADDER],
+    [{}, AGY_LADDER],
+    [{ githubError: true }, AGY_LADDER],
+    [{ githubInvalidJson: true }, AGY_LADDER],
+    [{ repository: { visibility: 'public', private: true } }, AGY_LADDER],
     [{ zcodeAvailable: false }, SANDBOX_LADDER],
   ] as const) {
     test(`ineligible sandbox advances to a tool-capable executor: ${JSON.stringify(options)}`, async () => {
@@ -1481,7 +1392,7 @@ describe('capped ladder', () => {
   test('capped isolation skips transports that cannot preserve worktrees', async () => {
     const call = { ...textTask, isolation: 'worktree' }
     const w = world({ quota: 1, env: gateways })
-    expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(call))).toBe(refusedWith(AGY_LADDER))
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     expect(w.nextCalls).toEqual([])
   })
@@ -1568,101 +1479,31 @@ describe('background spawns', () => {
     expect(w.submitted[0]).toMatch(wake)
   })
 
-  // A detached route whose rows all sit out may wait once for the earliest cooling row and run the rows once more; a
-  // foreground call never waits. The log tail below is static: only its entries date the cooldowns, so the newest
-  // harness failures are placed so the cooldown is running when the first pass ends.
-  const HOUR = 3_600_000
-  const MIN = 60_000
-  const NOW = 100 * HOUR + 10 * MIN
-  const T1 = NOW + ROUTED_CHILD_TIMEOUT_MS
-  const attemptOutcome = (executor: string, ended_ms: number) => ({ ts_ms: ended_ms, event: 'outcome', executor, end: 'failed', ended_ms })
-  const waitingLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((line) => line.event === 'waiting')
-  const coolingTail = [
-    attemptOutcome('homelab-harness', T1 - 30 * MIN), attemptOutcome('homelab-harness', T1 - 25 * MIN), attemptOutcome('homelab-harness', T1 - 20 * MIN),
-    attemptOutcome('host-harness', T1 - 25 * MIN), attemptOutcome('host-harness', T1 - 20 * MIN), attemptOutcome('host-harness', T1 - 5 * MIN),
-  ]
-  const deep = { description: '[class: deep]', prompt: `Inspect the repository architecture and report. ${'a'.repeat(200_000)}` }
-  const codexTimeoutReason = 'timeout after 25 min ; uncommitted: none'
+  test('foreground and background versions use the same eligible rows and executor', async () => {
+    const foreground = world({ quota: 1, env: gateways })
+    await foreground.agent(coding)
+    const foregroundRoute = routeEvents(foreground).at(-1)
 
-  test('a background route waits out one cooling row and its second pass delivers the answer', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: 'deep answer', logTail: coolingTail })
-    expect(text(await w.agent({ ...deep, run_in_background: true }))).toContain('Started background job bg-')
+    const background = world({ quota: 1, env: gateways })
+    await background.agent({ ...coding, run_in_background: true })
     await settle()
-    // The first row timed out; the cooling harness rows sat out, so the route waits for the earliest of them.
-    expect(waitingLines(w)).toEqual([{ ts_ms: T1, event: 'waiting', executor: 'homelab-harness', until: T1 + 10 * MIN }])
-    expect(w.appended).toEqual([])
-    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
-    w.advanceTo(T1 + 10 * MIN)
-    await settle()
-    expect(waitingLines(w)).toHaveLength(1)
-    expect(w.appended).toHaveLength(1)
-    expect(w.appended[0]).toContain('[routed: harness coding]')
-    expect(w.submitted).toHaveLength(1)
-    expect(w.submitted[0]).toMatch(wake)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex', 'agy'], reasons: { codex: codexTimeoutReason, agy: 'not installed' } })
+    const backgroundRoute = routeEvents(background).filter((event) => event.event === 'route' && event.background_job).at(-1)
+
+    expect(backgroundRoute?.eligible).toEqual(foregroundRoute.eligible)
+    expect(backgroundRoute?.chosen).toBe(foregroundRoute.chosen)
+    expect(backgroundRoute?.background_job).toMatch(/^bg-\d+$/)
   })
 
-  test('a cooldown end past the wait bound ends the background route as before', async () => {
-    const job = 'j-0123456789abcdef'
-    const w = world({ quota: 1, now: NOW, env: { ...gateways, AGENT_ROUTE_ZCODE_TOOLS: 'opencode-qwen zcode' },
-      sandboxRuns: { 'opencode-qwen': { exit: 1, output: `FAIL|${job}|timeout\n` } }, jobStatus: { [job]: { end: 'timeout' } },
-      logTail: [
-        { ts_ms: NOW - MIN, event: 'outcome', job, repo: 'owner/project', executor: 'zcode', end: 'no_commit', ended_ms: NOW - 10 * MIN },
-        { ts_ms: NOW - MIN, event: 'outcome', job: 'j-fedcba9876543210', repo: 'owner/project', executor: 'zcode', end: 'refused', ended_ms: NOW - 12 * MIN },
-      ] })
-    await w.agent({ ...coding, run_in_background: true })
+  test('a background spawn with no eligible executor is refused without starting a Claude child', async () => {
+    const w = world({ env: gateways })
+    await w.agent({ description: '[class: standard] [needs: network]', prompt: 'Search the open web.', run_in_background: true })
     await settle()
-    // The zcode row's job cooldown ends 50 minutes out, past the wait bound: no wait, and the route is refused.
-    expect(waitingLines(w)).toEqual([])
-    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: job timeout; zcode: failed; opencode-go: not installed; cursor: not installed; agy: not installed]\n\n[routing stopped]`)
-    expect(w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'start')).toHaveLength(1)
-    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, skipped: { zcode: 'recent_failures' } })
-  })
 
-  test('a background route waits only once and is refused when the second pass also fails', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: '', logTail: coolingTail })
-    await w.agent({ ...deep, run_in_background: true })
-    await settle()
-    expect(waitingLines(w)).toHaveLength(1)
-    w.advanceTo(T1 + 10 * MIN)
-    await settle()
-    expect(waitingLines(w)).toHaveLength(1)
-    expect(w.appended[0]).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
-    expect(w.submitted).toHaveLength(1)
-    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({
-      chosen: 'stopped', reason: NO_EXECUTOR_REASON,
-      fell_through_from: ['codex', 'agy', 'homelab-harness', 'host-harness'],
-      reasons: { codex: codexTimeoutReason, agy: 'not installed', 'homelab-harness': 'harness returned an empty result', 'host-harness': 'harness returned an empty result' },
-    })
-  })
-
-  test('a foreground call in the same state is refused at once and never waits', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: 'deep answer', logTail: coolingTail })
-    const result = text(await w.agent(deep))
-    const route = routeEvents(w).filter((line) => line.event === 'route').at(-1)
-    expect(result).toContain(`Retry after ${new Date(T1 + 10 * MIN).toISOString()}.`)
-    expect(result).toContain('[fell through: codex: timeout after ')
-    expect(result).toContain('; agy: the foreground route has no time left; spawn with run_in_background: true]')
-    expect(waitingLines(w)).toEqual([])
-    expect(w.appended).toEqual([])
-    expect(w.submitted).toEqual([])
-    expect(routeEvents(w).filter((line) => line.event === 'route')).toHaveLength(1)
-    expect(route).toMatchObject({ chosen: 'stopped', retry_after_ms: T1 + 10 * MIN, fell_through_from: ['codex', 'agy'] })
-    expect(route!.reasons.codex).toMatch(/^timeout after \d+ min ; uncommitted: none$/)
-    expect(route!.reasons.agy).toBe('the foreground route has no time left; spawn with run_in_background: true')
-  })
-
-  test('the cooldown wait holds no child', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', harnessAnswer: 'deep answer', logTail: coolingTail })
-    await w.agent({ ...deep, run_in_background: true })
-    await settle()
-    expect(waitingLines(w)).toHaveLength(1)
-    expect(Object.values(w.childCounts).every((live) => live === 0)).toBe(true)
-    expect(w.heldCount()).toBe(0)
-    expect(w.appended).toEqual([])
-    w.advanceTo(T1 + 10 * MIN)
-    await settle()
-    expect(w.appended).toHaveLength(1)
+    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}`)
+    const route = routeEvents(w).filter((event) => event.event === 'route' && event.background_job).at(-1)
+    expect(route).toMatchObject({ eligible: [], chosen: 'stopped', reason: NO_EXECUTOR_REASON })
+    expect([...w.calls.map((call) => call.argv), ...w.spawned].some((argv) => argv[0]?.startsWith('claude'))).toBe(false)
+    expect(w.nextCalls).toEqual([])
   })
 })
 
@@ -1708,198 +1549,21 @@ describe('refusal instead of a Claude rung', () => {
   })
 })
 
-describe('harness executor', () => {
-  test('public code briefs skip harness rows and never start the Claude CLI', async () => {
-    const w = world({ quota: 1, env: gateways, harnessAnswer: 'done' })
-    await w.agent(coding)
-    expect(routeEvents(w).at(-1).skipped).toMatchObject({ 'homelab-harness': 'ineligible', 'host-harness': 'ineligible' })
-    expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(false)
-  })
-  test('private code keeps trusted rows eligible when Codex is exhausted', async () => {
-    const w = world({ quota: 1, env: gateways, harnessAnswer: 'done', repository: { visibility: 'private', private: true } })
-    await w.agent(coding)
-    expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'tag' }, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], chosen: 'homelab-harness' })
-    expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(true)
-  })
-  test('a read-only spawn gets a sandboxed harness and a successful answer routes', async () => {
-    const w = world({ quota: 1, env: gateways, harnessAnswer: 'found' })
-    expect(text(await w.agent({ subagent_type: 'Explore', description: 'read and triage', prompt: 'Read app.ts.' }))).toContain('[routed: harness coding]')
-    const child = w.calls.find((call) => call.argv[0] === 'claude')!
-    expect(child.argv).toEqual(harnessArgv('read-only', '/workspace'))
-    expect(child.stdin).toBe('Read app.ts.')
-    expect(child.env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://localhost:8000', ANTHROPIC_AUTH_TOKEN: 'local-proxy', ANTHROPIC_MODEL: 'coding', ANTHROPIC_SMALL_FAST_MODEL: 'coding', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered' })
-  })
-  test('a custom MCP agent reaches the harness with its declared server and tool patterns', async () => {
-    const definition = '---\nname: task-agent\ntools:\n  - Read\n  - mcp__tasks__get_task\nmcpServers:\n  - tasks:\n      type: stdio\n      command: /usr/bin/tasks\n      args:\n        - --read-only\n      env:\n        MODE: safe\n---\nUse the task server.'
-    const w = world({ env: gateways, harnessAnswer: 'task result', definition })
-    expect(text(await w.agent({ subagent_type: 'task-agent', description: '[class: standard]', prompt: 'Get task 1.' }))).toContain('[routed: harness coding]')
-    const child = w.calls.find((call) => call.argv[0] === 'claude')!
-    expect(child.argv).toEqual(harnessArgv('read-only', '/workspace', {
-      mcpServers: { tasks: { type: 'stdio', command: '/usr/bin/tasks', args: ['--read-only'], env: { MODE: 'safe' } } },
-      allowedTools: ['mcp__tasks__get_task'],
-    }))
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness' })
-  })
-  test('an MCP agent is refused when no harness row is installed', async () => {
-    const definition = '---\ntools: [mcp__tasks__get_task]\nmcpServers:\n  - tasks: { type: stdio, command: /usr/bin/tasks }\n---\nUse the task server.'
-    const w = world({ definition, harnessAnswer: 'must not run' })
-    expect(text(await w.agent({ subagent_type: 'task-agent', prompt: 'Get task 1.' }))).toContain('agent needs its MCP servers; no harness executor answered')
-    expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(false)
-    expect(w.nextCalls).toEqual([])
-  })
-  test('invalid MCP config refuses the agent before any executor runs', async () => {
-    const w = world({ env: gateways, definition: '---\ntools: [mcp__tasks__get_task]\nmcpServers:\n  - tasks\n---\nUse the task server.' })
-    expect(text(await w.agent({ subagent_type: 'task-agent', prompt: 'Get task 1.' }))).toContain('custom agent MCP server configuration is invalid')
-    expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(false)
-    expect(w.nextCalls).toEqual([])
-  })
-  test('a checked harness answer routes under its row id', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessAnswer: 'done' })
-    expect(text(await w.agent())).toContain('[routed: harness coding]')
-    expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(1)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness' })
-  })
-  test('chat-template leaks from harness answers fail privately and fall through to the next row', async () => {
-    const leaks = [
-      '<|im_start|>assistant\n<tool_call>{"name":"get_task","arguments":{"id":1}}</tool_call>',
-      '<|message_model|><|content_thinking|>Need use tool.<|end_message|>',
-    ]
-    for (const leaked of leaks) {
-      const w = world({ env: gateways, codexExit: 7, harnessStdouts: [
-        JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { 'medium-homelab': {} } }),
-        JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { medium: {} } }),
-      ] })
-      expect(text(await w.agent())).toContain('[routed: harness coding]')
-      expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(2)
-      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'host-harness', skipped: { 'homelab-harness': 'failed' } })
-      expect(w.logs.some((line) => line.includes('harness failed: harness answer contains chat-template syntax'))).toBe(true)
-      expect([...w.logs, ...w.writes].join('\n')).not.toContain(leaked)
-    }
-  })
-  test('one-sided chat-template forms from harness answers fail privately and fall through to the next row', async () => {
-    const leaked = '<|channel>call:Bash{command:<|"|>ls<|"|>}<tool_call|>'
-    const w = world({ env: gateways, codexExit: 7, harnessStdouts: [
-      JSON.stringify({ is_error: false, subtype: 'success', result: leaked, modelUsage: { fusion: {} } }),
-      JSON.stringify({ is_error: false, subtype: 'success', result: 'checked answer', modelUsage: { fusion: {} } }),
-    ] })
-    expect(text(await w.agent())).toContain('[routed: harness coding]')
-    expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(2)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'host-harness', skipped: { 'homelab-harness': 'failed' }, reasons: { 'homelab-harness': 'harness answer contains chat-template syntax' } })
-    expect(w.logs.some((line) => line.includes('harness failed: harness answer contains chat-template syntax'))).toBe(true)
-    expect([...w.logs, ...w.writes].join('\n')).not.toContain(leaked)
-  })
-  test('a local answer made of chat-template text fails its check and falls through', async () => {
-    const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: '<|im_start|>assistant' } })
-    expect(text(await w.agent(textTask))).toBe(refusedWith('local small: answer contains chat-template syntax'))
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reasons: { 'local small': 'answer contains chat-template syntax' } })
-    expect([...w.logs, ...w.writes].join('\n')).not.toContain('<|im_start|>assistant')
-  })
-  test('a malformed harness result is logged after earlier rows fail', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessStdout: '{"is_error":false,"subtype":"success","result":" ","modelUsage":{"medium":{}}}' })
-    expect(text(await w.agent())).toContain('[routing stopped]')
-    const children = w.calls.filter((call) => call.argv[0] === 'claude')
-    expect(children).toHaveLength(2)
-    expect(children[1].env?.ANTHROPIC_MODEL).toBe('coding')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', fell_through_from: ['codex', 'agy', 'homelab-harness', 'host-harness'], skipped: { codex: 'failed', 'homelab-harness': 'failed', 'host-harness': 'failed' } })
-  })
-  test('a harness modelUsage violation is logged and blocks that row for the rest of the session', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessStdout: '{"is_error":false,"subtype":"success","result":"partial","modelUsage":{"claude-haiku-5-5":{}}}' })
-    expect(text(await w.agent())).toContain('[routing stopped]')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'failed'], ['homelab-harness', 'violation'], ['host-harness', 'violation']])
-    const childrenBefore = w.calls.filter((call) => call.argv[0] === 'claude').length
-    await w.agent()
-    expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(childrenBefore)
-    expect(routeEvents(w).at(-1)).toMatchObject({ skipped: { 'homelab-harness': 'violation', 'host-harness': 'violation' } })
-  })
-  test('without a router base URL the harness rows are not installed and are not spawned', async () => {
-    const w = world({})
-    expect(text(await w.agent())).toContain('[routed: codex luna xhigh')
-    expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(0)
-    expect(routeEvents(w).at(-1)).toMatchObject({ skipped: { 'homelab-harness': 'not_installed', 'host-harness': 'not_installed' } })
-  })
-  test('a slow harness failure skips the second harness row before routing continues', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessExit: 7, harnessElapsedMs: 30_000 })
-    expect(text(await w.agent())).toContain('[routing stopped]')
-    expect(w.calls.filter((call) => call.argv[0] === 'claude')).toHaveLength(1)
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', skipped: { codex: 'failed', 'homelab-harness': 'failed', 'host-harness': 'failed' } })
-  })
-  test('a turn-limit exit logs task_failed and still falls through to the next executor', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessExit: 1, harnessStdout: '{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":101}' })
-    expect(text(await w.agent())).toContain('[routing stopped]')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
-      .toEqual([['codex', 'failed'], ['homelab-harness', 'task_failed'], ['host-harness', 'task_failed']])
-    expect(w.logs.some((line) => line.includes('harness failed: harness exited with code 1'))).toBe(true)
-  })
-  test('a non-zero exit with non-JSON stdout still logs a failed attempt', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessExit: 1, harnessStdout: 'not json' })
-    expect(text(await w.agent())).toContain('[routing stopped]')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
-      .toEqual([['codex', 'failed'], ['homelab-harness', 'failed'], ['host-harness', 'failed']])
-  })
-})
-
 describe('network work', () => {
   const call = { description: '[class: standard] [needs: network]', prompt: 'Merge the green PRs.' }
-  test('a [needs: network] spawn uses the web-capable harness rows and never a Claude model', async () => {
-    const w = world({ env: gateways, harnessAnswer: 'merged' })
-    expect(text(await w.agent(call))).toContain('[routed: harness coding]')
-    expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'homelab-harness', reason: 'highest-ranked eligible executor that answered', eligible: ['homelab-harness', 'host-harness'] })
-    expect(w.calls.find((item) => item.argv[0] === 'claude')?.env?.ANTHROPIC_MODEL).toBe('coding')
-  })
-  test('a successful harness result remains successful with the SDK unrecognized_model warning', async () => {
-    const w = world({ env: gateways, harnessAnswer: 'merged', harnessStderr: UNRECOGNIZED_MODEL_WARNING })
-    expect(text(await w.agent(call))).toContain('[routed: harness coding]')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
-      .toEqual([['homelab-harness', 'ok']])
-  })
-  test('a prompt-head [needs: network] tag runs on a harness row', async () => {
-    const spawn = { description: 'review request', prompt: '[needs: network] Merge the green PRs.' }
-    const w = world({ env: gateways, harnessAnswer: 'merged' })
-    expect(text(await w.agent(spawn))).toContain('[routed: harness coding]')
-    expect(w.nextCalls).toEqual([])
-  })
-  test('a network spawn with no eligible executor answer uses the normal refusal', async () => {
+  test('a network spawn is refused when no executor offers open-web access', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER, NO_EXECUTOR, false))
-    expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: ['homelab-harness', 'host-harness'], fell_through_from: ['homelab-harness', 'host-harness'] })
-  })
-  test('a network spawn without the router URL is refused with the harness rows not installed', async () => {
-    const w = world()
     expect(text(await w.agent(call))).toBe(`FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`)
     expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { 'homelab-harness': 'not_installed', 'host-harness': 'not_installed' } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: [] })
+    expect([...w.calls.map((item) => item.argv), ...w.spawned].some((argv) => argv[0] === 'claude')).toBe(false)
   })
-  test('a custom agent declaring egress: network runs on the harness rows', async () => {
-    const w = world({ env: gateways, harnessAnswer: 'merged', definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
+  test('a custom agent declaring network egress is refused when no executor offers it', async () => {
+    const w = world({ env: gateways, definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
     const spawn = { subagent_type: 'gh-ops', description: '[class: standard]', prompt: 'Merge the green PRs.' }
-    expect(text(await w.agent(spawn))).toContain('[routed: harness coding]')
+    expect(text(await w.agent(spawn))).toBe(`FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`)
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: [] })
     expect(w.nextCalls).toEqual([])
-  })
-  test('two background network spawns start detached harness jobs with the harness-first time limit', async () => {
-    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
-    const w = world({ env: gateways, holdChild: ['claude'], harnessAnswer: 'merged' })
-    const first = w.agent({ ...call, prompt: 'First network task.', run_in_background: true })
-    const second = w.agent({ ...call, prompt: 'Second network task.', run_in_background: true })
-    try {
-      await settle()
-      expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-      expect(w.childPeaks['claude/coding']).toBe(2)
-      expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(2)
-      expect(text(await first)).toContain('Started background job bg-')
-      expect(text(await second)).toContain('Started background job bg-')
-    } finally {
-      w.releaseChild()
-      await settle()
-      w.releaseChild()
-      await settle()
-      await Promise.all([first, second])
-    }
-    expect(w.appended).toHaveLength(2)
-    expect(w.appended.join('\n')).toContain('merged')
   })
   test('an unknown egress value fails the definition closed', async () => {
     const w = world({ definition: '---\negress: internet\ntools: Bash\n---\nOperate.' })
@@ -2021,7 +1685,7 @@ describe('untagged kind classification', () => {
     const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: 'code' }, repository: { visibility: 'private', private: true }, ...inference })
     await w.agent({ description: undefined, prompt: 'Update src/main.ts.' })
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'classifier' }, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'classifier' }, eligible: ['codex', 'agy'] })
   })
 
   test('an other reply, a timeout, a non-OK status and an unparsable body route as an untagged spawn', async () => {
@@ -2076,7 +1740,7 @@ describe('untagged kind classification', () => {
     await w.agent({ description: undefined, prompt: 'Update src/main.ts.' })
     const event = routeEvents(w).at(-1)
     expect(event.kind).toEqual({ value: 'other', source: 'classifier' })
-    expect(event.eligible).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(event.eligible).toEqual(['codex', 'agy'])
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/'))).toBe(false)
   })
@@ -2184,27 +1848,27 @@ describe('judge and session policy', () => {
       const policy = r.sections[0].text
       expect(policy).not.toContain('Check codex-quota first')
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs the network [needs: network]', 'work that must push or open a pull request also names [repo: owner/repository]', 'network work with no repository runs on the harness rows', 'There is no Claude rung', 'There is no Claude rung: no Agent spawn ever runs on a Claude model', 'is refused, not run in the session', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
+      for (const fragment of ['Tag self-contained text work [class: text]', 'put all of its text in the prompt', 'on-host local model first', 'eligible executors ranked by usage pace', 'non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository', 'ready PR', 'leak-scan it before merge', 'never auto-merge', 'Codex runs Luna at xhigh, the only Codex model and effort', 'Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible', 'Delegation routing', 'Tag work that needs network access [needs: network]', 'work that must push or open a pull request also names [repo: owner/repository]', 'No Agent spawn ever runs on a Claude model', 'if no eligible non-Claude executor answers, the spawn is refused', 'Never Sonnet, Opus or Fable subagents', 'Never send secrets, credentials, inventory or incident content to any executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
-      expect(policy).toContain('The headless harness tries a row first for small read-only spawns and for background spawns that fit its window, with a 5-minute limit, and last for every other spawn, runs through the on-host router and is locked to non-Claude aliases;')
-      expect(policy).toContain('MCP-declaring custom agents run only on harness rows')
+      expect(policy).not.toMatch(/harness|headless/i)
     })
   }
 })
 
 describe('scoring and eligibility policy', () => {
   test('eligibility: sandbox tools see public code only; Codex and Antigravity see everything', () => {
-    expect(eligibleRows(EXECUTOR_TABLE, true, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
-    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(eligibleRows(EXECUTOR_TABLE, true, 0).rows.map((r) => r.id)).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['codex', 'agy'])
     expect(eligibleRows(EXECUTOR_TABLE, false, 0).skipped).toEqual({ qwen: 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
     expect(validRow(EXECUTOR_TABLE[0])).toBeTruthy()
   })
   test('executor rows offer needs by transport', () => {
-    expect(rowOffers(EXECUTOR_TABLE[0])).toEqual(['local', 'ship', 'web'])
-    expect(rowOffers(EXECUTOR_TABLE[5])).toEqual(['local'])
-    expect(rowOffers({ ...EXECUTOR_TABLE[5], ship: ['mint-run'] })).toEqual(['local', 'ship'])
-    expect(rowOffers(EXECUTOR_TABLE[7])).toEqual(['local'])
-    expect(rowOffers(EXECUTOR_TABLE[2])).toEqual(['ship'])
+    const codex = EXECUTOR_TABLE.find((row) => row.id === 'codex')!
+    const agy = EXECUTOR_TABLE.find((row) => row.id === 'agy')!
+    expect(rowOffers(codex)).toEqual(['local'])
+    expect(rowOffers({ ...codex, ship: ['mint-run'] })).toEqual(['local', 'ship'])
+    expect(rowOffers(agy)).toEqual(['local'])
+    expect(rowOffers(EXECUTOR_TABLE[0])).toEqual(['ship'])
     expect(rowOffers({ id: 'chat', transport: 'router-chat', trust: 'subscription-trusted', private_ok: true, price: 1 } as never)).toEqual([])
   })
   test('job needs distinguish network shipping, web access and local paths', () => {
@@ -2217,12 +1881,12 @@ describe('scoring and eligibility policy', () => {
     expect(jobNeeds({ description: '[needs: net.work] [repo: owner/project]', prompt: 'Check the release.' })).toEqual([])
     expect(jobNeeds({ description: '[needs: network] [repo: owner/project.name]', prompt: 'Publish the change.' })).toEqual(['ship'])
   })
-  test('web access keeps only harness rows', () => {
-    expect(eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['web']).rows.map((row) => row.id)).toEqual(['homelab-harness', 'host-harness'])
+  test('open-web access has no eligible executor', () => {
+    expect(eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['web']).rows).toEqual([])
   })
-  test('shipping public code keeps sandbox and harness rows, plus a Codex override that offers ship', () => {
+  test('shipping public code keeps sandbox rows plus a Codex override that offers ship', () => {
     const shipped = eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['ship'])
-    expect(shipped.rows.map((row) => row.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'cursor'])
+    expect(shipped.rows.map((row) => row.id)).toEqual(['qwen', 'zcode', 'opencode-go', 'cursor'])
     expect(shipped.skipped).toMatchObject({ codex: 'ineligible', agy: 'ineligible' })
     const override = mergeExecutorRows(EXECUTOR_TABLE, [{ id: 'codex', ship: ['mint-run'] }]).rows
     expect(override.find((row) => row.id === 'codex')?.ship).toEqual(['mint-run'])
@@ -2230,61 +1894,12 @@ describe('scoring and eligibility policy', () => {
   })
   test('local work drops sandbox rows', () => {
     const eligible = eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['local'])
-    expect(eligible.rows.map((row) => row.id)).toEqual(['homelab-harness', 'host-harness', 'codex', 'agy'])
+    expect(eligible.rows.map((row) => row.id)).toEqual(['codex', 'agy'])
     expect(eligible.skipped).toMatchObject({ qwen: 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
   })
-  test('rankRows puts harness rows last when no label is given', () => {
+  test('rankRows puts Antigravity after the other executor rows', () => {
     const ordered = rankRows(EXECUTOR_TABLE, {}, Date.parse('2026-11-14T12:00:00Z')).order
-    expect(ordered.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
-    expect(ordered.indexOf('agy')).toBeLessThan(ordered.indexOf('homelab-harness'))
-  })
-  test('a small read-only Plan spawn tries a harness row before Codex', async () => {
-    const w = world({ env: gateways, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
-    await w.agent({ subagent_type: 'Plan', prompt: 'Plan a short approach.' })
-    expect(routeEvents(w).at(-1)!).toMatchObject({ chosen: 'codex', fell_through_from: ['homelab-harness', 'host-harness'] })
-    expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(3)
-  })
-  test('a background write-capable executor spawn with a short prompt tries a harness row before Codex', async () => {
-    const w = world({ env: gateways, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
-    await detached(w, { subagent_type: 'executor', description: '[class: standard]', prompt: 'Implement a small change.' })
-    const event = routeEvents(w).at(-1)!
-    expect(event).toMatchObject({ chosen: 'codex', fell_through_from: ['homelab-harness', 'host-harness'] })
-    expect(event.fell_through_from[0]).toStartWith('homelab-harness')
-    expect(w.timers.filter((timer) => timer.delay === HARNESS_FIRST_TIMEOUT_MS)).toHaveLength(3)
-    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('acceptEdits')
-  })
-  test('rankRows ranks fitting harness rows first for a background spawn whatever its sandbox', () => {
-    const now = Date.parse('2026-11-14T12:00:00Z')
-    const estimatedTokens = estimateTokens('Implement a small change.')
-    const background = rankRows(EXECUTOR_TABLE, {}, now, { sandbox: 'workspace-write', estimatedTokens, background: true })
-    expect(background.order.slice(0, 2)).toEqual(['homelab-harness', 'host-harness'])
-    expect(background.firstHarness).toEqual(['homelab-harness', 'host-harness'])
-    const foreground = rankRows(EXECUTOR_TABLE, {}, now, { sandbox: 'workspace-write', estimatedTokens })
-    expect(foreground.order.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
-    expect(foreground.firstHarness).toEqual([])
-  })
-  test('a read-only Plan spawn above the harness window keeps harness rows last', async () => {
-    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
-    await w.agent({ subagent_type: 'Plan', prompt: 'a'.repeat(200_000) })
-    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
-    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
-    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
-  })
-  test('a background spawn above the harness window keeps harness rows last', async () => {
-    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
-    await detached(w, { subagent_type: 'executor', description: '[class: standard]', prompt: 'a'.repeat(200_000) })
-    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
-    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
-    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
-  })
-  test('a short write-capable executor spawn keeps harness rows last', async () => {
-    const w = world({ env: gateways, codexExit: 1, harnessExit: 1, harnessStdout: 'not json', agyAvailable: false })
-    await w.agent({ subagent_type: 'executor', description: '[class: standard]', prompt: 'Implement a small change.' })
-    const fellThrough = routeEvents(w).at(-1)!.fell_through_from
-    expect(fellThrough.indexOf('codex')).toBeLessThan(fellThrough.indexOf('homelab-harness'))
-    expect(fellThrough.indexOf('homelab-harness')).toBeLessThan(fellThrough.indexOf('host-harness'))
-    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('--permission-mode')
-    expect(w.calls.find((call) => call.argv[0] === 'claude')!.argv).toContain('acceptEdits')
+    expect(ordered.at(-1)).toBe('agy')
   })
   test('score is unused-at-pace per hour left, the binding window wins, 95% excludes', () => {
     const at = (used: number) => ({ used_percent: used, window_seconds: 2000, reset_at: 2000 })
@@ -2298,7 +1913,7 @@ describe('scoring and eligibility policy', () => {
   })
   test('known under-line scores lead; unknown rows keep static order; exhausted drop', () => {
     // Cursor has no series in this fixture, so the pace group here is the four rows before it.
-    const rows = EXECUTOR_TABLE.slice(2, 6)
+    const rows = EXECUTOR_TABLE.slice(0, 4)
     const offPeak = Date.parse('2026-11-14T12:00:00Z')
     expect(rankRows(rows, {}, offPeak).order).toEqual(['qwen', 'zcode', 'opencode-go', 'codex'])
     expect(rankRows(rows, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 } }, offPeak).order).toEqual(['codex', 'qwen', 'zcode', 'opencode-go'])
@@ -2335,37 +1950,36 @@ describe('scoring and eligibility policy', () => {
 describe('usage pace ranking', () => {
   const now = Date.parse('2026-11-14T12:00:00Z')
   const atDistance = (distance: number) => ({ exhausted: false, used: 50 - distance, line: 50, distance })
+  const row = (id: string) => EXECUTOR_TABLE.find((item) => item.id === id)!
 
   test('an under-line executor ranks ahead of an over-line executor', () => {
-    const rows = [EXECUTOR_TABLE[3], EXECUTOR_TABLE[5]]
+    const rows = [row('zcode'), row('codex')]
     const scores = { zcode: atDistance(-1), codex: atDistance(1) }
     expect(rankRows(rows, scores, now).order).toEqual(['codex', 'zcode'])
   })
   test('under-line executors rank by distance descending and ties keep table order', () => {
-    const rows = [EXECUTOR_TABLE[3], EXECUTOR_TABLE[5], EXECUTOR_TABLE[6]]
+    const rows = [row('zcode'), row('codex'), row('cursor')]
     const scores = { zcode: atDistance(10), codex: atDistance(30), cursor: atDistance(30) }
     expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'zcode'])
   })
   test('all over-line executors rank with the least over first', () => {
-    const rows = [EXECUTOR_TABLE[3], EXECUTOR_TABLE[5], EXECUTOR_TABLE[6]]
+    const rows = [row('zcode'), row('codex'), row('cursor')]
     const scores = { zcode: atDistance(-30), codex: atDistance(-5), cursor: atDistance(-10) }
     expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'zcode'])
   })
   test('unknown executors stay between known under-line and over-line executors', () => {
-    const rows = [EXECUTOR_TABLE[3], EXECUTOR_TABLE[4], EXECUTOR_TABLE[5]]
+    const rows = [row('zcode'), row('opencode-go'), row('codex')]
     const scores = { zcode: atDistance(-1), codex: atDistance(1) }
     expect(rankRows(rows, scores, now).order).toEqual(['codex', 'opencode-go', 'zcode'])
   })
-  test('harness rows rank last and promotions lead', () => {
-    const harness = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
+  test('promotions lead regular executor rows', () => {
     const rows = [
-      harness,
       { id: 'qwen', transport: 'sandbox', tool: 'opencode-qwen', trust: 'sandbox-public', private_ok: false, price: 1 },
       { id: 'promo-free', transport: 'sandbox', tool: 'opencode-free', trust: 'sandbox-public', private_ok: false, price: 0, kind: 'promotion', expires: '2030-01-01T00:00:00Z' },
       { id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 },
     ]
     const saturday = Date.parse('2026-11-14T12:00:00Z')
-    expect(rankRows(rows, {}, saturday).order).toEqual(['promo-free', 'qwen', 'codex', 'x-harness'])
+    expect(rankRows(rows, {}, saturday).order).toEqual(['promo-free', 'qwen', 'codex'])
     expect(rankRows(rows, {}, saturday).skipped).toEqual({})
   })
   test('unknown readings rank by price times peak multiplier, then table order', () => {
@@ -2384,7 +1998,7 @@ describe('usage pace ranking', () => {
     const equal = { qwen: atDistance(30), zcode: atDistance(30), 'opencode-go': atDistance(30), codex: atDistance(30), cursor: atDistance(30) }
     expect(rankRows(EXECUTOR_TABLE, equal, now).order[0]).toBe('qwen')
     expect(rankRows(EXECUTOR_TABLE, {}, now).order[0]).toBe('qwen')
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order.slice(-2)).toEqual(['homelab-harness', 'host-harness'])
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order.at(-1)).toBe('agy')
   })
   test('the line reaches 100 at the one-day margin for a long window', () => {
     const day = 86_400
@@ -2417,19 +2031,19 @@ describe('usage pace ranking', () => {
     expect(typeof event.scores.codex.used).toBe('number')
     expect(typeof event.scores.codex.line).toBe('number')
   })
-  test('no readings rank regular rows and Antigravity before harness rows', async () => {
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'homelab-harness', 'host-harness'])
+  test('no readings rank regular rows before Antigravity', async () => {
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     const w = world({ quotaUrl: null })
     await w.agent(coding)
     const event = routeEvents(w).at(-1)
     expect(event.eligible).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(event.chosen).toBe('qwen')
-    for (const row of EXECUTOR_TABLE.filter((row) => row.transport !== 'harness')) expect(event.scores[row.id]).toMatchObject({ used: null, line: null })
+    for (const row of EXECUTOR_TABLE) expect(event.scores[row.id]).toMatchObject({ used: null, line: null })
   })
-  test('no readings keep promotions first and rank harness rows last', () => {
+  test('no readings keep promotions first and Antigravity last', () => {
     const promotion = { id: 'promo-free', transport: 'sandbox', tool: 'opencode-free', trust: 'sandbox-public', private_ok: false, price: 0, kind: 'promotion', expires: '2030-01-01T00:00:00Z' }
     const rows = mergeExecutorRows(EXECUTOR_TABLE, [promotion]).rows
-    expect(rankRows(rows, {}, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['promo-free', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'homelab-harness', 'host-harness'])
+    expect(rankRows(rows, {}, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['promo-free', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
   })
 })
 
@@ -2504,9 +2118,9 @@ describe('routing batch', () => {
   })
   test('7: private-repo code with Codex exhausted is refused, never a sandbox', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true } })
-    expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(coding))).toBe(refusedWith(AGY_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], scores: { codex: { exhausted: true } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: ['codex', 'agy'], scores: { codex: { exhausted: true } } })
     expect(w.nextCalls).toEqual([])
   })
   test('8: private-repo code with Codex quota to spare lands on Codex', async () => {
@@ -2528,7 +2142,7 @@ describe('routing batch', () => {
       expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
       if (quota === 0) expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
       else {
-        expect(text(r)).toBe(refusedWith(`${AGY_LADDER}; ${HARNESS_LADDER}`, NO_EXECUTOR, false))
+        expect(text(r)).toBe(refusedWith(`${AGY_LADDER}`, NO_EXECUTOR, false))
         expect(w.nextCalls).toEqual([])
       }
     })
@@ -2536,7 +2150,7 @@ describe('routing batch', () => {
   test('10: Explore needs tools and is refused when Codex is exhausted', async () => {
     const call = { description: 'read', subagent_type: 'Explore', prompt: 'Summarize the repository layout.' }
     const w = world({ quota: 1, env: gateways })
-    expect(text(await w.agent(call))).toBe(refusedWith(`${HARNESS_LADDER}; ${AGY_LADDER}`, NO_EXECUTOR, false))
+    expect(text(await w.agent(call))).toBe(refusedWith(`${AGY_LADDER}`, NO_EXECUTOR, false))
     expect(w.fetches).toEqual([])
     expect(w.nextCalls).toEqual([])
   })
@@ -2570,7 +2184,7 @@ describe('routing batch', () => {
   test('a [class: bulk] summarize request skips kind classification and never goes local', async () => {
     const call = { description: '[class: bulk]', prompt: 'Summarize the files under src/.' }
     const w = world({ quota: 1, env: gateways })
-    expect(text(await w.agent(call))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(call))).toBe(refusedWith(AGY_LADDER))
     expect(w.fetches).toEqual([])
     expect(classifierCalls(w)).toEqual([])
     expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'other', source: 'tag' }, local: null, ...refusedRoute })
@@ -2655,7 +2269,7 @@ describe('quota from the metrics store', () => {
   for (const [name, options] of unknownCases.slice(1)) {
     test(`${name}: every quota is unknown as quota_unreachable and the absent native read skips Codex`, async () => {
       const w = world({ ...options, env: gateways })
-      expect(text(await w.agent())).toBe(refusedWith(HARNESS_LADDER))
+      expect(text(await w.agent())).toBe(refusedWith(AGY_LADDER))
       expect(w.quotaFetches).toEqual([QUERY_URL])
       expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'quota_unknown' }, scores: { codex: { used: null, line: null } }, quota_unknown: { codex: 'quota_unreachable', cursor: 'quota_unreachable' } })
     })
@@ -2784,14 +2398,14 @@ describe('quota from the metrics store', () => {
   })
   test('a token read that never settles is cut by the 3 s budget and routing completes', async () => {
     const w = world({ quotaTimeout: true, readHangs: TOKEN_FILE, env: { ...gateways, AGENT_QUOTA_TOKEN_FILE: TOKEN_FILE } })
-    expect(text(await w.agent())).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent())).toBe(refusedWith(AGY_LADDER))
     expect(w.quotaFetches).toEqual([])
     expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'quota_unknown' }, quota_unknown: { codex: 'quota_unreachable', cursor: 'quota_unreachable' } })
   })
   for (const status of [401, 403]) {
     test(`HTTP ${status}: every quota is unknown as quota_unreachable and the absent native read skips Codex`, async () => {
       const w = world({ quotaStatus: status, env: { ...gateways, AGENT_QUOTA_TOKEN_FILE: TOKEN_FILE }, files: { [TOKEN_FILE]: 'quota-secret-value' } })
-      expect(text(await w.agent())).toBe(refusedWith(HARNESS_LADDER))
+      expect(text(await w.agent())).toBe(refusedWith(AGY_LADDER))
       expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, scores: { codex: { score: null, exhausted: false, effective: null, used: null, line: null } }, skipped: { codex: 'quota_unknown' }, quota_unknown: { codex: 'quota_unreachable', cursor: 'quota_unreachable' } })
     })
   }
@@ -2893,7 +2507,7 @@ describe('cursor executor', () => {
     expect(w.nextCalls).toEqual([])
   })
   test('at-pace Codex ranks before unknown Cursor', () => {
-    const rows = [EXECUTOR_TABLE[6], EXECUTOR_TABLE[5]]
+    const rows = [EXECUTOR_TABLE.find((row) => row.id === 'cursor')!, EXECUTOR_TABLE.find((row) => row.id === 'codex')!]
     const scores = { codex: { score: 0, exhausted: false, used: 50, line: 50, distance: 0 } }
     expect(rankRows(rows, scores, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['codex', 'cursor'])
   })
@@ -2913,9 +2527,9 @@ describe('cursor executor', () => {
   })
   test('private repositories never reach the Cursor sandbox', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, cursorWindows: at(10) })
-    expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(coding))).toBe(refusedWith(AGY_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], ...refusedRoute })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy'], ...refusedRoute })
     expect(w.nextCalls).toEqual([])
   })
 })
@@ -2924,11 +2538,10 @@ describe('executor table', () => {
   const OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
   const promo = { id: 'promo-free', transport: 'sandbox', tool: 'opencode-free', trust: 'sandbox-public', private_ok: false, price: 0, kind: 'promotion' }
   test('the built-in table holds every row and validates', () => {
-    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
-    expect(EXECUTOR_TABLE[0]).toEqual({ id: 'homelab-harness', transport: 'harness', model: 'coding', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 })
-    expect(EXECUTOR_TABLE[5]).toEqual({ id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 })
-    expect(EXECUTOR_TABLE[7]).toEqual({ id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 })
+    expect(EXECUTOR_TABLE[3]).toEqual({ id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 })
+    expect(EXECUTOR_TABLE[5]).toEqual({ id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 })
   })
   test('validation: only subscription-trusted rows may take private work; ids and promotions are strict', () => {
     const sandbox = EXECUTOR_TABLE[2]
@@ -2947,7 +2560,7 @@ describe('executor table', () => {
     expect(validRow({ ...forged, trust: 'sandbox-public' })).toBeUndefined()
     const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [forged, { id: 'zcode', trust: 'subscription-trusted', private_ok: true }])
     expect(rejected).toEqual(['sandbox-private', 'zcode'])
-    expect(rows.map((r) => r.id)).toEqual(['homelab-harness', 'host-harness', 'qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(rows.map((r) => r.id)).toEqual(['qwen', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy'])
     expect(rows.find((r) => r.id === 'zcode')).toMatchObject({ trust: 'sandbox-public', private_ok: false })
   })
   test('merge: rows override by id, new ids append, invalid rows are rejected by name', () => {
@@ -2974,10 +2587,10 @@ describe('executor table', () => {
       cursor: { exhausted: true },
     }
     const r = rankRows(rows, scores, peakMonday)
-    expect(r.order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy', 'homelab-harness', 'host-harness'])
+    expect(r.order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy'])
     expect(r.effective).toMatchObject({ zcode: 5, 'opencode-go': 5, codex: 8 })
     expect(r.skipped).toEqual({ cursor: 'exhausted' })
-    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy', 'homelab-harness', 'host-harness'])
+    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen', 'zcode', 'agy'])
   })
   test('an override promotion sorts first for public code while it lasts', async () => {
     const w = world({ quota: 1, env: gateways, files: { [OVERRIDE]: JSON.stringify([{ ...promo, expires: '2030-01-01T00:00:00Z' }]) } })
@@ -2992,10 +2605,10 @@ describe('executor table', () => {
   })
   test('an override cannot open a sandbox row to private work', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, files: { [OVERRIDE]: JSON.stringify([{ id: 'zcode', private_ok: true }]) } })
-    expect(text(await w.agent(coding))).toBe(refusedWith(HARNESS_LADDER))
+    expect(text(await w.agent(coding))).toBe(refusedWith(AGY_LADDER))
     expect(w.calls.some((c) => c.argv[0] === 'zcode-job')).toBe(false)
     expect(w.calls.some((c) => c.stdin === 'executor override rows rejected: zcode\n')).toBe(true)
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['homelab-harness', 'host-harness', 'codex', 'agy'], ...refusedRoute })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy'], ...refusedRoute })
     expect(w.nextCalls).toEqual([])
   })
   test('an unreadable override falls back to the built-in table', async () => {
@@ -3005,15 +2618,15 @@ describe('executor table', () => {
   })
   test('private work with Codex failing: skip reasons name every row', async () => {
     const w = world({ codexExit: 7, env: gateways, repository: { visibility: 'private', private: true } })
-    expect(text(await w.agent(coding))).toBe(refusedWith(`codex: exit 7; ${AGY_LADDER}; ${HARNESS_LADDER}`, NO_EXECUTOR, false))
+    expect(text(await w.agent(coding))).toBe(refusedWith(`codex: exit 7; ${AGY_LADDER}`, NO_EXECUTOR, false))
     expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { qwen: 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', codex: 'failed', cursor: 'ineligible' } })
   })
   // A spawn is refused only when every other eligible row is exhausted, failed, expired or not installed.
   for (const [name, options, task, note, includeAgy] of [
     ['codex exhausted, sandboxes missing', { quota: 1, zcodeAvailable: false }, coding, SANDBOX_LADDER, true],
     ['codex failing, sandboxes disabled', { codexExit: 7, env: { AGENT_ROUTE_ZCODE_TOOLS: 'none' } }, coding, `codex: exit 7; ${SANDBOX_LADDER}`, true],
-    ['private, codex exhausted', { quota: 1, repository: { visibility: 'private', private: true } }, coding, HARNESS_LADDER, true],
-    ['non-code, codex failing', { answer: '' }, { description: '[class: standard]', prompt: 'Implement the change.' }, `codex: codex exec returned an empty final message; ${AGY_LADDER}; ${HARNESS_LADDER}`, false],
+    ['private, codex exhausted', { quota: 1, repository: { visibility: 'private', private: true } }, coding, AGY_LADDER, true],
+    ['non-code, codex failing', { answer: '' }, { description: '[class: standard]', prompt: 'Implement the change.' }, `codex: codex exec returned an empty final message; ${AGY_LADDER}`, false],
   ] as const) {
     test(`refused only when every eligible row is unavailable: ${name}`, async () => {
       const w = world({ env: gateways, ...options } as never)
@@ -3142,25 +2755,6 @@ describe('routed Codex child', () => {
     expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(3)
     expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'recent_failures' } })
   })
-  test('a refusal with an executor skipped for recent failures names when a retry can work', async () => {
-    const now = 1_000_000
-    const w = world({ quota: 1, env: gateways, logTail: [
-      { ts_ms: now - 60_000, event: 'outcome', executor: 'homelab-harness', end: 'failed', ended_ms: now - 60_000 },
-      { ts_ms: now - 50_000, event: 'outcome', executor: 'homelab-harness', end: 'timeout', ended_ms: now - 50_000 },
-      { ts_ms: now - 40_000, event: 'outcome', executor: 'homelab-harness', end: 'failed', ended_ms: now - 40_000 },
-    ] })
-    const result = await w.agent({ description: '[class: standard]', prompt: 'Implement the change.' })
-    // The newest homelab-harness failure ended 40 seconds ago; its cooldown runs 30 minutes from there.
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', retry_after_ms: 2_760_000, skipped: { 'homelab-harness': 'recent_failures', 'host-harness': 'failed', codex: 'exhausted' } })
-    expect(text(result).split('\n')[0]).toBe('FAIL | router | no non-Claude executor answered; nothing ran Retry after 1970-01-01T00:46:00.000Z.')
-  })
-  test('a refusal without an executor skipped for recent failures names no retry time', async () => {
-    const w = world({ quota: 1, env: gateways })
-    const result = await w.agent({ description: '[class: standard]', prompt: 'Implement the change.' })
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { 'homelab-harness': 'failed', 'host-harness': 'failed', codex: 'exhausted' } })
-    expect(routeEvents(w).at(-1).retry_after_ms).toBeUndefined()
-    expect(text(result).startsWith(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}; homelab-harness: `)).toBe(true)
-  })
   test('every child CLI runs with the current profile ahead of the PATH the session started with', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', env: { ...gateways, USER: 'u', PATH: '/nix/store/stale-launchers/bin:/usr/bin' } })
     await w.agent()
@@ -3176,7 +2770,7 @@ describe('routed Codex child', () => {
   test('the codex child streams through process.spawn, never the ten-minute process.run', async () => {
     const w = world({ env: gateways })
     expect(text(await w.agent())).toContain('[routed: codex luna xhigh')
-    // Codex runs before the harness rows and answers without starting either child.
+    // Codex answers without starting another child process.
     expect(w.spawned.map((argv) => argv[0])).toEqual(['codex'])
   })
   test('a child still running at the long-run bound is killed and routing goes on', async () => {
@@ -3188,68 +2782,6 @@ describe('routed Codex child', () => {
   })
 })
 describe('failure reasons', () => {
-  test('a benign SDK model warning does not hide a harness JSON error or change its failure classification', async () => {
-    const w = world({
-      env: gateways,
-      codexExit: 7,
-      harnessExit: 1,
-      harnessElapsedMs: 30_000,
-      harnessStderr: UNRECOGNIZED_MODEL_WARNING,
-      harnessStdout: JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'router request timed out' }),
-    })
-    const result = text(await w.agent())
-    const event = routeEvents(w).at(-1)
-    expect(event.reasons['homelab-harness']).toBe('exit 1: error_during_execution: router request timed out')
-    expect(event.fell_through_from).toEqual(['codex', 'agy', 'homelab-harness'])
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
-      .toEqual([['codex', 'failed'], ['homelab-harness', 'failed']])
-    expect(result).toContain('homelab-harness: exit 1: error_during_execution: router request timed out')
-    expect(result).not.toContain(UNRECOGNIZED_MODEL_WARNING)
-    expect(w.writes.join('\n')).not.toContain(UNRECOGNIZED_MODEL_WARNING)
-  })
-  test('a harness exit failure names the exit and first error line above the routed footer', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessExit: 3, harnessStderr: 'boom line' })
-    const result = text(await w.agent())
-    expect(result).toContain(`[fell through: codex: exit 7; ${AGY_LADDER}; homelab-harness: exit 3: boom line; host-harness: exit 3: boom line]`)
-    expect(result).toContain('[routing stopped]')
-    const event = routeEvents(w).at(-1)
-    expect(Object.keys(event.reasons)).toEqual(event.fell_through_from)
-    expect(event.reasons['homelab-harness']).toBe('exit 3: boom line')
-  })
-  test('a harness timeout names the limit and the uncommitted files in the directory it worked in', async () => {
-    const w = world({ env: gateways, codexExit: 7, childHangs: 'claude', gitStatus: ' M src/a.ts\n?? src/b.ts\n' })
-    const result = await detached(w)
-    expect(result).toContain(`[fell through: homelab-harness: timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts; codex: exit 7; ${AGY_LADDER}]`)
-    expect(result).toContain('[routing stopped]')
-    const event = routeEvents(w).at(-1)
-    expect(event.reasons['homelab-harness']).toBe(`timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`)
-    // The second harness row is skipped after a slow first row, so it is not a fall-through and gets no reason.
-    expect(event.fell_through_from).toEqual(['homelab-harness', 'codex', 'agy'])
-    expect(w.calls.filter((c) => c.argv[0] === 'git' && c.argv[3] === 'status')).toEqual([{ argv: ['git', '-C', '/workspace', 'status', '--porcelain'], timeoutMs: 5_000 }])
-  })
-  test('a timeout whose status call prints nothing reports no uncommitted files', async () => {
-    const w = world({ env: gateways, codexExit: 7, childHangs: 'claude' })
-    const result = await detached(w)
-    expect(result).toContain(`[fell through: homelab-harness: timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: none; codex: exit 7; ${AGY_LADDER}]`)
-    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe(`timeout after ${HARNESS_FIRST_TIMEOUT_MS / 60_000} min ; uncommitted: none`)
-  })
-  test('a refused ladder with a timeout names the partial work instead of nothing ran', async () => {
-    const w = world({ codexExit: 7, childHangs: 'claude', env: gateways })
-    const result = await detached(w)
-    expect(result.startsWith('FAIL | router | no non-Claude executor answered; homelab-harness timed out and may have left partial work')).toBe(true)
-    expect(result).not.toContain('nothing ran')
-    expect(result).toContain('[fell through: ')
-    expect(result.endsWith('[routing stopped]')).toBe(true)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['homelab-harness', 'codex', 'agy'] })
-  })
-  test('a child an outside signal stopped ends cancelled and names the signal in its fall-through reason', async () => {
-    const w = world({ env: gateways, codexExit: 7, harnessSignal: 'SIGTERM' })
-    await w.agent()
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end]))
-      .toEqual([['codex', 'failed'], ['homelab-harness', 'cancelled'], ['host-harness', 'cancelled']])
-    expect(routeEvents(w).at(-1).reasons['homelab-harness']).toBe('signal SIGTERM')
-    expect(w.writes.join('\n')).toContain('harness failure: harness ended on signal SIGTERM')
-  })
   test('a refused ladder without a timeout still says nothing ran and names each failed executor', async () => {
     const w = world({ codexExit: 7, zcodeAvailable: false, env: gateways })
     const result = text(await w.agent(coding))
@@ -3260,7 +2792,7 @@ describe('failure reasons', () => {
     expect(event.reasons.codex).toBe('exit 7')
   })
   test('a first executor that answers carries no fall-through note and no reasons', async () => {
-    const w = world({ env: gateways, harnessAnswer: 'done' })
+    const w = world({ env: gateways })
     const result = text(await w.agent())
     expect(result).toContain('[routed: codex luna xhigh')
     expect(result).not.toContain('[fell through:')
@@ -3276,13 +2808,13 @@ describe('failure reasons', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.job === 'j-0123456789abcdef')
     expect(outcome).toMatchObject({ executor: 'qwen', end: 'no_commit', reason: 'job no_commit' })
   })
-  test('a reason longer than 160 characters is cut before any uncommitted suffix', async () => {
+  test('a reason longer than 160 characters is bounded', async () => {
     // Word runs below the 24-character redaction bound, so the long line survives into the reason.
-    const w = world({ env: gateways, codexExit: 7, harnessExit: 1, harnessStderr: 'oops '.repeat(60) })
+    const w = world({ env: gateways, codexExit: 1, codexStderr: 'oops '.repeat(60) })
     await w.agent()
     const event = routeEvents(w).at(-1)
-    expect(event.reasons['homelab-harness']).toBe(`exit 1: ${'oops '.repeat(60)}`.slice(0, 160))
-    expect(event.reasons['homelab-harness']).toHaveLength(160)
+    expect(event.reasons.codex).toBe(`exit 1: ${'oops '.repeat(60)}`.slice(0, 160))
+    expect(event.reasons.codex).toHaveLength(160)
   })
 })
 describe('paid rows and router-chat', () => {
@@ -3360,7 +2892,7 @@ describe('paid rows and router-chat', () => {
     expect([...budgetsFromMetrics([budget('agent-chat', '5', 61), budget('agent-chat', '5', 60)], ['agent-chat'], 1000)]).toEqual([['agent-chat', 5]])
   })
   test('eligibility on public work: a paid row with unknown or spent budget is skipped with its reason', () => {
-    const rows = [EXECUTOR_TABLE[5], chat as never]
+    const rows = [EXECUTOR_TABLE.find((row) => row.id === 'codex')!, chat as never]
     expect(eligibleRows(rows, true, 0, new Map()).skipped).toEqual({ 'chat-paid': 'budget_unknown' })
     expect(eligibleRows(rows, true, 0, new Map([['agent-chat', 0]])).skipped).toEqual({ 'chat-paid': 'budget_spent' })
     expect(eligibleRows(rows, true, 0, new Map([['agent-chat', 0.5]])).rows.map((r) => r.id)).toEqual(['codex', 'chat-paid'])
@@ -3550,14 +3082,6 @@ describe('routed attempt outcomes', () => {
     ])
   })
 
-  test('a harness attempt outcome carries the run duration the hook clock measured', async () => {
-    const w = world({ quota: 1, env: gateways, harnessAnswer: 'done', harnessElapsedMs: 30_000 })
-    expect(text(await w.agent())).toContain('done')
-    expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: 1_030_000, event: 'outcome', executor: 'homelab-harness', end: 'ok', ended_ms: 1_030_000, duration_ms: 30_000 },
-    ])
-  })
-
   test('a null clock reading leaves every attempt outcome without a duration', async () => {
     const codex = world({ clockThrows: true, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}' })
     await codex.agent()
@@ -3568,11 +3092,6 @@ describe('routed attempt outcomes', () => {
     await agy.agent()
     expect(routeEvents(agy).filter((line) => line.event === 'outcome')).toEqual([
       { ts_ms: null, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: null },
-    ])
-    const harness = world({ clockThrows: true, quota: 1, env: gateways, harnessAnswer: 'done' })
-    await harness.agent()
-    expect(routeEvents(harness).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: null, event: 'outcome', executor: 'homelab-harness', end: 'ok', ended_ms: null },
     ])
   })
 })
@@ -4104,238 +3623,12 @@ describe('row queue', () => {
   })
 })
 
-describe('foreground executor queue', () => {
-  const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
-  const byStdin = (answers: Record<string, string>) => Object.fromEntries(Object.entries(answers).map(([prompt, result]) => [prompt, JSON.stringify({ is_error: false, subtype: 'success', result, modelUsage: { 'medium-homelab': {}, medium: {} } })]))
-  const queuedLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((line) => line.event === 'queued')
-
-  test('two foreground spawns on one executor row run one at a time and both return their own answers', async () => {
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    await settle()
-    // The first call holds the row alone; the second has not started an attempt.
-    expect(w.childCounts['claude/coding']).toBe(1)
-    expect(w.childPeaks['claude/coding']).toBe(1)
-    expect(w.heldCount()).toBe(1)
-    expect(queuedLines(w)).toHaveLength(1)
-    expect(queuedLines(w)[0]).toMatchObject({ event: 'queued', executor: 'homelab-harness', ahead: 1 })
-    w.releaseChild()
-    const ra = await pa
-    expect(text(ra)).toContain('first answer')
-    expect(text(ra)).toContain('[routed: harness coding]')
-    // The second call starts only after the first ends, and still never shares the row.
-    await settle()
-    expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-    expect(w.childCounts['claude/coding']).toBe(1)
-    expect(w.childPeaks['claude/coding']).toBe(1)
-    w.releaseChild()
-    expect(text(await pb)).toContain('second answer')
-    expect(w.childPeaks['claude/coding']).toBe(1)
-    expect(queuedLines(w)).toHaveLength(1)
-  })
-
-  test('a failed first attempt still lets the queued call run and answer', async () => {
-    const w = world({
-      quota: 1,
-      env: gateways,
-      holdChild: ['claude'],
-      // An empty harness answer fails its check, so the first call's harness attempts fail on both rows.
-      harnessAnswerByStdin: { 'First task.': '', 'Second task.': 'second answer' },
-    })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    await settle()
-    expect(w.childCounts['claude/coding']).toBe(1)
-    w.releaseChild()
-    await settle()
-    // The failed route moves to the second row while the queued call takes the freed first row.
-    expect(w.childPeaks['claude/coding']).toBe(2)
-    w.releaseChild()
-    await settle()
-    w.releaseChild()
-    await settle()
-    const [ra, rb] = await Promise.all([pa, pb])
-    expect(text(ra)).toContain('[routing stopped]')
-    expect(text(rb)).toContain('second answer')
-    expect(w.childPeaks['claude/coding']).toBe(2)
-    expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
-  })
-
-  test('a timed-out first attempt never sticks the queue: the queued call still returns', async () => {
-    const w = world({ quota: 1, env: gateways, childHangs: 'claude' })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    // The first timeout skips the remaining harness row, and the queued call has no time when its turn arrives.
-    expect(text(await pa)).toContain('no non-Claude executor answered; homelab-harness timed out and may have left partial work')
-    expect(text(await pb)).toContain('the foreground route has no time left')
-    expect(w.killed.filter((argv) => argv[0] === 'claude')).toHaveLength(1)
-    expect(w.spawned.filter((argv) => argv[0] === 'codex')).toEqual([])
-  })
-
-  test('a thrown first attempt never sticks the queue: the queued call still runs and answers', async () => {
-    const w = world({ quota: 1, env: gateways, runThrows: ['mktemp'], harnessAnswerByStdin: byStdin({ 'Second task.': 'second answer' }) })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.', isolation: 'worktree' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    // The first call's attempt dies before any child starts; its route is refused, and the queued call takes the row.
-    expect(text(await pa)).toBe(errorRefusedText('subprocess failed to start'))
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_AFTER_ERROR_REASON, error: 'subprocess failed to start' })
-    expect(text(await pb)).toContain('second answer')
-    expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(1)
-    expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
-  })
-
-  test('two foreground spawns whose first rows differ run at the same time', async () => {
-    const w = world({ env: gateways, holdChild: ['claude', 'codex'], gatewayAnswer: { small: '' }, harnessAnswerByStdin: byStdin({ 'Implement the change.': 'standard answer' }) })
-    // The text task fails the local rung and lands on the codex row; the standard task starts on the first harness row.
-    const pa = w.agent({ description: '[class: text]', prompt: 'Summarize this supplied text: A small change.' })
-    const pb = w.agent({ description: '[class: standard] [needs: network]', prompt: 'Implement the change.' })
-    await settle()
-    expect(w.childCounts['claude/coding']).toBe(1)
-    expect(w.childCounts['codex']).toBe(1)
-    expect(queuedLines(w)).toEqual([])
-    w.releaseChild()
-    w.releaseChild()
-    const [ra, rb] = await Promise.all([pa, pb])
-    expect(text(ra)).toContain('[routed: codex')
-    expect(text(rb)).toContain('standard answer')
-    expect(text(rb)).toContain('[routed: harness coding]')
-  })
-
-  test('a background spawn during a foreground attempt starts at once and never queues behind the row', async () => {
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
-    const pa = w.agent({ prompt: 'First task.' })
-    await settle()
-    expect(w.childCounts['claude/coding']).toBe(1)
-    expect(text(await w.agent({ prompt: 'Second task.', run_in_background: true }))).toContain('Started background job bg-')
-    await settle()
-    // The detached attempt runs unqueued: two children on the row at once, and the foreground call was not delayed.
-    expect(w.childCounts['claude/coding']).toBe(2)
-    expect(w.childPeaks['claude/coding']).toBe(2)
-    w.releaseChild()
-    w.releaseChild()
-    await settle()
-    expect(text(await pa)).toContain('first answer')
-    expect(w.appended.join('\n')).toContain('second answer')
-  })
-
-  test('a queued attempt gets only the time left on its own route, and holds a sleeping child while it waits', async () => {
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer' }) })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    await settle()
-    expect(w.sleepers.map((s) => s.argv)).toEqual([['sleep', String(FOREGROUND_ROUTE_LIMIT_MS / 1000)]])
-    w.setNow(1_000_000 + 600_000)
-    w.releaseChild()
-    expect(text(await pa)).toContain('first answer')
-    await settle()
-    expect(w.sleepers.map((s) => s.returned)).toEqual([true])
-    // The first attempt arms the whole foreground limit, the queued one only what its route has left.
-    expect(w.timers.filter((t) => t.delay >= FOREGROUND_ROUTE_LIMIT_MS - 600_000).map((t) => t.delay)).toEqual([FOREGROUND_ROUTE_LIMIT_MS, FOREGROUND_ROUTE_LIMIT_MS - 600_000])
-    w.releaseChild()
-    expect(text(await pb)).toContain('second answer')
-  })
-
-  test('a queued call whose time ends while it waits is refused by name and leaves the row usable', async () => {
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Third task.': 'third answer' }) })
-    const pa = w.agent({ prompt: 'First task.' })
-    const pb = w.agent({ prompt: 'Second task.' })
-    await settle()
-    for (const sleeper of w.sleepers) sleeper.end()
-    expect(text(await pb)).toContain('the foreground route has no time left')
-    w.releaseChild()
-    expect(text(await pa)).toContain('first answer')
-    await settle()
-    const pc = w.agent({ prompt: 'Third task.' })
-    await settle()
-    w.releaseChild()
-    expect(text(await pc)).toContain('third answer')
-    expect(w.spawned.filter((argv) => argv[0] === 'claude')).toHaveLength(2)
-  })
-
-  test('each waiting call logs one queued line with the executor and the calls ahead', async () => {
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessAnswerByStdin: byStdin({ 'First task.': 'first answer', 'Second task.': 'second answer', 'Third task.': 'third answer' }) })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    const pc = w.agent({ description: '[needs: network]', prompt: 'Third task.' })
-    await settle()
-    expect(queuedLines(w)).toMatchObject([
-      { event: 'queued', executor: 'homelab-harness', ahead: 1 },
-      { event: 'queued', executor: 'homelab-harness', ahead: 2 },
-    ])
-    for (const [prompt, answer] of [['First task.', 'first answer'], ['Second task.', 'second answer'], ['Third task.', 'third answer']] as const) {
-      w.releaseChild()
-      await settle()
-      const result = await (prompt === 'First task.' ? pa : prompt === 'Second task.' ? pb : pc)
-      expect(text(result)).toContain(answer)
-    }
-    expect(queuedLines(w)).toHaveLength(2)
-  })
-
-  test('a fall-through waits for a busy next row by the same rule and both calls answer', async () => {
-    const failing = JSON.stringify({ is_error: true, subtype: 'error', result: '', modelUsage: { 'medium-homelab': {}, medium: {} } })
-    const ok = (result: string) => JSON.stringify({ is_error: false, subtype: 'success', result, modelUsage: { medium: {} } })
-    const w = world({ quota: 1, env: gateways, holdChild: ['claude'], harnessStdouts: [failing, failing, ok('first answer'), ok('second answer')] })
-    const pa = w.agent({ description: '[needs: network]', prompt: 'First task.' })
-    const pb = w.agent({ description: '[needs: network]', prompt: 'Second task.' })
-    await settle()
-    // The first call holds the first row; the second call queues behind it there.
-    expect(w.childPeaks['claude/coding']).toBe(1)
-    expect(queuedLines(w)).toMatchObject([{ executor: 'homelab-harness', ahead: 1 }])
-    w.releaseChild()
-    await settle()
-    w.releaseChild()
-    await settle()
-    // Both first-row attempts failed; the first call now holds the second row and the queued call waits for it there.
-    // Both rows run the same model, so the one counter peaked at one child per row.
-    expect(w.childPeaks['claude/coding']).toBe(2)
-    expect(queuedLines(w)).toMatchObject([
-      { executor: 'homelab-harness', ahead: 1 },
-      { executor: 'host-harness', ahead: 1 },
-    ])
-    w.releaseChild()
-    const ra = await pa
-    expect(text(ra)).toContain('first answer')
-    expect(text(ra)).toContain('[routed: harness coding]')
-    await settle()
-    w.releaseChild()
-    const rb = await pb
-    expect(text(rb)).toContain('second answer')
-    expect(text(rb)).toContain('[routed: harness coding]')
-    expect(w.childPeaks['claude/coding']).toBe(2)
-  })
-})
-
 describe('routed result usage', () => {
-  const harnessJson = (usage: unknown) => JSON.stringify({ is_error: false, subtype: 'success', result: 'done', modelUsage: { medium: {} }, usage })
   test('usage parsers read their own block shape and read anything else as zero', () => {
-    expect(usageFromClaudeResult({ usage: { input_tokens: 120, output_tokens: 45 } })).toEqual({ input_tokens: 120, output_tokens: 45 })
-    expect(usageFromClaudeResult({ usage: { input_tokens: 'many', output_tokens: -3 } })).toEqual({ input_tokens: 0, output_tokens: 0 })
-    expect(usageFromClaudeResult({})).toEqual({ input_tokens: 0, output_tokens: 0 })
-    expect(usageFromClaudeResult(undefined)).toEqual({ input_tokens: 0, output_tokens: 0 })
     expect(usageFromChatResponse({ usage: { prompt_tokens: 30, completion_tokens: 12 } })).toEqual({ input_tokens: 30, output_tokens: 12 })
     expect(usageFromChatResponse({ usage: { prompt_tokens: Number.NaN } })).toEqual({ input_tokens: 0, output_tokens: 0 })
     expect(usageFromChatResponse({ usage: null })).toEqual({ input_tokens: 0, output_tokens: 0 })
     expect(usageFromChatResponse('not an object')).toEqual({ input_tokens: 0, output_tokens: 0 })
-  })
-  test('a harness result with usage reports the counters; without one or malformed they stay at zero', async () => {
-    const withUsage = world({ quota: 1, env: gateways, harnessStdout: harnessJson({ input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 10 }) })
-    const r = await withUsage.agent() as any
-    expect(text(r)).toContain('[routed: harness coding]')
-    expect(r.result.totalTokens).toBe(165)
-    expect(r.result.usage.input_tokens).toBe(120)
-    expect(r.result.usage.output_tokens).toBe(45)
-    const without = world({ quota: 1, env: gateways, harnessAnswer: 'done' })
-    const r2 = await without.agent() as any
-    expect(text(r2)).toContain('[routed: harness coding]')
-    expect(r2.result.totalTokens).toBe(0)
-    expect(r2.result.usage.input_tokens).toBe(0)
-    expect(r2.result.usage.output_tokens).toBe(0)
-    const malformed = world({ quota: 1, env: gateways, harnessStdout: harnessJson({ input_tokens: 'many', output_tokens: null }) })
-    const r3 = await malformed.agent() as any
-    expect(text(r3)).toContain('done')
-    expect(r3.result.usage.input_tokens).toBe(0)
-    expect(r3.result.usage.output_tokens).toBe(0)
   })
   test('a chat completion reports its usage to the router-chat result; without a block it stays at zero', async () => {
     const OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
@@ -4365,7 +3658,7 @@ describe('routed result usage', () => {
     expect(text(r)).toContain('[routed: codex')
     expect(r.result.totalTokens).toBe(0)
     expect(r.result.usage.input_tokens).toBe(0)
-    const sandbox = world({ quota: 1, env: gateways, harnessExit: 1, harnessStdout: 'not json', repository: { visibility: 'public', private: false } })
+    const sandbox = world({ quota: 1, env: gateways, repository: { visibility: 'public', private: false } })
     const r2 = await sandbox.agent(coding) as any
     expect(text(r2)).toContain('[routed: Qwen sandbox')
     expect(r2.result.totalTokens).toBe(0)

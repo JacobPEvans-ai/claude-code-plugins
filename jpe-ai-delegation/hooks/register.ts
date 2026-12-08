@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, HARNESS_FIRST_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, checkHarnessResult, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenHarnessModel, forbiddenModel, hasChatTemplateLeak, harnessArgv, harnessEnv, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, usageFromClaudeResult, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
-import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, HarnessMcpConfig, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
+import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
 
@@ -25,9 +25,6 @@ const CODEX_QUOTA_TIMEOUT_MS = 15_000
 const CODEX_QUOTA_TTL_MS = 14_400_000
 const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
-const HARNESS_FALLBACK_MS = 30_000
-// The detached background path waits at most this long for a cooling executor row before it gives up.
-const BACKGROUND_WAIT_MAX_MS = 2_700_000
 // The Codex child streams through `$.process.spawn`: `$.process.run` stops every child at ten minutes, and a long
 // task is not a failure. This bound ends the stream instead; leaving the loop kills the child.
 const LONG_RUN_MS = 3_600_000
@@ -67,31 +64,6 @@ function childDetail(stderr: string): string {
 }
 // One bounded line on why an executor fell through.
 const boundedReason = (reason: string): string => errText(reason).slice(0, REASON_MAX_CHARS)
-function harnessStderr(stderr: string, alias: string): string {
-  const warningPrefix = '[claude-code:unrecognized_model] '
-  return stderr.split('\n').filter((line) => {
-    if (!line.startsWith(warningPrefix)) return true
-    try {
-      const warning = JSON.parse(line.slice(warningPrefix.length)) as { model?: unknown; query_source?: unknown }
-      return warning.model !== alias || warning.query_source !== 'sdk'
-    } catch {
-      return true
-    }
-  }).join('\n')
-}
-function harnessJsonError(stdout: string): string | undefined {
-  try {
-    const value = JSON.parse(stdout) as { is_error?: unknown; subtype?: unknown; error?: unknown; result?: unknown }
-    if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      (value.is_error !== true && !(typeof value.subtype === 'string' && value.subtype.startsWith('error')) && typeof value.error !== 'string')) return undefined
-    const subtype = typeof value.subtype === 'string' && value.subtype !== 'error' ? value.subtype : ''
-    const message = typeof value.error === 'string' ? value.error : typeof value.result === 'string' ? value.result : ''
-    const detail = [subtype, childFirstLine(message)].filter(Boolean).join(': ')
-    return detail ? boundedReason(detail) : undefined
-  } catch {
-    return undefined
-  }
-}
 // A child cut off at its time limit, with the uncommitted files it may have left behind.
 const timeoutReason = (timeoutMs: number, suffix: string): string => `timeout after ${Math.round(timeoutMs / 60_000)} min${suffix}`
 // A failed child: the exit code with the redacted first line of its error output.
@@ -123,7 +95,7 @@ const JOB_STATUS_TIMEOUT_MS = 15_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to the eligible executors ranked by usage pace. The headless harness tries a row first for small read-only spawns and for background spawns that fit its window, with a 5-minute limit, and last for every other spawn, runs through the on-host router and is locked to non-Claude aliases; MCP-declaring custom agents run only on harness rows. ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs the network [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox; network work with no repository runs on the harness rows. There is no Claude rung: no Agent spawn ever runs on a Claude model, and a spawn no non-Claude executor answers is refused, not run in the session. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to eligible executors ranked by usage pace. Qwen, ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network access [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox. No Agent spawn ever runs on a Claude model; if no eligible non-Claude executor answers, the spawn is refused. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -138,7 +110,6 @@ let retiredAgents: Promise<Map<string, string>> | undefined
 let backgroundJobs = 0
 // Whether a person is at the prompt, as the session reports at its start.
 let interactive = false
-let harnessViolations = new Set<string>()
 // Foreground attempts wait per executor row inside this hook process; register() resets the queues with the session.
 let foregroundRows = newRowQueue()
 
@@ -528,65 +499,6 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   return { reason: reason ?? boundedReason(why) }
 }
 
-// One headless CLI child on the on-host router, under the row's role alias. The model guard runs before any spawn;
-// the JSON result must identify a successful non-Claude model before its text can reach the parent session.
-async function runHarness($: Engine, row: ExecutorRow, sandbox: Sandbox, prompt: string, timeoutMs: number, cwd?: string, mcp?: HarnessMcpConfig): Promise<ChildAttempt> {
-  if (forbiddenHarnessModel(row.model)) throw new Error('harness row names a forbidden Claude model')
-  let failure: string | undefined
-  let reason: string | undefined
-  let end: AttemptEnd = 'failed'
-  let startedMs: number | null = null
-  try {
-    const base = await $.env.get('LITELLM_LOCAL_BASE_URL')
-    const env = harnessEnv(row, base, await childPath($))
-    const argv = harnessArgv(sandbox, cwd ?? await $.session.cwd(), mcp)
-    const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
-    startedMs = await clockNow($)
-    // shortcut: the headless CLI prints one JSON object at exit, so it has no event stream to watch; add the limits when it runs in stream mode.
-    const result = await runChild($, childArgv, prompt, timeoutMs, env, undefined, undefined)
-    const stderr = harnessStderr(result.stderr, row.model!)
-    if (result.signal) {
-      end = attemptEnd(false, result, false)
-      failure = `harness ended on signal ${result.signal}${childDetail(stderr)}`
-      reason = signalReason(result.signal, stderr)
-    } else if (result.exitCode !== 0) {
-      const detail = harnessJsonError(result.stdout) ?? childFirstLine(stderr)
-      failure = `harness exited with code ${result.exitCode}${detail ? ` (${detail})` : ''}`
-      reason = boundedReason(`exit ${result.exitCode}${detail ? `: ${detail}` : ''}`)
-      // A turn-limit stop says the task was too big, not that the executor failed; it must not trip the cooldown.
-      try {
-        if ((JSON.parse(result.stdout) as { subtype?: unknown })?.subtype === 'error_max_turns') end = 'task_failed'
-      } catch {
-        // Unparseable stdout leaves the attempt failed.
-      }
-    } else {
-      const parsed = JSON.parse(result.stdout) as unknown
-      const checked = checkHarnessResult(parsed, row.model!)
-      if (checked.ok) {
-        end = attemptEnd(false, result, true)
-        return { text: checked.text, usage: usageFromClaudeResult(parsed) }
-      }
-      failure = checked.reason
-      if (checked.violation) {
-        end = 'violation'
-        harnessViolations.add(row.id)
-      }
-    }
-  } catch (error) {
-    if (isTimeout(error)) {
-      end = attemptEnd(true, undefined, false)
-      reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd())))
-    }
-    failure = `harness invocation failed: ${errText(error)}`
-  } finally {
-    await logExecutorOutcome($, row.id, end, startedMs)
-  }
-  const why = failure ?? 'unknown failure'
-  $.ui.log(`ai-delegation: harness failed: ${why}`)
-  await logDecision($, `harness failure: ${why}`)
-  return { reason: reason ?? boundedReason(why) }
-}
-
 // Attempt outcomes use only the row id, result class, hook clock and run duration; prompt and answer text stay out of the log.
 async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null): Promise<void> {
   const ended_ms = await clockNow($)
@@ -621,12 +533,6 @@ async function logChildStarted($: Engine, executor: 'codex' | 'agy', firstEventM
 async function logQueued($: Engine, executor: Executor, ahead: number): Promise<void> {
   const ts_ms = await clockNow($)
   await logDecision($, JSON.stringify({ ts_ms, event: 'queued', executor, ahead }))
-}
-
-// One log line when the detached background path starts to wait for a cooling executor row, with the wait's end.
-async function logWaiting($: Engine, executor: Executor, until: number): Promise<void> {
-  const ts_ms = await clockNow($)
-  await logDecision($, JSON.stringify({ ts_ms, event: 'waiting', executor, until }))
 }
 
 const NO_FOREGROUND_TIME = 'the foreground route has no time left; spawn with run_in_background: true'
@@ -804,26 +710,6 @@ async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: Ag
   return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family} ${agyRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
-async function runRoutedHarness($: Engine, e: AgentCall, row: ExecutorRow, sandbox: Sandbox, until: number | null, mcp?: HarnessMcpConfig, timeoutMs = ROUTED_CHILD_TIMEOUT_MS): Promise<Attempt> {
-  const started = await clockNow($)
-  const limit = await childLimit($, until, timeoutMs)
-  if (limit === 0) return { reason: NO_FOREGROUND_TIME }
-  const isolated = await prepareWorktree($, e)
-  if (isolated.error) return { reason: isolated.error }
-  const child = await runHarness($, row, sandbox, e.prompt, limit, isolated.cwd, mcp)
-  if (!child.text) return { reason: child.reason ?? 'unknown failure' }
-  await logDecision($, `route: ${row.id} -> harness ${row.model} (${sandbox})`)
-  return { result: routedResult(e, 'ai-delegation-harness', child.text, `[routed: harness ${row.model}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started, child.usage) }
-}
-
-// The harness rung uses the same sandbox decision as Codex and adds the mandatory bulk-complex tag before dispatch.
-async function runHarnessRung($: Engine, e: AgentCall, row: ExecutorRow, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null, mcp?: HarnessMcpConfig, firstHarness: boolean = false): Promise<Attempt> {
-  const label = await rungLabel()
-  const sandbox = routedSandbox(e, label, customSandbox)
-  if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedHarness($, e, row, sandbox, until, mcp, firstHarness ? HARNESS_FIRST_TIMEOUT_MS : ROUTED_CHILD_TIMEOUT_MS)
-}
-
 // The one sandbox decision both subscription rungs share: advisory classes, Explore and Plan types, a read-only custom
 // agent, and a task that asks for a review, audit or verdict without asking for any change never write.
 function routedSandbox(e: AgentCall, label: Label, customSandbox: Sandbox | undefined): Sandbox {
@@ -876,12 +762,12 @@ function failure(e: AgentCall, reason: string): unknown {
 const NO_EXECUTOR = 'no non-Claude executor answered; nothing ran'
 const NO_EXECUTOR_REASON = 'no executor answered (Claude terminal rung removed)'
 const NO_EXECUTOR_AFTER_ERROR_REASON = 'no executor answered after error (Claude terminal rung removed)'
-const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no harness executor answered'
+const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no executor supports them'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
 
 // The earliest time in milliseconds at which an executor skipped for its recent failures may run again, with the row
 // that names it, or undefined when none was skipped for that reason or its cooldown cannot be dated without a clock
-// reading. Harness, Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
+// reading. Codex and Antigravity rows cool down by routed attempt and sandbox rows by their jobs for the
 // repository; `cancelled` ends never cool an executor down. When `repo` and the job outcomes are unknown, only the
 // routed-attempt cooldown is dated, which is what a refusal's retry time uses.
 async function earliestCooldownEnd($: Engine, event: RouteEvent, repo: string | undefined, jobs: JobOutcome[] | undefined): Promise<{ executor: Executor; end: number } | undefined> {
@@ -1181,6 +1067,7 @@ type RouteEvent = {
   reasons: Record<string, string>
   skipped: Record<string, SkipReason>; jobs: JobRecord[]
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
+  background_job?: string
   retry_after_ms?: number
   error?: string
 }
@@ -1296,7 +1183,7 @@ const agentType = (e: AgentCall, verified: boolean): string => {
   const type = e.subagent_type ?? 'general-purpose'
   return (verified || isGenericType(e)) && /^[\w:.-]{1,80}$/.test(type) && safePayload(type) ? type : 'unrecognized'
 }
-const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {} })
+const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {}, ...(e.backgroundJob === undefined ? {} : { background_job: e.backgroundJob }) })
 
 // Every exit that stops routing writes its route line too.
 async function stopRoute($: Engine, e: AgentCall, event: RouteEvent, reason: string): Promise<unknown> {
@@ -1347,7 +1234,7 @@ async function routeGuards($: Engine, e: AgentCall, event: RouteEvent): Promise<
         return { allowed: false, result: await stopRoute($, e, event, 'custom agent MCP tools have no server configuration') }
       }
       if ((hasMcpTools || definition.mcpServers) && definition.disallowedTools?.length) {
-        return { allowed: false, result: await stopRoute($, e, event, 'custom agent MCP tool denials cannot be enforced by the harness') }
+        return { allowed: false, result: await stopRoute($, e, event, 'custom agent MCP tool denials cannot be enforced by the delegated executor') }
       }
       customSandbox = customAgentSandbox(definition)
       if (definition.prompt) call = { ...call, prompt: `Custom agent instructions:\n${definition.prompt}\n\nTask:\n${call.prompt}` }
@@ -1398,10 +1285,6 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   if (!guards.allowed) return guards.result
   e = guards.call
   const { definition, customSandbox } = guards
-  const mcp: HarnessMcpConfig | undefined = definition?.mcpServers ? {
-    mcpServers: definition.mcpServers,
-    allowedTools: definition.tools?.filter((tool) => tool.startsWith('mcp__')) ?? [],
-  } : undefined
   // An omitted flag means what the engine's Agent tool says it means: background, where a person is at the prompt. A
   // `-p` or SDK run ends with its answer, so there the spawn is waited on.
   if (original.run_in_background ?? interactive) {
@@ -1457,10 +1340,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const { skipped } = eligible
   const needsMcp = Boolean(definition?.mcpServers || definition?.tools?.some((tool) => tool.startsWith('mcp__')))
   const rows = eligible.rows.filter((row) => {
-    if (needsMcp && row.transport !== 'harness') { skipped[row.id] = 'ineligible'; return false }
-    // Public code goes to the sandbox rows as a reviewed PR; private code keeps the harness rows beside Codex.
-    if (!needsMcp && row.transport === 'harness' && ((event.kind.value === 'code' && repo) || textOnly)) { skipped[row.id] = 'ineligible'; return false }
-    if (row.transport === 'harness' && !base) { skipped[row.id] = 'not_installed'; return false }
+    if (needsMcp) { skipped[row.id] = 'ineligible'; return false }
     return true
   })
   const { scores } = quota
@@ -1469,9 +1349,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // One label classification per spawn, asked by whichever executor runs first.
   let labelPromise: Promise<Label> | undefined
   const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
-  const rankingLabel = rows.some((row) => row.transport === 'harness') ? await rungLabel() : undefined
-  const rankingSandbox = rankingLabel === undefined ? undefined : routedSandbox(e, rankingLabel, customSandbox)
-  const ranked = rankRows(rows, scores, now, { sandbox: rankingSandbox, estimatedTokens: estimateTokens(e.prompt), background: e.backgroundJob !== undefined })
+  const ranked = rankRows(rows, scores, now)
   Object.assign(skipped, ranked.skipped)
   // A codex row the native read could not decide is not a candidate, whatever its feed telemetry says.
   for (const [id, why] of Object.entries(quota.nativeSkips)) skipped[id] = why
@@ -1491,17 +1369,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // on this repository sits out for a while. The outcomes are read once and serve every pass of the row loop.
   let outcomes: JobOutcome[] | undefined
   const tools = await sandboxTools($)
-  // One pass over the ranked rows: the first answer wins, and every fall-through is recorded on the route event. The
-  // pass-local state (the harness outage) starts fresh, so a later pass judges each row again at its own time.
+  // One pass over the ranked rows: the first answer wins, and every fall-through is recorded on the route event.
   const runRows = async (): Promise<unknown | undefined> => {
-    let harnessDown = false
     for (const executor of ranked.order.filter((id) => quota.nativeSkips[id] === undefined)) {
       const row = rows.find((r) => r.id === executor)!
-      if (row.transport === 'harness' && harnessViolations.has(executor)) {
-        skipped[executor] = 'violation'
-        continue
-      }
-      if ((row.transport === 'harness' && base && !harnessDown) || row.transport === 'codex' || row.transport === 'agy') {
+      if (row.transport === 'codex' || row.transport === 'agy') {
         const attemptNow = await clockNow($)
         if (attemptNow !== null && recentAttemptFailures(attemptHistory(await decisionLogLines($), attemptNow), executor, attemptNow)) {
           skipped[executor] = 'recent_failures'
@@ -1513,22 +1385,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       let cancelled = false
       let unaccepted = false
       let unconfirmed = false
-      if (row.transport === 'harness') {
-        if (!base) { skipped[executor] = 'not_installed'; continue }
-        if (harnessDown) { skipped[executor] = 'failed'; continue }
-        const { attempt, startedAt } = await queuedAttempt($, row.id, foreground, until, async () => {
-          // The attempt's own clock starts when it holds the row; a queued wait never counts toward this row's pace.
-          const startedAt = await clockNow($)
-          return { attempt: await runHarnessRung($, e, row, customSandbox, rungLabel, until, mcp, ranked.firstHarness.includes(executor)), startedAt }
-        })
-        result = attempt.result
-        reason = attempt.reason
-        if (!result) {
-          skipped[executor] = harnessViolations.has(executor) ? 'violation' : 'failed'
-          const ended = await clockNow($)
-          if (startedAt !== null && ended !== null && ended - startedAt >= HARNESS_FALLBACK_MS) harnessDown = true
-        }
-      } else if (row.transport === 'codex') {
+      if (row.transport === 'codex') {
         const attempt = await queuedAttempt($, row.id, foreground, until, () => runCodexRung($, e, row, needs, customSandbox, rungLabel, until))
         result = attempt.result
         reason = attempt.reason
@@ -1589,20 +1446,6 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     return undefined
   }
   const answer = await runRows()
-  // Detached background only: when no row answered and at least one sat out for recent failures, wait once until the
-  // earliest such row's cooldown end (never past the wait bound) and run the rows once more. A foreground call is
-  // already blocked on its answer and never waits out a cooldown. The wait holds no child and no executor row.
-  if (answer === undefined && !foreground) {
-    const cooling = await earliestCooldownEnd($, event, repo, outcomes)
-    const waitStart = cooling === undefined ? null : await clockNow($)
-    const waitMs = cooling !== undefined && waitStart !== null ? cooling.end - waitStart : 0
-    if (cooling !== undefined && waitMs > 0 && waitMs <= BACKGROUND_WAIT_MAX_MS) {
-      await logWaiting($, cooling.executor, cooling.end)
-      await new Promise<void>((resolve) => { $.clock.after(waitMs, resolve) })
-      const retried = await runRows()
-      if (retried !== undefined) return retried
-    }
-  }
   if (answer !== undefined) return answer
   // No executor took the task and no Claude rung remains: refuse instead of handing the spawn to the session.
   if (needsMcp) return refuse($, e, event, MCP_NO_EXECUTOR, MCP_NO_EXECUTOR)
@@ -1661,7 +1504,6 @@ export const register: Register = (on) => {
   localWindows = undefined
   executorTable = undefined
   retiredAgents = undefined
-  harnessViolations = new Set<string>()
   foregroundRows = newRowQueue()
   interactive = false
   routeTelemetryFailureLogged = false

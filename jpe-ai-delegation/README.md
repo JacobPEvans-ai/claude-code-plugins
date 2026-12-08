@@ -24,7 +24,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   every result and route line names each tried-and-failed executor with its reason; an
   `agent.spawn` hook denies tool-started and teammate subagent spawns
 - **Background and time limits** - A spawn that omits `run_in_background` runs in the background where a person is at
-  the prompt, as the Agent tool states, and is waited on in a `-p` or SDK run. A waited-on route ends inside the
+  the prompt, as the Agent tool states, and is waited on in a `-p` or SDK run. Background and waited-on spawns use the
+  same eligibility and executor ranking; route telemetry records the generated background job id. A waited-on route ends inside the
   engine's `tool.call` limit: each attempt gets only the time its route has left, a queued call holds for its row, and
   a route out of time, or a hook the engine dropped, says so in the refusal. Network work is always waited on
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
@@ -33,25 +34,6 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of ZCode, OpenCode Go and Cursor
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
-
-## Headless harness
-
-- **Alias and child environment** - Harness rows accept only non-Claude, non-Anthropic aliases. Before launch, the hook
-  builds a child environment and pins every model selector to the row alias. Anthropic API-key and OAuth credential
-  variables are blank, the auth token is set to a local proxy placeholder, and Anthropic base URLs are rejected. The
-  child tool allowlist omits `Agent` and `Task`.
-- **Result checks** - After a successful run, the hook checks `modelUsage` for forbidden model names. A match is logged
-  as a `violation` and blocks that row for the rest of the session. Raw chat-template tokens and `<tool_call>` or
-  `<function_call>` tags are rejected; failed answers fall through without logging their text.
-- **Model Context Protocol (MCP) agents** - Custom agents that declare `mcpServers` or `mcp__` tools run only on harness
-  rows. The hook accepts stdio servers with absolute command paths and string arguments and environment values, passes
-  their configuration with `--strict-mcp-config`, and allows only MCP tool patterns from the agent's `tools` list.
-  Invalid MCP definitions or MCP tool declarations without server configuration are refused.
-- **Network work** - Work that needs network access runs only on harness rows.
-- **Code work** - Code for a public repository goes to the sandbox rows, which return a pull request, and skips the
-  harness rows. Code for a private or unverified repository can run on the harness rows as well as Codex.
-- **Known limit** - `modelUsage` reports the alias requested by the child, so the router's own fallback chain must be
-  kept free of Anthropic models.
 
 ## Installation
 
