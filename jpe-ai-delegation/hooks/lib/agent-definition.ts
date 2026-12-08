@@ -1,7 +1,6 @@
-import type { Sandbox } from './policy'
+import type { HarnessMcpServer, Sandbox } from './policy'
 
-type AgentMcpServer = { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
-export type AgentDefinition = { model?: string; prompt: string; tools?: string[]; disallowedTools?: string[]; egress?: 'network'; mcpServers?: Record<string, AgentMcpServer> }
+export type AgentDefinition = { model?: string; prompt: string; tools?: string[]; disallowedTools?: string[]; egress?: 'network'; mcpServers?: Record<string, HarnessMcpServer> }
 const WRITERS = ['Edit', 'Write', 'NotebookEdit', 'Bash']
 const CODEX_TOOLS = ['Read', 'Grep', 'Glob', ...WRITERS]
 
@@ -157,7 +156,7 @@ function serverField(key: string, raw: string): unknown {
   throw new Error('unknown MCP server field')
 }
 
-function makeServer(fields: Map<string, unknown>): AgentMcpServer {
+function makeServer(fields: Map<string, unknown>): HarnessMcpServer {
   for (const key of fields.keys()) if (!['type', 'command', 'args', 'env'].includes(key)) throw new Error('unknown MCP server field')
   const type = fields.get('type')
   const command = fields.get('command')
@@ -169,14 +168,14 @@ function makeServer(fields: Map<string, unknown>): AgentMcpServer {
   return { type: 'stdio', command, ...(args === undefined ? {} : { args: args as string[] }), ...(env === undefined ? {} : { env: env as Record<string, string> }) }
 }
 
-function parseMcpServers(lines: string[]): Record<string, AgentMcpServer> {
+function parseMcpServers(lines: string[]): Record<string, HarnessMcpServer> {
   const entries = lines.flatMap((line) => {
     if (/^\s*\t/.test(line)) throw new Error('tabs are not supported in MCP configuration')
     const content = line.trim()
     return !content || content.startsWith('#') ? [] : [{ indent: line.length - line.trimStart().length, content }]
   })
   if (!entries.length) throw new Error('MCP server list is empty')
-  const servers = Object.create(null) as Record<string, AgentMcpServer>
+  const servers = Object.create(null) as Record<string, HarnessMcpServer>
   let index = 0
   let listIndent: number | undefined
   while (index < entries.length) {
