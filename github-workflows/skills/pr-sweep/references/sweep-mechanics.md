@@ -29,6 +29,28 @@ An unresolved review thread or any other unaddressed item in the
 is a **FIX**, not an ESCALATE. Process the feedback through `/resolve-pr-threads`;
 resolve a thread only after its feedback is answered, never to clear a gate.
 
+### `BLOCKED` with every check green
+
+When `mergeStateStatus` is `BLOCKED` while every reported check is green, inspect
+branch rules and rulesets per **gh-cli-patterns**. Known causes:
+
+- An `update` rule (only bypass actors may merge into the branch, so the sweep's
+  token cannot merge any PR there).
+- A `workflows` rule requiring a workflow from another repository that never
+  reports on the PR.
+
+`gh pr merge` then fails with `"the base branch policy prohibits the merge"`.
+Classify as a repo-wide gate: emit **one** `ESCALATE` per repo naming the
+ruleset, not one per PR. Never pass `--admin`.
+
+### Cancelled is not failed
+
+Read the failing job's log before diagnosing. A job that ends with
+`The operation was canceled` after its assertions passed is infrastructure:
+re-run the failed jobs once (`gh run rerun <id> --failed`) and watch the run.
+Automation may merge the PR as soon as it turns green, so re-query before
+merging.
+
 ### Status rollups go stale
 
 A PR showing a failed check may already have been fixed by a later commit.
@@ -88,6 +110,26 @@ goes to ESCALATE.
 Capacity is finite: launching many merges at once can itself take runners
 down. That is what the global merge budget prevents.
 
+`CLOSE` requires an evidence comment. If a local pre-publish guard blocks
+comments (for example, its judge is unavailable), defer the close to the next
+round and record it as an infrastructure finding — never close without the
+comment.
+
+### CI-fix automation state
+
+During triage, record whether the repo's CI-fix workflow ran for a blocked PR
+and its outcome:
+
+- **skipped:** its enable variable is not `'true'` or its trigger event did not
+  match.
+- **dry run:** dry-run stays on unless the dry-run variable is exactly `'false'`.
+- **handed off:** the fixer does not commit patches under `.github/` and leaves
+  an artifact instead.
+- **absent:** no CI-fix workflow exists.
+
+Report this under `Repo findings` with the exact variable to set; do not set
+repository variables from the sweep.
+
 ### Post-merge verification
 
 - **Wait** for merge-triggered CI before declaring anything clean. Checking
@@ -108,7 +150,7 @@ repo: <name>   default-branch: <name>   open: <count>
 PRs:
   <#N> <verdict> — <title> | <state> | age=<hours>h owner=<session|none> | +<a>/-<d> f=<files> | <reason or question>
 repo-findings:
-  <broken base | repo-wide gate + required order | infra failure | none>
+  <broken base | repo-wide gate + required order | CI-fix state | infra failure | none>
 ```
 
 Verdicts are `MERGE` / `FIX` / `REVIVE(branch)` / `CLOSE(evidence)` /
@@ -137,9 +179,27 @@ merges while the lead's decision is still in flight forces a fix-forward
 follow-up. The phase boundary gates the write itself, so the race cannot
 happen rather than being discouraged.
 
+When a worker returns a `MERGE` verdict with the pinned head OID but cannot
+merge, the lead merges with `gh pr merge <n> --squash --match-head-commit <oid>`
+(merge method per `/merge-pr`), preserving invariant 2.
+
+Rebasing a conflicted PR branch rewrites it (a force-push or
+`gh pr update-branch --rebase`). If the session's permission layer denies
+either, do not retry by another route: `ESCALATE` the PR as "needs rebase".
+Prefer follow-up commits, which never rewrite a branch.
+
+Where the base requires signed commits, every follow-up commit must be signed.
+A commit built with git plumbing or by a sandboxed worker may be unsigned; the
+lead amends it with `git commit --amend --no-edit -S` before the first push.
+
 ### Concurrency
 
-- One worker per repo; launch all independent, ready repos in parallel.
+- One worker per repo; launch all independent, ready repos in parallel. A
+  worker that pushes holds a token scoped to its one repository. Executor
+  routing and tag syntax live in `jpe-ai-delegation:delegation-ladder`.
+- When workers cannot reach GitHub, split the work: the lead reads and pushes,
+  and workers only edit a local worktree the lead prepared, named by absolute
+  path.
 - Within a repo, merges are strictly serial.
 - A global merge budget (default 2–3) caps concurrent merge-triggered CI
   across all repos.
@@ -152,8 +212,10 @@ happen rather than being discouraged.
 - **Reuse context.** Continue the triage worker into execution by message
   rather than spawning a fresh agent. The diagnosis it already did is the
   context the fix needs.
-- **Probe before a wide fan-out**, and have a serial fallback: spawning is
-  infrastructure and can fail mid-run.
+- **Probe before a wide fan-out:** send **one** worker for the smallest PR
+  first and confirm it can read and write that repository before launching the
+  rest; a failure every worker shares then costs one spawn, not a round. Keep a
+  serial fallback if spawning fails.
 - **Poll nothing.** Use event-driven monitors for CI completion, and batch
   status queries for many PRs into a single loop.
 - **Require primary sources.** Delegates misattribute claims ("you said X")
