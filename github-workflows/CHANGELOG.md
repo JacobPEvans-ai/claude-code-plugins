@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.18.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.17.3...github-workflows-v6.18.0) (2026-12-09)
+
+
+### Features
+
+* **pr-sweep:** handle ruleset gates, reruns, rewrites and fixer state ([#1032](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1032)) ([092f7b1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/092f7b1ea120d95af35b3bbed50a9310b440019e))
+
 ## [6.17.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.17.2...github-workflows-v6.17.3) (2026-12-06)
 
 
