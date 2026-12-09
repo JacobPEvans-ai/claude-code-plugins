@@ -84,14 +84,16 @@ Run all seven phases in order. Phases 1 and 3 fan out; 0, 2, and 4–6 are the
 lead's. Each round begins with the cadence gate and reports its starting stale
 count.
 
-- **Phase 0 — Manifest (lead).** Enumerate repos × open PRs in one pass and
-  report total open and stale counts. Probe the spawn substrate, then launch
-  one worker per independent, ready repo in parallel; if spawning fails, run
-  the sweep solo.
+- **Phase 0 — Manifest (lead).** Enumerate repos × open PRs via the
+  [owner-wide manifest query](../gh-cli-patterns/SKILL.md#canonical-owner-wide-pr-manifest)
+  (state token coverage limits) and report open and stale counts. Probe the
+  spawn substrate on the smallest PR first
+  ([references/sweep-mechanics.md](references/sweep-mechanics.md)), then launch
+  one worker per repo in parallel; if spawning fails, run solo.
 - **Phase 1 — Triage (workers, parallel, read-only).** Classify every stale PR
   and any younger PR chosen for opportunistic triage. Detect repo-level
-  conditions (broken base, repo-wide gate) and gather GitHub, local branch /
-  worktree, and live-session evidence per
+  conditions (broken base, repo-wide gate, CI-fix state) and gather GitHub,
+  local branch / worktree, and live-session evidence per
   [references/dispositions.md](references/dispositions.md). Output the
   one-line-per-PR report schema below, never prose — no writes.
 - **Phase 2 — Approval (lead, one round).** Batch all escalations into one
@@ -100,10 +102,12 @@ count.
   orders pinned to `(PR number, head OID)` plus ordering constraints.
 - **Phase 3 — Execute (workers).** Continue the *same worker* by message so it
   keeps its triage context. Per repo, serially: take a merge-budget slot,
-  assert the head OID still matches, delegate `MERGE` to `/merge-pr`, and keep
-  the slot reserved through Phase 5 CI validation. `FIX` items go to
-  `/finalize-pr`, then back through triage in this round. `REVIVE`, `CLOSE`,
-  and `HANDOFF` follow the evidence and ownership rules in
+  assert the head OID still matches, delegate `MERGE` to `/merge-pr` (or
+  hand off to lead merge per
+  [references/sweep-mechanics.md](references/sweep-mechanics.md)), and keep the
+  slot reserved through Phase 5 CI validation. `FIX` items go to `/finalize-pr`,
+  then back through triage in this round. `REVIVE`, `CLOSE` (defer if a comment
+  guard blocks), and `HANDOFF` follow the evidence and ownership rules in
   [references/dispositions.md](references/dispositions.md).
 - **Phase 4 — Verify and stage validation (lead).** Read back each action and
   record merge times, target bases, closed evidence, revive pushes, and
@@ -132,7 +136,7 @@ Every PR receives exactly one verdict. Rank up when unsure.
 | Verdict | When | Action |
 | --- | --- | --- |
 | **MERGE** | Passes the canonical readiness gate, with low blast radius or approved escalation. | `/merge-pr`, then Phase 5. |
-| **FIX** | One `/finalize-pr` away from the canonical gate. | Repair, then re-triage in the same round. |
+| **FIX** | One `/finalize-pr` away from the canonical gate (including stale deleted-workflow checks and title/diff mismatches per [references/dispositions.md](references/dispositions.md)). | Repair, then re-triage in the same round. |
 | **REVIVE** | A local branch or worktree holds unpushed commits that complete the PR and no live session owns it. | Push only from a branch this session owns; then re-triage. |
 | **CLOSE** (superseded / merged-elsewhere / obsolete / empty) | Positive evidence only: empty diff against base, every commit's patch-id already on base, a named merged PR supersedes it, or the change's target no longer exists. | Comment with evidence, close, then delete the remote branch and matching local branch/worktree through `/prune-branches`. |
 | **HANDOFF(session)** | A live session owns the branch. | Message it and require acknowledgement; keep the PR tracked until closed. |
@@ -172,7 +176,7 @@ PR Sweep — <scope> — round <n>
   Handed off: <repo#N> → <session> (ack <timestamp>)
   Validated: <repo#N> — <CI / promotion / e2e result>
   Escalated:  <repo#N> — <question> → <decision>
-  Repo findings: <broken base | repo-wide gate | infra failure>
+  Repo findings: <broken base | repo-wide gate | CI-fix state | infra failure>
   Open before → after: <b> → <a>
   Stale open (>24h) before → after: <b> → <a>
 ```

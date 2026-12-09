@@ -140,6 +140,16 @@ gh api repos/<OWNER>/<REPO>/rules/branches/<BASE> \
   --jq '[.[]|select(.type=="required_status_checks")|.parameters.required_status_checks[].context]'
 ```
 
+When a PR is `BLOCKED` with all reported checks green, inspect the full branch
+rules and repository rulesets to identify non-check merge gates (such as
+`update` bypass-only rules or external `workflows` rules):
+
+```bash
+gh api repos/<OWNER>/<REPO>/rules/branches/<BASE>
+gh api "repos/<OWNER>/<REPO>/rulesets?includes_parents=true"
+gh api repos/<OWNER>/<REPO>/rulesets/<RULESET_ID>
+```
+
 Fetch and evaluate the complete [PR feedback ledger](references/pr-feedback-ledger.md).
 An absent required context is reported by name as `required check never reported`,
 never as a bare `BLOCKED` result.
@@ -268,6 +278,19 @@ gh api graphql --raw-field 'query=mutation {
 
 Failure guide: stale `<THREAD_ID>` → re-fetch threads; permission error → `gh auth status`;
 wrong mutation name → check table above.
+
+## Canonical Owner-Wide PR Manifest
+
+Enumerate open PRs across an owner's repositories in one pass:
+
+```bash
+gh search prs --owner <OWNER> --state open --limit 200 \
+  --json repository,number,title,createdAt,author,isDraft,url
+```
+
+An app installation token sees only repositories included in that installation,
+so the manifest covers only those repositories. State that coverage limit in
+any sweep or status report.
 
 ## Canonical PR Status Summary
 

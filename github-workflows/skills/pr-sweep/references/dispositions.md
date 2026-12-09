@@ -29,6 +29,22 @@ state for each round.
 Keep triage read-only. Do not push, comment, close, delete, or alter local refs
 while gathering evidence.
 
+## Verdict evidence rules
+
+- **Stale failing check (`FIX`):** if a failing check's workflow no longer
+  exists (`gh run view` returns 404 for its workflow), the check cannot be
+  re-run or repaired. Re-trigger current CI (push, rebase, or
+  `@dependabot rebase` for Dependabot) instead of diagnosing it.
+- **Semantic-review failure (`FIX` / `ESCALATE`):** a failing semantic or AI
+  review stating that the title or body does not match the diff is `FIX` —
+  update the diff to match the title, or correct the title/body to describe the
+  diff, whichever the PR's intent supports, then re-run the gate. A PR whose
+  diff does not implement its title at all (for example, only whitespace) is
+  `ESCALATE` unless a merged PR superseded it (`CLOSE`).
+- **Review-gate labels (`ESCALATE`):** treat labels such as `human:review` and
+  `needs-lead` as review-gate labels. Never merge or close a PR carrying one;
+  route to `ESCALATE`.
+
 ## Liveness
 
 A session is live if the session listing shows it, or its branch had a push or
