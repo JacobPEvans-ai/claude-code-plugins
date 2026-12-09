@@ -21,6 +21,7 @@
     "./skills/premium-agent-orchestration",
     "./skills/local-subagents",
     "./skills/fast-subagent",
+    "./skills/zcode-subagent",
     "./skills/openrouter-models",
     "./skills/multi-model-review"
   ]
