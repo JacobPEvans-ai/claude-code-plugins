@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.45.2...jpe-ai-delegation-v1.46.0) (2026-12-09)
+
+
+### Features
+
+* **ai-delegation:** add direct Z Code job skill ([#1034](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1034)) ([d29f81f](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d29f81f45a223fe7779c1287bc99693b28fa3e3a))
+
 ## [1.45.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.45.1...jpe-ai-delegation-v1.45.2) (2026-12-08)
 
 
