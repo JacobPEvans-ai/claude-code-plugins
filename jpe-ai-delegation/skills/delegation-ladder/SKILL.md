@@ -28,6 +28,13 @@ it reports a route from the hook's ladder data.
 
 ## Dispatch and completion
 
+For an explicit direct Z Code request or an already-established Z Code route,
+use `ai-delegation:zcode-subagent` in Claude Code, or `zcode-subagent` in shared
+skill registries, for native model selection and job operation. Its
+[canonical source](https://github.com/JacobPEvans-ai/claude-code-plugins/blob/main/ai-delegation/skills/zcode-subagent/SKILL.md)
+lives in the public plugin repository. The shared placement and hook contracts
+below remain authoritative.
+
 The lead classifies the full payload, including attachments, diffs, logs and
 conversation context, before dispatch. Use placeholders in work about sensitive
 systems. The hook screens inline payloads locally before calling any classifier
