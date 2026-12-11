@@ -35,7 +35,8 @@ type World = {
   zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean; zcodeJobs?: string[]
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
-  slotLocks?: number[]; slotRecords?: Record<number, unknown>
+  slotLocks?: number[]; slotRecords?: Record<number, unknown>; slotRecordRaw?: Record<number, string>; slotLockTimes?: Record<number, number>
+  slotWriteFailures?: number[]; slotMkdirRaces?: number[]; slotReplaceDuringStatus?: { slot: number; record: unknown; lockMtime?: number }
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
   quotaUrl?: string | null; quotaTimeout?: boolean; quotaText?: string; quotaSampleAge?: number; quotaStatus?: number
   quotaFileTypes?: Record<string, 'file' | 'directory' | 'symlink'>
@@ -93,11 +94,21 @@ function world(w: World = {}) {
     const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.(lock|json)$`))
     return m ? { kind: m[2] as 'lock' | 'json', n: Number(m[1]) } : undefined
   }
+  const slotMarkerPath = (path: string): { n: number; job: string } | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock/running-(j-[0-9a-f]{16})$`))
+    const slot = m?.[1]
+    const job = m?.[2]
+    return slot === undefined || job === undefined ? undefined : { n: Number(slot), job }
+  }
   const slotLocks = new Map<number, number>()
   const slotRecords = new Map<number, string>()
+  const slotJobMarkers = new Map<number, string>()
   const slotWrites: { slot: number; text: string }[] = []
   for (const [n, value] of Object.entries(w.slotRecords ?? {})) slotRecords.set(Number(n), JSON.stringify(value))
-  for (const n of w.slotLocks ?? []) slotLocks.set(n, 0)
+  for (const [n, value] of Object.entries(w.slotRecordRaw ?? {})) slotRecords.set(Number(n), value)
+  for (const n of w.slotLocks ?? []) slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  const slotMkdirRaceUsed = new Set<number>()
+  let slotReplaceDuringStatusApplied = false
   let zcodeStarts = 0
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
@@ -178,20 +189,46 @@ function world(w: World = {}) {
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
       if (argv[0] === 'tee') {
         const slot = slotPath(argv[1] ?? '')
-        if (slot?.kind === 'json') { if ((w.teeExit ?? 0) === 0) slotRecords.set(slot.n, init?.stdin ?? ''); slotWrites.push({ slot: slot.n, text: init?.stdin ?? '' }); return { ...RAN, exitCode: w.teeExit ?? 0 } }
+        if (slot?.kind === 'json') {
+          slotWrites.push({ slot: slot.n, text: init?.stdin ?? '' })
+          const failed = w.slotWriteFailures?.includes(slotWrites.length) ?? false
+          if (!failed && (w.teeExit ?? 0) === 0) slotRecords.set(slot.n, init?.stdin ?? '')
+          return { ...RAN, exitCode: failed ? 1 : w.teeExit ?? 0 }
+        }
         if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 }
       }
       // A ZCode slot claim is the atomic `mkdir` of the slot's lock: it fails while any session holds it.
       if (argv[0] === 'mkdir') {
+        const marker = slotMarkerPath(argv[1] ?? '')
+        if (marker) {
+          if (slotJobMarkers.has(marker.n)) return { ...RAN, exitCode: 1, stderr: 'File exists' }
+          slotJobMarkers.set(marker.n, marker.job)
+          slotLocks.set(marker.n, clockNow)
+          return { ...RAN }
+        }
         const slot = slotPath(argv[1] ?? '')
         if (slot?.kind !== 'lock') return { ...RAN }
+        if (w.slotMkdirRaces?.includes(slot.n) && !slotMkdirRaceUsed.has(slot.n)) {
+          slotMkdirRaceUsed.add(slot.n)
+          slotLocks.set(slot.n, clockNow)
+          return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
+        }
         if (slotLocks.has(slot.n)) return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
         slotLocks.set(slot.n, clockNow)
         return { ...RAN }
       }
       if (argv[0] === 'rm') {
-        for (const target of argv.slice(1)) { const slot = slotPath(target); if (slot?.kind === 'lock') slotLocks.delete(slot.n); if (slot?.kind === 'json') slotRecords.delete(slot.n) }
+        for (const target of argv.slice(1)) {
+          const slot = slotPath(target)
+          if (slot?.kind === 'lock') { slotLocks.delete(slot.n); slotJobMarkers.delete(slot.n) }
+          if (slot?.kind === 'json') slotRecords.delete(slot.n)
+        }
         return { ...RAN }
+      }
+      if (argv[0] === 'find') {
+        const lock = slotPath(argv[1] ?? '')
+        const job = lock?.kind === 'lock' ? slotJobMarkers.get(lock.n) : undefined
+        return { ...RAN, stdout: job ? `${argv[1]}/running-${job}\n` : '' }
       }
       if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : `/tmp/final-${++outputFileCount}` }
       if (argv[0] === 'realpath') {
@@ -250,7 +287,16 @@ function world(w: World = {}) {
       }
       if (argv[0] === 'zcode-job') {
         if (w.zcodeThrows) throw new Error('dispatch failed')
-        if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
+        if (argv[1] === 'status') {
+          const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }
+          if (w.slotReplaceDuringStatus && !slotReplaceDuringStatusApplied) {
+            const { slot, record, lockMtime } = w.slotReplaceDuringStatus
+            slotRecords.set(slot, JSON.stringify(record))
+            if (lockMtime !== undefined) slotLocks.set(slot, lockMtime)
+            slotReplaceDuringStatusApplied = true
+          }
+          return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) }
+        }
         const run = w.sandboxRuns?.[argv[2] === '--tool' ? argv[3] : 'zcode']
         if (run) return { ...RAN, exitCode: run.exit, stdout: run.output }
         // A plain zcode start names the next job in the queue, so two dispatches in one world carry distinct jobs.
@@ -3530,6 +3576,59 @@ describe('zcode slot cap', () => {
     expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(4) })
     expect(slotRecord(w, 2)).toEqual({ slot: 2, claimed_ms: NOW - 9 * MIN, session: 'other-session' })
     expect(w.slotLocks.has(2)).toBe(true)
+  })
+  test('a stale slot whose record changes before cleanup stays held', async () => {
+    const replacement = { slot: 1, job: job(4), claimed_ms: NOW, session: 'new-session' }
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(9)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 5 * MIN },
+      slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'old-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' } }, slotReplaceDuringStatus: { slot: 1, record: replacement } })
+    await w.agent(coding)
+    expect(w.slotLocks.has(1)).toBe(true)
+    expect(slotRecord(w, 1)).toEqual(replacement)
+    expect(w.calls.some((c) => c.argv[0] === 'rm' && c.argv.includes(slotPath(1, 'lock')))).toBe(false)
+    expect(starts(w)).toHaveLength(1)
+  })
+  test('a corrupt slot record uses the unnamed-lock lease', async () => {
+    const stale = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(7)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 11 * MIN }, slotRecordRaw: { 1: '{' } })
+    await stale.agent(coding)
+    expect(starts(stale)).toHaveLength(1)
+    expect(slotRecord(stale, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(7) })
+
+    const young = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(8)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 9 * MIN }, slotRecordRaw: { 1: '' } })
+    await young.agent(coding)
+    expect(starts(young)).toHaveLength(1)
+    expect(young.slotLocks.has(1)).toBe(true)
+    expect(young.slotRecords.get(1)).toBe('')
+    expect(slotRecord(young, 2)).toEqual({ slot: 2, claimed_ms: NOW, job: job(8) })
+  })
+  test('a job marker holds a confirmed job after both record writes fail', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(12)],
+      slotLocks: [2], slotRecords: { 2: { slot: 2, job: job(13), claimed_ms: NOW } },
+      slotWriteFailures: [2, 3], jobStatus: { [job(12)]: { state: 'running', end: '' }, [job(13)]: { state: 'running', end: '' } } })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW })
+    w.setNow(NOW + 11 * MIN)
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(w.slotLocks.has(1)).toBe(true)
+    expect(routeEvents(w).at(-1)?.reasons.zcode).toMatch(/^zcode slots full: zcode slots 2\/2 busy/)
+  })
+  test('an unknown clock refuses a ZCode slot claim', async () => {
+    const w = world({ quota: 1, clockThrows: true, sandboxRuns: qwenRefuses })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(0)
+    expect(w.slotLocks.size).toBe(0)
+    expect(routeEvents(w).at(-1)?.reasons.zcode).toBe('zcode slots unavailable: clock unknown')
+  })
+  test('a lock acquired by another session appears as unconfirmed in the occupancy summary', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(14)], slotMkdirRaces: [1] })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(routeEvents(w).at(-1)?.slots).toBe(`zcode slots 2/2 busy (slot 1: unconfirmed, slot 2: ${job(14)})`)
   })
   test('a dispatch answer carrying the 1302 rate-limit code releases the slot at once and falls through', async () => {
     const w = world({ quota: 1, now: NOW, sandboxRuns: {
