@@ -549,7 +549,7 @@ export function recentFailures(outcomes: readonly JobOutcome[], executor: Execut
 }
 
 // ZCode jobs share one account-wide limit of two concurrent sandboxes; a third start is refused upstream. A dispatch
-// claims a slot through a lock directory under the shared home state and the record beside it names the job once the
+// claims a slot through a lock directory under the shared home state and the record inside it names the job once the
 // dispatcher answers, so the cap holds across every session on the machine.
 export const DEFAULT_ZCODE_SLOT_CAP = 2
 // A claimed slot that names no job is an unconfirmed dispatch lease and frees after ten minutes; any record frees

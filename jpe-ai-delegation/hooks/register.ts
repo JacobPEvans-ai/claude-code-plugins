@@ -1009,38 +1009,54 @@ async function confirmedSlotJob($: Engine, lock: string): Promise<string | undef
   return jobs[0]
 }
 
-// The slot records and lock directories now on disk under dir, by slot number. Malformed JSON is an unnamed lock, and
-// a read failure propagates so no claim follows without a complete occupancy view.
-async function readSlotRecords($: Engine, dir: string, cap: number): Promise<{ records: Map<number, SlotRecord>; locks: Set<number>; rawRecords: Map<number, string>; lockMtimes: Map<number, number | undefined> }> {
+// One occupancy view of the slot state: the parsed records by slot, the locks on disk, the raw inner and legacy record
+// texts, the lock mtimes and the confirmed job markers, so a reclaim can verify a tombstone against what it judged.
+type SlotSnapshot = {
+  records: Map<number, SlotRecord>
+  locks: Set<number>
+  rawRecords: Map<number, string>
+  innerRecords: Map<number, string>
+  lockMtimes: Map<number, number | undefined>
+  markers: Map<number, string | undefined>
+}
+
+// The slot records and lock directories now on disk under dir, by slot number. A record lives inside its lock as
+// record.json, so a reclaim rename carries it; a lock without one falls back to the legacy top-level file an older
+// claim left. Malformed JSON is an unnamed lock, and a read failure propagates so no claim follows without a complete
+// occupancy view.
+async function readSlotRecords($: Engine, dir: string, cap: number): Promise<SlotSnapshot> {
   const records = new Map<number, SlotRecord>()
   const locks = new Set<number>()
   const rawRecords = new Map<number, string>()
+  const innerRecords = new Map<number, string>()
   const lockMtimes = new Map<number, number | undefined>()
+  const markers = new Map<number, string | undefined>()
   for (let n = 1; n <= cap; n++) {
     const lock = `${dir}/slot-${n}.lock`
-    if (await $.fs.exists(lock)) {
-      locks.add(n)
-      const meta = (await $.fs.stat(lock, { resolve: false })) as { mtimeMs?: unknown } | undefined
-      lockMtimes.set(n, typeof meta?.mtimeMs === 'number' && Number.isFinite(meta.mtimeMs) ? meta.mtimeMs : undefined)
-    }
+    if (!(await $.fs.exists(lock))) continue
+    locks.add(n)
+    const meta = (await $.fs.stat(lock, { resolve: false })) as { mtimeMs?: unknown } | undefined
+    lockMtimes.set(n, typeof meta?.mtimeMs === 'number' && Number.isFinite(meta.mtimeMs) ? meta.mtimeMs : undefined)
     let record: SlotRecord | undefined
-    const file = `${dir}/slot-${n}.json`
-    if (await $.fs.exists(file)) {
+    const inner = `${lock}/record.json`
+    const legacy = `${dir}/slot-${n}.json`
+    const file = (await $.fs.exists(inner)) ? inner : (await $.fs.exists(legacy)) ? legacy : undefined
+    if (file !== undefined) {
       const raw = (await $.fs.read(file)) as string
-      rawRecords.set(n, raw)
+      if (file === inner) innerRecords.set(n, raw)
+      else rawRecords.set(n, raw)
       try {
         record = parseSlotRecord(JSON.parse(raw), cap)
       } catch {
         // Invalid or empty JSON follows the unnamed-lock lease below.
       }
     }
-    if (locks.has(n)) {
-      const markerJob = await confirmedSlotJob($, lock)
-      if (markerJob) record = { ...(record ?? { slot: n, claimed_ms: lockMtimes.get(n) ?? 0 }), slot: n, job: markerJob }
-    }
+    const markerJob = await confirmedSlotJob($, lock)
+    markers.set(n, markerJob)
+    if (markerJob) record = { ...(record ?? { slot: n, claimed_ms: lockMtimes.get(n) ?? 0 }), slot: n, job: markerJob }
     if (record) records.set(n, { ...record, slot: n })
   }
-  return { records, locks, rawRecords, lockMtimes }
+  return { records, locks, rawRecords, innerRecords, lockMtimes, markers }
 }
 
 // True when a claimed slot names no readable record and its lock is older than the unconfirmed lease, so a session
@@ -1054,10 +1070,40 @@ async function unnamedLockIsStale($: Engine, lock: string, nowMs: number): Promi
   }
 }
 
-// The slot record JSON written over the file; true when the write answered.
+// A tombstone suffix this reclaim attempt owns: the wall clock, the session marker when known and a per-process
+// counter, so two sessions never rename a slot onto one tombstone name.
+let slotTombstoneCount = 0
+function slotTombstoneSuffix(session: string | undefined): string {
+  slotTombstoneCount += 1
+  const tag = session === undefined ? '' : `-${session.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24)}`
+  return `stale-${Date.now().toString(36)}${tag}-${slotTombstoneCount.toString(36)}`
+}
+
+// True when the tombstone still holds exactly the lock the snapshot judged: its mtime, its running-<job> marker, the
+// record inside it and the legacy record beside the slot all match the snapshot. A claim that arrived between the
+// judgement and the rename shows up as a difference, so the tombstone goes back instead of being removed.
+async function tombstoneIsSnapshot($: Engine, dir: string, n: number, tombstone: string, snapshot: SlotSnapshot): Promise<boolean> {
+  const mtime = snapshot.lockMtimes.get(n)
+  if (mtime === undefined) return false
+  try {
+    const meta = (await $.fs.stat(tombstone, { resolve: false })) as { mtimeMs?: unknown } | undefined
+    if (typeof meta?.mtimeMs !== 'number' || !Number.isFinite(meta.mtimeMs) || meta.mtimeMs !== mtime) return false
+    if (await confirmedSlotJob($, tombstone) !== snapshot.markers.get(n)) return false
+    const inner = `${tombstone}/record.json`
+    const innerRaw = (await $.fs.exists(inner)) ? (await $.fs.read(inner)) as string : undefined
+    if (innerRaw !== snapshot.innerRecords.get(n)) return false
+    const legacy = `${dir}/slot-${n}.json`
+    const legacyRaw = (await $.fs.exists(legacy)) ? (await $.fs.read(legacy)) as string : undefined
+    return legacyRaw === snapshot.rawRecords.get(n)
+  } catch {
+    return false
+  }
+}
+
+// The slot record JSON written inside the claim's lock, so a reclaim rename carries it; true when the write answered.
 async function writeSlotRecord($: Engine, claim: SlotClaim & { claimed: true }, record: SlotRecord): Promise<boolean> {
   try {
-    const written = await $.process.run(['tee', `${claim.dir}/slot-${claim.slot}.json`], { stdin: JSON.stringify(record), timeoutMs: LOG_TIMEOUT_MS })
+    const written = await $.process.run(['tee', `${claim.dir}/slot-${claim.slot}.lock/record.json`], { stdin: JSON.stringify(record), timeoutMs: LOG_TIMEOUT_MS })
     return written.exitCode === 0
   } catch {
     return false
@@ -1076,9 +1122,9 @@ async function markSlotJob($: Engine, claim: SlotClaim & { claimed: true }, job:
   return (await confirmedSlotJob($, `${claim.dir}/slot-${claim.slot}.lock`).catch(() => undefined)) === job
 }
 
-// The lock and record of a claimed slot removed, so the next dispatch on any session can claim it.
+// The claim's own lock removed, its record and marker inside it, so the next dispatch on any session can claim it.
 async function releaseZcodeSlot($: Engine, claim: SlotClaim & { claimed: true }): Promise<void> {
-  await $.process.run(['rm', '-rf', `${claim.dir}/slot-${claim.slot}.lock`, `${claim.dir}/slot-${claim.slot}.json`], { timeoutMs: LOG_TIMEOUT_MS })
+  await $.process.run(['rm', '-rf', `${claim.dir}/slot-${claim.slot}.lock`], { timeoutMs: LOG_TIMEOUT_MS })
 }
 
 // The claim's records and summary with the job the dispatcher named. A second failed JSON write leaves an atomic job
@@ -1093,8 +1139,10 @@ async function nameSlotJob($: Engine, claim: SlotClaim & { claimed: true }, job:
 }
 
 // One claim on one of the account-wide ZCode slots. Ended jobs free through dispatcher status, unconfirmed leases free
-// after ten minutes, and any record frees after six hours. Atomic `mkdir` claims the lock; a failed initial record
-// write releases it, and a failed job record uses a marker inside the lock.
+// after ten minutes, and any record frees after six hours. Atomic `mkdir` claims the lock; a stale slot frees only
+// through an atomic rename of its lock to a tombstone this attempt owns, verified against the snapshot before the
+// tombstone alone is removed. A failed initial record write releases the lock, and a failed job record uses a marker
+// inside the lock.
 async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
   const home = await $.env.get('HOME')
   const dir = home ? `${home}/${ZCODE_SLOT_STATE}` : ''
@@ -1103,34 +1151,37 @@ async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
   if (made.exitCode !== 0) return { claimed: false, summary: slotSummary([], cap), failure: `the state directory was not created${childDetail(made.stderr)}` }
   const now = await clockNow($)
   if (now === null) return { claimed: false, summary: slotSummary([], cap), failure: 'clock unknown' }
-  const { records, locks, rawRecords, lockMtimes } = await readSlotRecords($, dir, cap)
+  const session = await sessionMarker($)
+  const snapshot = await readSlotRecords($, dir, cap)
+  const { records, locks, rawRecords, lockMtimes } = snapshot
   for (let n = 1; n <= cap; n++) {
+    if (!locks.has(n)) continue
     const record = records.get(n)
     let stale: boolean
     if (record === undefined) {
-      stale = locks.has(n) && await unnamedLockIsStale($, `${dir}/slot-${n}.lock`, now)
+      stale = await unnamedLockIsStale($, `${dir}/slot-${n}.lock`, now)
     } else {
       const state = record.job === undefined ? undefined : await jobStatus($, record.job, JOB_STATUS_BUDGET_MS)
-      stale = !locks.has(n) || slotIsStale(record, now, state)
+      stale = slotIsStale(record, now, state)
     }
     if (!stale) continue
-    const current = await readSlotRecords($, dir, cap)
-    const lockUnchanged = locks.has(n) === current.locks.has(n) && (!locks.has(n) || (lockMtimes.get(n) !== undefined && lockMtimes.get(n) === current.lockMtimes.get(n)))
-    const recordUnchanged = rawRecords.get(n) === current.rawRecords.get(n)
-    if (!lockUnchanged || !recordUnchanged) {
-      if (current.locks.has(n)) locks.add(n)
-      else locks.delete(n)
-      const currentRecord = current.records.get(n)
-      if (currentRecord) records.set(n, currentRecord)
-      else records.delete(n)
-      if (current.rawRecords.has(n)) rawRecords.set(n, current.rawRecords.get(n)!)
-      else rawRecords.delete(n)
-      if (current.lockMtimes.has(n)) lockMtimes.set(n, current.lockMtimes.get(n))
-      else lockMtimes.delete(n)
+    // Reclaim is an atomic ownership transfer: rename the lock to a tombstone only this attempt names. The session
+    // whose rename succeeds owns the removal; any other session's rename fails on the missing source and frees nothing.
+    const lock = `${dir}/slot-${n}.lock`
+    const tombstone = `${lock}.${slotTombstoneSuffix(session)}`
+    const moved = await $.process.run(['mv', lock, tombstone], { timeoutMs: LOG_TIMEOUT_MS })
+    if (moved.exitCode !== 0) continue
+    // The tombstone must still hold the lock the snapshot judged: a claim that arrived in between changes the mtime,
+    // the marker or a record. The tombstone then goes back while the slot stands free, and this pass never claims it.
+    if (!await tombstoneIsSnapshot($, dir, n, tombstone, snapshot)) {
+      if (!await $.fs.exists(lock)) {
+        await $.process.run(['mv', tombstone, lock], { timeoutMs: LOG_TIMEOUT_MS }).catch(() => undefined)
+      }
       continue
     }
-    const targets = [ ...(locks.has(n) ? [`${dir}/slot-${n}.lock`] : []), ...(rawRecords.has(n) ? [`${dir}/slot-${n}.json`] : []) ]
-    if (!targets.length) continue
+    // The rename carries the inner record with the lock, so the removal names only the tombstone; a legacy top-level
+    // record leaves together with its own tombstoned lock, never beside a live one.
+    const targets = [tombstone, ...(rawRecords.has(n) ? [`${dir}/slot-${n}.json`] : [])]
     const removed = await $.process.run(['rm', '-rf', ...targets], { timeoutMs: LOG_TIMEOUT_MS })
     if (removed.exitCode !== 0) continue
     records.delete(n)
@@ -1138,7 +1189,6 @@ async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
     rawRecords.delete(n)
     lockMtimes.delete(n)
   }
-  const session = await sessionMarker($)
   for (let n = 1; n <= cap; n++) {
     if (locks.has(n)) continue
     const won = await $.process.run(['mkdir', `${dir}/slot-${n}.lock`], { timeoutMs: LOG_TIMEOUT_MS })
