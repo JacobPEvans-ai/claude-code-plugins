@@ -1,6 +1,6 @@
 ---
 name: ask-clerk
-description: Use for every question or change in a homelab app that has a clerk (Vikunja, YouTrack, Zammad and others). Never touch the app directly; ask the router's agent-APP-clerk model in plain words and get one compact JSON reply.
+description: Use for every question or change in a homelab app with a clerk (Vikunja, YouTrack, Zammad, etc.). Never access the app directly; ask its clerk through ask-agent or an A2A MCP tool.
 ---
 
 # Ask a clerk
@@ -8,10 +8,10 @@ description: Use for every question or change in a homelab app that has a clerk 
 Every app in the maintainer's estate has a clerk: the router model
 `agent-<app>-clerk`, such as `agent-vikunja-clerk`, `agent-youtrack-clerk` or
 `agent-zammad-clerk`. The clerk holds the only credential for its app and runs
-on the homelab's own models. Claude Code, Codex, Antigravity, Hermes and a
-person in the router's chat UI all ask it the same way. This skill is the whole
-caller contract for every clerk and must work loaded alone. Only the app name
-changes from one clerk to the next.
+on the homelab's own models. Call the clerk with `ask-agent` unless the
+session has an A2A MCP server for that clerk; follow the matching section
+below. This skill is the whole caller contract for every clerk and must work
+loaded alone.
 
 ## Never
 
@@ -41,6 +41,23 @@ for that one command by your secret-store run wrapper. Your key decides which
 clerk role answers you. Never print the key.
 
 Put any comment or field text in the request exactly as it should appear.
+
+## Clerks served over A2A
+
+When the session has an MCP server named `<app>-clerk` (currently
+`youtrack-clerk`), use it instead of `ask-agent` for that clerk. Other clerks
+keep the `ask-agent` path above.
+
+Send one request in plain words per `a2a_send_message` call, in `text`. Omit
+`context_id` on the first call in a session. Reuse its returned `context_id`
+for every later call in that session; never reuse one from another session.
+
+The reply text uses the same JSON envelope described under
+[Reading the answer](#reading-the-answer). If the task state is not
+`completed`, call `a2a_wait_for_task` with the returned task ID.
+
+If the MCP server is missing or a call returns `401` or `403`, report it.
+Never access the app directly.
 
 ## Reading the answer
 
