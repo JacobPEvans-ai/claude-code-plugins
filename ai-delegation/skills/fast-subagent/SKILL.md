@@ -5,16 +5,7 @@ license: MIT
 metadata:
   version: 1.0.0
   author: ai-delegation maintainers
-  hermes:
-    category: research
-    tags:
-      - delegation
-      - routing
-      - cost
-      - local
-    related_skills:
-      - local-subagents
-      - premium-agent-orchestration
+  hermes: '{"category":"research","related_skills":["local-subagents","premium-agent-orchestration"],"tags":["delegation","routing","cost","local"]}'
 ---
 
 # fast-subagent

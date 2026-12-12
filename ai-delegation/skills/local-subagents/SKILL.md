@@ -5,17 +5,7 @@ license: MIT
 metadata:
   version: 1.0.0
   author: ai-delegation maintainers
-  hermes:
-    category: research
-    tags:
-      - delegation
-      - routing
-      - models
-      - cost
-      - local
-    related_skills:
-      - openrouter-models
-      - premium-agent-orchestration
+  hermes: '{"category":"research","related_skills":["openrouter-models","premium-agent-orchestration"],"tags":["delegation","routing","models","cost","local"]}'
 ---
 
 # local-subagents
