@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
-import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
-import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, DEFAULT_ZCODE_SLOT_CAP, repositoryTag } from './lib/policy'
+import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, parseSlotRecord, recentAttemptFailures, recentFailures, slotIsStale, slotSummary } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, peakMultiplier, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -32,9 +32,13 @@ type World = {
   gitStatus?: string
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
-  zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean
+  zcodeExit?: number; zcodeOutput?: string; zcodeAvailable?: boolean; zcodeThrows?: boolean; zcodeTruncated?: boolean; zcodeJobs?: string[]
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
+  slotLocks?: number[]; slotRecords?: Record<number, unknown>; slotRecordRaw?: Record<number, string>; slotLockTimes?: Record<number, number>
+  slotWriteFailures?: number[]; slotMkdirRaces?: number[]; slotReplaceDuringStatus?: { slot: number; record: unknown; lockMtime?: number }
+  slotGates?: { match: (argv: string[]) => boolean; gate: Promise<void> }[]
+  slotMvInstalls?: Record<number, { record: unknown; mtime: number }>
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
   quotaUrl?: string | null; quotaTimeout?: boolean; quotaText?: string; quotaSampleAge?: number; quotaStatus?: number
   quotaFileTypes?: Record<string, 'file' | 'directory' | 'symlink'>
@@ -85,6 +89,45 @@ function world(w: World = {}) {
   // Armed timers still waiting to fire, so a test can move the fake clock past one and run its callback.
   const timerCallbacks: { delay: number; at: number; callback: () => void }[] = []
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
+  // ZCode slot state under the world's HOME, so claims, releases and reconciles evolve across calls in one world.
+  // A seeded lock dates to the epoch, so only a record can keep a seeded slot; a lock claimed through the modeled
+  // `mkdir` dates to the claim.
+  const slotPath = (path: string): { kind: 'lock' | 'json'; n: number } | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.(lock|json)$`))
+    return m ? { kind: m[2] as 'lock' | 'json', n: Number(m[1]) } : undefined
+  }
+  const slotMarkerPath = (path: string): { n: number; job: string } | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock/running-(j-[0-9a-f]{16})$`))
+    const slot = m?.[1]
+    const job = m?.[2]
+    return slot === undefined || job === undefined ? undefined : { n: Number(slot), job }
+  }
+  // The record inside a lock, and a tombstone: a renamed lock whose whole path is its key, carrying the lock's mtime,
+  // inner record and marker with it.
+  const slotInnerRecordPath = (path: string): number | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock/record\.json$`))
+    return m ? Number(m[1]) : undefined
+  }
+  const slotTombstonePath = (path: string): { key: string; n: number; inner: boolean } | undefined => {
+    const m = path.match(new RegExp(String.raw`^(${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock\.stale-[^/]+)(/record\.json)?$`))
+    return m ? { key: m[1], n: Number(m[2]), inner: m[3] !== undefined } : undefined
+  }
+  const slotLocks = new Map<number, number>()
+  const slotRecords = new Map<number, string>()
+  const slotJobMarkers = new Map<number, string>()
+  const slotInnerRecords = new Map<number, string>()
+  const slotTombstones = new Map<string, { n: number; mtime: number; record?: string; marker?: string }>()
+  const slotMvs: { source: string; target: string; exitCode: number }[] = []
+  const slotGateHits: number[] = []
+  const slotGateUsed = new Set<number>()
+  const slotMvInstallUsed = new Set<number>()
+  const slotWrites: { slot: number; text: string }[] = []
+  for (const [n, value] of Object.entries(w.slotRecords ?? {})) slotRecords.set(Number(n), JSON.stringify(value))
+  for (const [n, value] of Object.entries(w.slotRecordRaw ?? {})) slotRecords.set(Number(n), value)
+  for (const n of w.slotLocks ?? []) slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  const slotMkdirRaceUsed = new Set<number>()
+  let slotReplaceDuringStatusApplied = false
+  let zcodeStarts = 0
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
   let clockNow = w.now ?? 1_000_000
@@ -96,6 +139,12 @@ function world(w: World = {}) {
     exists: async (path: string) => {
       fsTouches.push(path)
       if (w.fsThrows) throw new Error('read failed')
+      const slot = slotPath(path)
+      if (slot) return slot.kind === 'lock' ? slotLocks.has(slot.n) : slotRecords.has(slot.n)
+      const inner = slotInnerRecordPath(path)
+      if (inner !== undefined) return slotLocks.has(inner) && slotInnerRecords.has(inner)
+      const tomb = slotTombstonePath(path)
+      if (tomb) { const t = slotTombstones.get(tomb.key); return tomb.inner ? t?.record !== undefined : t !== undefined }
       if (path === w.readThrows || path === w.readHangs) return true
       if (path.endsWith('/executors.json') || path.endsWith('/retired.json')) return w.files?.[path] !== undefined
       return path.endsWith('models_cache.json') ? w.cache !== false : w.files?.[path] !== undefined || Boolean(w.definition)
@@ -103,6 +152,13 @@ function world(w: World = {}) {
     stat: async (path, options) => {
       fsTouches.push(path)
       fsStats.push({ path, resolve: options?.resolve })
+      const slot = slotPath(path)
+      if (slot) return { kind: slot.kind === 'lock' ? 'dir' : 'file', size: 0, mtimeMs: slot.kind === 'lock' ? slotLocks.get(slot.n) ?? 0 : 0, isLink: false }
+      const tomb = slotTombstonePath(path)
+      if (tomb && !tomb.inner) {
+        const t = slotTombstones.get(tomb.key)
+        if (t) return { kind: 'dir', size: 0, mtimeMs: t.mtime, isLink: false }
+      }
       const rooted = path === '/workspace' || path.startsWith('/workspace/') ||
         Object.keys(w.pathGitRoots ?? {}).some((root) => path === root || path.startsWith(`${root.replace(/\/+$/, '')}/`)) ||
         Object.values(w.pathRealpaths ?? {}).some((target) => path === target || path.startsWith(`${target.replace(/\/+$/, '')}/`)) ||
@@ -147,6 +203,12 @@ function world(w: World = {}) {
       read: async (path: string) => {
         fsTouches.push(path)
         fsReads.push(path)
+        const slot = slotPath(path)
+        if (slot) return slotRecords.get(slot.n) ?? ''
+        const inner = slotInnerRecordPath(path)
+        if (inner !== undefined) return slotInnerRecords.get(inner) ?? ''
+        const tomb = slotTombstonePath(path)
+        if (tomb?.inner) return slotTombstones.get(tomb.key)?.record ?? ''
         if (path === w.readThrows) throw new Error('EISDIR: illegal operation on a directory')
         if (path === w.readHangs) return new Promise<never>(() => {})
         return path === '/token' ? 'test-token' : path.endsWith('models_cache.json') ? CACHE : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
@@ -155,8 +217,101 @@ function world(w: World = {}) {
     process: { run: async (argv: string[], init?: { stdin?: string; env?: Record<string, string>; timeoutMs?: number }) => {
       calls.push({ argv, stdin: init?.stdin, env: init?.env, timeoutMs: init?.timeoutMs })
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
+      // A gate holds one matching call until the test releases it, so two sessions interleave at a chosen step.
+      const gateIndex = (w.slotGates ?? []).findIndex((g, i) => !slotGateUsed.has(i) && g.match(argv))
+      if (gateIndex !== -1) {
+        slotGateUsed.add(gateIndex)
+        slotGateHits.push(gateIndex)
+        await w.slotGates![gateIndex].gate
+      }
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
-      if (argv[0] === 'tee') { if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 } }
+      if (argv[0] === 'tee') {
+        const inner = slotInnerRecordPath(argv[1] ?? '')
+        if (inner !== undefined) {
+          slotWrites.push({ slot: inner, text: init?.stdin ?? '' })
+          const failed = w.slotWriteFailures?.includes(slotWrites.length) ?? false
+          if (!failed && (w.teeExit ?? 0) === 0) slotInnerRecords.set(inner, init?.stdin ?? '')
+          return { ...RAN, exitCode: failed ? 1 : w.teeExit ?? 0 }
+        }
+        const slot = slotPath(argv[1] ?? '')
+        if (slot?.kind === 'json') {
+          slotWrites.push({ slot: slot.n, text: init?.stdin ?? '' })
+          const failed = w.slotWriteFailures?.includes(slotWrites.length) ?? false
+          if (!failed && (w.teeExit ?? 0) === 0) slotRecords.set(slot.n, init?.stdin ?? '')
+          return { ...RAN, exitCode: failed ? 1 : w.teeExit ?? 0 }
+        }
+        if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 }
+      }
+      // A ZCode slot claim is the atomic `mkdir` of the slot's lock: it fails while any session holds it.
+      if (argv[0] === 'mkdir') {
+        const marker = slotMarkerPath(argv[1] ?? '')
+        if (marker) {
+          if (slotJobMarkers.has(marker.n)) return { ...RAN, exitCode: 1, stderr: 'File exists' }
+          slotJobMarkers.set(marker.n, marker.job)
+          slotLocks.set(marker.n, clockNow)
+          return { ...RAN }
+        }
+        const slot = slotPath(argv[1] ?? '')
+        if (slot?.kind !== 'lock') return { ...RAN }
+        if (w.slotMkdirRaces?.includes(slot.n) && !slotMkdirRaceUsed.has(slot.n)) {
+          slotMkdirRaceUsed.add(slot.n)
+          slotLocks.set(slot.n, clockNow)
+          return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
+        }
+        if (slotLocks.has(slot.n)) return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
+        slotLocks.set(slot.n, clockNow)
+        return { ...RAN }
+      }
+      // A reclaim rename is atomic: it succeeds only while the source exists and the target does not, and it carries
+      // the lock's mtime, inner record and marker into the tombstone (or back out of it on a restore).
+      if (argv[0] === 'mv') {
+        const source = argv[1] ?? ''
+        const target = argv[2] ?? ''
+        const fromLock = slotPath(source)
+        // A fresh claim installed between the stale judgement and the rename, before the rename takes the source.
+        const install = fromLock?.kind === 'lock' ? w.slotMvInstalls?.[fromLock.n] : undefined
+        if (install !== undefined && fromLock?.kind === 'lock' && !slotMvInstallUsed.has(fromLock.n)) {
+          slotMvInstallUsed.add(fromLock.n)
+          slotLocks.set(fromLock.n, install.mtime)
+          slotInnerRecords.set(fromLock.n, JSON.stringify(install.record))
+        }
+        const toTomb = slotTombstonePath(target)
+        const fromTomb = slotTombstonePath(source)
+        const toLock = slotPath(target)
+        let exitCode = 1
+        if (fromLock?.kind === 'lock' && toTomb && !toTomb.inner && toTomb.n === fromLock.n && slotLocks.has(fromLock.n) && !slotTombstones.has(toTomb.key)) {
+          slotTombstones.set(toTomb.key, { n: fromLock.n, mtime: slotLocks.get(fromLock.n)!, record: slotInnerRecords.get(fromLock.n), marker: slotJobMarkers.get(fromLock.n) })
+          slotLocks.delete(fromLock.n)
+          slotInnerRecords.delete(fromLock.n)
+          slotJobMarkers.delete(fromLock.n)
+          exitCode = 0
+        } else if (fromTomb && !fromTomb.inner && toLock?.kind === 'lock' && toLock.n === fromTomb.n && slotTombstones.has(fromTomb.key) && !slotLocks.has(toLock.n)) {
+          const t = slotTombstones.get(fromTomb.key)!
+          slotLocks.set(toLock.n, t.mtime)
+          if (t.record !== undefined) slotInnerRecords.set(toLock.n, t.record)
+          if (t.marker !== undefined) slotJobMarkers.set(toLock.n, t.marker)
+          slotTombstones.delete(fromTomb.key)
+          exitCode = 0
+        }
+        slotMvs.push({ source, target, exitCode })
+        return { ...RAN, exitCode }
+      }
+      if (argv[0] === 'rm') {
+        for (const target of argv.slice(1)) {
+          const slot = slotPath(target)
+          if (slot?.kind === 'lock') { slotLocks.delete(slot.n); slotJobMarkers.delete(slot.n); slotInnerRecords.delete(slot.n) }
+          if (slot?.kind === 'json') slotRecords.delete(slot.n)
+          const tomb = slotTombstonePath(target)
+          if (tomb && !tomb.inner) slotTombstones.delete(tomb.key)
+        }
+        return { ...RAN }
+      }
+      if (argv[0] === 'find') {
+        const lock = slotPath(argv[1] ?? '')
+        const tomb = slotTombstonePath(argv[1] ?? '')
+        const job = lock?.kind === 'lock' ? slotJobMarkers.get(lock.n) : tomb && !tomb.inner ? slotTombstones.get(tomb.key)?.marker : undefined
+        return { ...RAN, stdout: job ? `${argv[1]}/running-${job}\n` : '' }
+      }
       if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : `/tmp/final-${++outputFileCount}` }
       if (argv[0] === 'realpath') {
         const path = argv[1]
@@ -214,10 +369,21 @@ function world(w: World = {}) {
       }
       if (argv[0] === 'zcode-job') {
         if (w.zcodeThrows) throw new Error('dispatch failed')
-        if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
+        if (argv[1] === 'status') {
+          const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }
+          if (w.slotReplaceDuringStatus && !slotReplaceDuringStatusApplied) {
+            const { slot, record, lockMtime } = w.slotReplaceDuringStatus
+            slotRecords.set(slot, JSON.stringify(record))
+            if (lockMtime !== undefined) slotLocks.set(slot, lockMtime)
+            slotReplaceDuringStatusApplied = true
+          }
+          return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) }
+        }
         const run = w.sandboxRuns?.[argv[2] === '--tool' ? argv[3] : 'zcode']
         if (run) return { ...RAN, exitCode: run.exit, stdout: run.output }
-        return { ...RAN, exitCode: w.zcodeExit ?? 0, stdout: w.zcodeOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.zcodeTruncated ?? false }
+        // A plain zcode start names the next job in the queue, so two dispatches in one world carry distinct jobs.
+        const named = argv[2] !== '--tool' ? w.zcodeJobs?.[zcodeStarts++] : undefined
+        return { ...RAN, exitCode: w.zcodeExit ?? 0, stdout: named ? `DONE|${named}|${PR.html_url}\n` : w.zcodeOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.zcodeTruncated ?? false }
       }
       return RAN
     } },
@@ -328,6 +494,7 @@ function world(w: World = {}) {
     }
   }
   return { agentSpawns, submitted, appended, spawned, killed, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
+    slotLocks, slotRecords, slotWrites, slotInnerRecords, slotMvs, slotGateHits,
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -3322,6 +3489,34 @@ describe('sandbox job outcomes', () => {
     expect(recentFailures(outcomes, 'zcode', 'owner/project', 101 * HOUR)).toBe(false)
   })
 
+  test('the account-wide ZCode slot cap is two', () => {
+    expect(DEFAULT_ZCODE_SLOT_CAP).toBe(2)
+  })
+  test('a slot record parses only a slot within the cap, a finite stamp, a well-formed job and a non-empty session', () => {
+    expect(parseSlotRecord({ slot: 1, claimed_ms: NOW }, 2)).toEqual({ slot: 1, claimed_ms: NOW })
+    expect(parseSlotRecord({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' }, 2)).toEqual({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' })
+    for (const bad of [undefined, null, 'record', 3, {}, { slot: 3, claimed_ms: NOW }, { slot: 0, claimed_ms: NOW }, { slot: 1 }, { slot: 1, claimed_ms: 'now' }, { slot: 1, claimed_ms: Number.NaN },
+      { slot: 1, job: 'j-nothex', claimed_ms: NOW }, { slot: 1, job: 7, claimed_ms: NOW }, { slot: 1, claimed_ms: NOW, session: '' }, { slot: 1, claimed_ms: NOW, session: 9 }]) {
+      expect(parseSlotRecord(bad, 2)).toBeUndefined()
+    }
+  })
+  test('slotIsStale frees an ended job, an unconfirmed lease past ten minutes, and any record past six hours', () => {
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'cancelled' })).toBe(true)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'pr_opened', duration_ms: MIN })).toBe(true)
+    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN - 1 }, NOW, undefined)).toBe(true)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR - 1 }, NOW, undefined)).toBe(true)
+    expect(slotIsStale({ slot: 2, claimed_ms: Number.NaN }, NOW, undefined)).toBe(true)
+  })
+  test('slotSummary counts busy slots within the cap and names each with its job, else unconfirmed', () => {
+    expect(slotSummary([], 2)).toBe('zcode slots 0/2 busy')
+    expect(slotSummary([{ slot: 1, job: job(1), claimed_ms: NOW }], 2)).toBe(`zcode slots 1/2 busy (slot 1: ${job(1)})`)
+    expect(slotSummary([{ slot: 2, claimed_ms: NOW }, { slot: 1, job: job(2), claimed_ms: NOW }], 2)).toBe(`zcode slots 2/2 busy (slot 1: ${job(2)}, slot 2: unconfirmed)`)
+    expect(slotSummary([{ slot: 3, claimed_ms: NOW }], 2)).toBe('zcode slots 0/2 busy')
+  })
+
   test('the route event names the job, repository, executor and start of a sandbox placement', async () => {
     const w = world({ quota: 1, now: NOW })
     await w.agent(coding)
@@ -3413,6 +3608,245 @@ describe('sandbox job outcomes', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', skipped: { qwen: 'not_installed', zcode: 'recent_failures' } })
     const other = world({ quota: 1, now: NOW, logTail: [ended(1, 'no_commit', NOW - MIN, 'owner/other'), ended(2, 'refused', NOW - MIN, 'owner/other')] })
     expect(text(await other.agent(coding))).toContain('[routed: Qwen sandbox')
+  })
+})
+
+describe('zcode slot cap', () => {
+  const HOUR = 3_600_000
+  const MIN = 60_000
+  const NOW = 100 * HOUR + 10 * MIN
+  const job = (n: number) => `j-${String(n).padStart(16, '0')}`
+  const slotPath = (n: number, kind: 'lock' | 'json') => `/home/test/.claude/state/zcode-slots/slot-${n}.${kind}`
+  const qwenRefuses = { 'opencode-qwen': { exit: 0, output: 'repository not approved\n' } }
+  // Only the plain zcode starts: the qwen and opencode dispatches are `--tool` starts, not slot claims.
+  const starts = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'start' && c.argv[2] !== '--tool')
+  const statusReads = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'status')
+  const slotRecord = (w: ReturnType<typeof world>, n: number): Record<string, unknown> | undefined => { const raw = w.slotInnerRecords.get(n) ?? w.slotRecords.get(n); return raw === undefined ? undefined : JSON.parse(raw) }
+
+  test('two zcode dispatches hold both slots and a third spawn never starts, falling through with the occupancy in its reason', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(1), job(2)] })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(1) })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'zcode', slots: `zcode slots 1/2 busy (slot 1: ${job(1)})` })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(2)
+    expect(slotRecord(w, 2)).toEqual({ slot: 2, claimed_ms: NOW, job: job(2) })
+    const third = await w.agent(coding)
+    expect(starts(w)).toHaveLength(2)
+    expect(text(third)).toContain('[routed: OpenCode Go sandbox')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', fell_through_from: ['qwen', 'zcode'] })
+    expect(routeEvents(w).at(-1).reasons.zcode).toMatch(/^zcode slots full: zcode slots 2\/2 busy/)
+    expect(routeEvents(w).at(-1).slots).toBe(`zcode slots 2/2 busy (slot 1: ${job(1)}, slot 2: ${job(2)})`)
+  })
+  test('a slot whose job has ended is freed and reclaimed by the next zcode spawn', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(9)],
+      slotLocks: [1], slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'other-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' } } })
+    await w.agent(coding)
+    expect(statusReads(w).map((c) => c.argv[2])).toEqual([job(3)])
+    // The reclaim renames the lock to a tombstone and removes only the tombstone, the legacy record leaving with it.
+    const freed = w.calls.find((c) => c.argv[0] === 'rm' && c.argv.includes(slotPath(1, 'json')))
+    expect(freed?.argv.some((t) => /slot-1\.lock\.stale-/.test(String(t)))).toBe(true)
+    expect(w.calls.some((c) => c.argv[0] === 'rm' && c.argv.includes(slotPath(1, 'lock')))).toBe(false)
+    expect(starts(w)).toHaveLength(1)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(9) })
+  })
+  test('a slot with no job is freed once its ten-minute lease passes, and a younger lease is kept', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(4)],
+      slotLocks: [1, 2], slotRecords: { 1: { slot: 1, claimed_ms: NOW - 11 * MIN }, 2: { slot: 2, claimed_ms: NOW - 9 * MIN, session: 'other-session' } } })
+    await w.agent(coding)
+    expect(statusReads(w)).toEqual([])
+    expect(starts(w)).toHaveLength(1)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(4) })
+    expect(slotRecord(w, 2)).toEqual({ slot: 2, claimed_ms: NOW - 9 * MIN, session: 'other-session' })
+    expect(w.slotLocks.has(2)).toBe(true)
+  })
+  test('a stale slot whose record changes before cleanup stays held', async () => {
+    const replacement = { slot: 1, job: job(4), claimed_ms: NOW, session: 'new-session' }
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(9)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 5 * MIN },
+      slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'old-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' } }, slotReplaceDuringStatus: { slot: 1, record: replacement } })
+    await w.agent(coding)
+    expect(w.slotLocks.has(1)).toBe(true)
+    expect(slotRecord(w, 1)).toEqual(replacement)
+    expect(w.calls.some((c) => c.argv[0] === 'rm' && c.argv.includes(slotPath(1, 'lock')))).toBe(false)
+    expect(starts(w)).toHaveLength(1)
+  })
+  test('two sessions judging one slot stale from the same snapshot win one rename between them and never exceed the cap', async () => {
+    let releaseMv!: () => void
+    let releaseMkdir!: () => void
+    const mvGate = new Promise<void>((resolve) => { releaseMv = resolve })
+    const mkdirGate = new Promise<void>((resolve) => { releaseMkdir = resolve })
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(5)],
+      slotLocks: [1, 2], slotLockTimes: { 1: NOW - 5 * MIN, 2: NOW },
+      slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'old-session' }, 2: { slot: 2, job: job(2), claimed_ms: NOW, session: 'other-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' }, [job(2)]: { state: 'running', end: '' } },
+      slotGates: [
+        { match: (argv) => argv[0] === 'mv' && argv[1] === slotPath(1, 'lock'), gate: mvGate },
+        { match: (argv) => argv[0] === 'mkdir' && argv[1] === slotPath(1, 'lock'), gate: mkdirGate },
+      ] })
+    // The foreground session reaches the rename and waits; the background session runs the same claim unqueued, so
+    // both judge slot 1 stale from the same snapshot before either rename lands.
+    const first = w.agent(coding)
+    for (let i = 0; i < 5000 && w.slotGateHits.length < 1; i++) await Promise.resolve()
+    const second = w.agent({ ...coding, run_in_background: true })
+    for (let i = 0; i < 5000 && w.slotGateHits.length < 2; i++) await Promise.resolve()
+    // The second session owns the rename and stands at its claim; the first one's rename now finds the source gone.
+    releaseMv()
+    // Without the rename step the interleaving never forms; let both sessions run so the assertions answer.
+    if (w.slotGateHits.length < 2) releaseMkdir()
+    await first
+    releaseMkdir()
+    for (let i = 0; i < 5000 && w.submitted.length === 0; i++) await Promise.resolve()
+    await second
+    const renames = w.slotMvs.filter((m) => m.source === slotPath(1, 'lock'))
+    expect(renames).toHaveLength(2)
+    expect(renames.filter((m) => m.exitCode === 0)).toHaveLength(1)
+    expect(starts(w)).toHaveLength(1)
+    expect(w.slotLocks.size).toBeLessThanOrEqual(DEFAULT_ZCODE_SLOT_CAP)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(5) })
+    expect(routeEvents(w).some((ev) => String(ev.reasons?.zcode ?? '').startsWith('zcode slots full'))).toBe(true)
+  })
+  test('a fresh claim installed between the stale judgement and the cleanup is restored, never deleted', async () => {
+    const fresh = { slot: 1, job: job(9), claimed_ms: NOW, session: 'fresh-session' }
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses,
+      slotLocks: [1, 2], slotLockTimes: { 1: NOW - 5 * MIN, 2: NOW },
+      slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'old-session' }, 2: { slot: 2, job: job(2), claimed_ms: NOW, session: 'other-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' }, [job(2)]: { state: 'running', end: '' } },
+      slotMvInstalls: { 1: { record: fresh, mtime: NOW } } })
+    await w.agent(coding)
+    // The winner's rename carries the fresh claim into the tombstone; the mtime check detects it and puts it back.
+    expect(starts(w)).toHaveLength(0)
+    expect(w.slotLocks.has(1)).toBe(true)
+    expect(w.slotLocks.get(1)).toBe(NOW)
+    expect(w.slotInnerRecords.get(1)).toBe(JSON.stringify(fresh))
+    expect(slotRecord(w, 1)).toEqual(fresh)
+    expect(w.slotMvs.some((m) => m.exitCode === 0 && m.target === slotPath(1, 'lock') && /slot-1\.lock\.stale-/.test(m.source))).toBe(true)
+    expect(w.calls.some((c) => c.argv[0] === 'rm' && c.argv.some((t) => String(t).includes('slot-1')))).toBe(false)
+    expect(w.slotRecords.get(1)).toBe(JSON.stringify({ slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'old-session' }))
+  })
+  test('the record lives inside the lock, moves with the reclaim rename, and a legacy top-level record is still read', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(1), job(2)],
+      jobStatus: { [job(1)]: { end: 'no_commit' } } })
+    await w.agent(coding)
+    // The claim names its record inside the lock; no top-level record is written.
+    expect(w.calls.some((c) => c.argv[0] === 'tee' && c.argv[1] === `${slotPath(1, 'lock')}/record.json`)).toBe(true)
+    expect(w.slotInnerRecords.get(1)).toBe(JSON.stringify({ slot: 1, claimed_ms: NOW, job: job(1) }))
+    expect(w.slotRecords.size).toBe(0)
+    // The ended job frees the slot: the rename carries the record with the lock, and only the tombstone is removed.
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(2)
+    expect(w.slotMvs.filter((m) => m.source === slotPath(1, 'lock') && m.exitCode === 0)).toHaveLength(1)
+    const removed = w.calls.find((c) => c.argv[0] === 'rm')
+    expect(removed).toBeDefined()
+    expect(removed!.argv.slice(2).every((t) => /slot-1\.lock\.stale-/.test(String(t)))).toBe(true)
+    expect(w.slotRecords.size).toBe(0)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(2) })
+
+    // A legacy top-level record beside a lock without an inner record is still read, and leaves with its own tombstone.
+    const legacy = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(7)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 5 * MIN },
+      slotRecords: { 1: { slot: 1, job: job(3), claimed_ms: NOW - 5 * MIN, session: 'legacy-session' } },
+      jobStatus: { [job(3)]: { end: 'no_commit' } } })
+    await legacy.agent(coding)
+    expect(statusReads(legacy).map((c) => c.argv[2])).toEqual([job(3)])
+    const freed = legacy.calls.find((c) => c.argv[0] === 'rm' && c.argv.includes(slotPath(1, 'json')))
+    expect(freed).toBeDefined()
+    expect(freed!.argv.some((t) => /slot-1\.lock\.stale-/.test(String(t)))).toBe(true)
+    expect(freed!.argv.includes(slotPath(1, 'lock'))).toBe(false)
+    expect(legacy.slotRecords.has(1)).toBe(false)
+    expect(slotRecord(legacy, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(7) })
+  })
+  test('a corrupt slot record uses the unnamed-lock lease', async () => {
+    const stale = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(7)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 11 * MIN }, slotRecordRaw: { 1: '{' } })
+    await stale.agent(coding)
+    expect(starts(stale)).toHaveLength(1)
+    expect(slotRecord(stale, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(7) })
+
+    const young = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(8)],
+      slotLocks: [1], slotLockTimes: { 1: NOW - 9 * MIN }, slotRecordRaw: { 1: '' } })
+    await young.agent(coding)
+    expect(starts(young)).toHaveLength(1)
+    expect(young.slotLocks.has(1)).toBe(true)
+    expect(young.slotRecords.get(1)).toBe('')
+    expect(slotRecord(young, 2)).toEqual({ slot: 2, claimed_ms: NOW, job: job(8) })
+  })
+  test('a job marker holds a confirmed job after both record writes fail', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(12)],
+      slotLocks: [2], slotRecords: { 2: { slot: 2, job: job(13), claimed_ms: NOW } },
+      slotWriteFailures: [2, 3], jobStatus: { [job(12)]: { state: 'running', end: '' }, [job(13)]: { state: 'running', end: '' } } })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW })
+    w.setNow(NOW + 11 * MIN)
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(w.slotLocks.has(1)).toBe(true)
+    expect(routeEvents(w).at(-1)?.reasons.zcode).toMatch(/^zcode slots full: zcode slots 2\/2 busy/)
+  })
+  test('an unknown clock refuses a ZCode slot claim', async () => {
+    const w = world({ quota: 1, clockThrows: true, sandboxRuns: qwenRefuses })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(0)
+    expect(w.slotLocks.size).toBe(0)
+    expect(routeEvents(w).at(-1)?.reasons.zcode).toBe('zcode slots unavailable: clock unknown')
+  })
+  test('a lock acquired by another session appears as unconfirmed in the occupancy summary', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, zcodeJobs: [job(14)], slotMkdirRaces: [1] })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(routeEvents(w).at(-1)?.slots).toBe(`zcode slots 2/2 busy (slot 1: unconfirmed, slot 2: ${job(14)})`)
+  })
+  test('a dispatch answer carrying the 1302 rate-limit code releases the slot at once and falls through', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: {
+      'opencode-qwen': { exit: 0, output: 'repository not approved\n' },
+      zcode: { exit: 1, output: 'FAIL|error 1302: the account job limit is reached\n' },
+      opencode: { exit: 0, output: `DONE|${job(5)}|${PR.html_url}\n` },
+    } })
+    const answer = await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(text(answer)).toContain('[routed: OpenCode Go sandbox')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', fell_through_from: ['qwen', 'zcode'] })
+    expect(routeEvents(w).at(-1).reasons.zcode).toBe('zcode rate limited (1302): zcode slots 0/2 busy')
+    expect(routeEvents(w).at(-1).slots).toBe('zcode slots 0/2 busy')
+    expect(w.slotLocks.has(1)).toBe(false)
+    expect(slotRecord(w, 1)).toBeUndefined()
+    // The freed slot serves the next spawn at once: another claim and another start.
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(2)
+    expect(w.slotLocks.has(1)).toBe(false)
+    expect(slotRecord(w, 1)).toBeUndefined()
+  })
+  test('a dispatcher refusal with no job releases the slot and falls through', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: {
+      'opencode-qwen': { exit: 0, output: 'repository not approved\n' },
+      zcode: { exit: 0, output: 'repository not approved\n' },
+      opencode: { exit: 0, output: `DONE|${job(6)}|${PR.html_url}\n` },
+    } })
+    await w.agent(coding)
+    expect(starts(w)).toHaveLength(1)
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', fell_through_from: ['qwen', 'zcode'] })
+    expect(routeEvents(w).at(-1).reasons.zcode).toBe('refused: repository not approved')
+    expect(routeEvents(w).at(-1).slots).toBe('zcode slots 0/2 busy')
+    expect(w.slotLocks.has(1)).toBe(false)
+    expect(slotRecord(w, 1)).toBeUndefined()
+  })
+  test('the route event of a zcode route carries the slot occupancy', async () => {
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses })
+    await w.agent(coding)
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'zcode', slots: 'zcode slots 1/2 busy (slot 1: j-0123456789abcdef)' })
+  })
+  test('a non-zcode sandbox tool never touches the slot files', async () => {
+    const w = world({ quota: 1, now: NOW, env: { AGENT_ROUTE_ZCODE_TOOLS: 'opencode' } })
+    expect(text(await w.agent(coding))).toContain('[routed: OpenCode Go sandbox')
+    expect(w.calls.filter((c) => c.argv[0] === 'zcode-job' && c.argv[1] === 'start').map((c) => c.argv[3])).toEqual(['opencode'])
+    expect(w.calls.some((c) => c.argv[0] === 'mkdir' || c.argv[0] === 'rm' || (c.argv[0] === 'tee' && String(c.argv[1]).includes('zcode-slots')))).toBe(false)
+    expect(w.slotLocks.size).toBe(0)
+    expect(w.slotRecords.size).toBe(0)
+    expect(w.fsTouches.some((p) => p.includes('zcode-slots'))).toBe(false)
   })
 })
 

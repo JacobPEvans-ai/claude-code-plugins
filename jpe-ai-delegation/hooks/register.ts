@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, DEFAULT_ZCODE_SLOT_CAP, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ZCODE_SLOT_LEASE_MS, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSlotRecord, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, slotIsStale, slotSummary, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
-import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
+import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, SlotRecord, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
 
@@ -96,6 +96,11 @@ const JOB_STATUS_BUDGET_MS = 3_000
 const JOB_STATUS_TIMEOUT_MS = 15_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
+// ZCode answers to one account-wide pair of concurrent jobs, and a third start is refused upstream with the
+// rate-limit code 1302. Slot locks under the shared home state carry that cap across every session, so a full fleet
+// falls through to the next executor instead of spending the attempt.
+const ZCODE_SLOT_STATE = '.claude/state/zcode-slots'
+const ZCODE_RATE_LIMITED = /\b1302\b/
 let routeTelemetryFailureLogged = false
 const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to eligible executors ranked by usage pace. Qwen, ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network access [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox. No Agent spawn ever runs on a Claude model; if no eligible non-Claude executor answers, the spawn is refused. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
 
@@ -978,12 +983,239 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
   return [...history.outcomes, ...await logOutcomes($, ended)]
 }
 
+// One ZCode slot claim attempt: the claimed slot with its state directory and the reconciled records when a slot was
+// won, or the occupancy summary with, for a broken state directory, why no slot could be claimed.
+type SlotClaim =
+  | { claimed: true; slot: number; dir: string; records: SlotRecord[]; summary: string }
+  | { claimed: false; summary: string; failure?: string }
+
+// The hook's session, when the engine names one, bounded for a slot record's session field. A session that cannot be
+// read leaves the field out.
+async function sessionMarker($: Engine): Promise<string | undefined> {
+  try {
+    const value = await $.session.id()
+    return typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// A confirmed job marker lives inside its lock when the JSON record cannot be updated.
+async function confirmedSlotJob($: Engine, lock: string): Promise<string | undefined> {
+  const found = await $.process.run(['find', lock, '-type', 'd', '-name', 'running-*', '-prune', '-print'], { timeoutMs: LOG_TIMEOUT_MS })
+  if (found.exitCode !== 0 || found.isStdoutTruncated === true) throw new Error('confirmed slot marker could not be read')
+  const jobs = found.stdout.split('\n').filter(Boolean).map((path) => path.match(/\/running-(j-[0-9a-f]{16})$/)?.[1]).filter((job): job is string => job !== undefined)
+  if (jobs.length > 1) throw new Error('multiple confirmed slot markers were found')
+  return jobs[0]
+}
+
+// One occupancy view of the slot state: the parsed records by slot, the locks on disk, the raw inner and legacy record
+// texts, the lock mtimes and the confirmed job markers, so a reclaim can verify a tombstone against what it judged.
+type SlotSnapshot = {
+  records: Map<number, SlotRecord>
+  locks: Set<number>
+  rawRecords: Map<number, string>
+  innerRecords: Map<number, string>
+  lockMtimes: Map<number, number | undefined>
+  markers: Map<number, string | undefined>
+}
+
+// The slot records and lock directories now on disk under dir, by slot number. A record lives inside its lock as
+// record.json, so a reclaim rename carries it; a lock without one falls back to the legacy top-level file an older
+// claim left. Malformed JSON is an unnamed lock, and a read failure propagates so no claim follows without a complete
+// occupancy view.
+async function readSlotRecords($: Engine, dir: string, cap: number): Promise<SlotSnapshot> {
+  const records = new Map<number, SlotRecord>()
+  const locks = new Set<number>()
+  const rawRecords = new Map<number, string>()
+  const innerRecords = new Map<number, string>()
+  const lockMtimes = new Map<number, number | undefined>()
+  const markers = new Map<number, string | undefined>()
+  for (let n = 1; n <= cap; n++) {
+    const lock = `${dir}/slot-${n}.lock`
+    if (!(await $.fs.exists(lock))) continue
+    locks.add(n)
+    const meta = (await $.fs.stat(lock, { resolve: false })) as { mtimeMs?: unknown } | undefined
+    lockMtimes.set(n, typeof meta?.mtimeMs === 'number' && Number.isFinite(meta.mtimeMs) ? meta.mtimeMs : undefined)
+    let record: SlotRecord | undefined
+    const inner = `${lock}/record.json`
+    const legacy = `${dir}/slot-${n}.json`
+    const file = (await $.fs.exists(inner)) ? inner : (await $.fs.exists(legacy)) ? legacy : undefined
+    if (file !== undefined) {
+      const raw = (await $.fs.read(file)) as string
+      if (file === inner) innerRecords.set(n, raw)
+      else rawRecords.set(n, raw)
+      try {
+        record = parseSlotRecord(JSON.parse(raw), cap)
+      } catch {
+        // Invalid or empty JSON follows the unnamed-lock lease below.
+      }
+    }
+    const markerJob = await confirmedSlotJob($, lock)
+    markers.set(n, markerJob)
+    if (markerJob) record = { ...(record ?? { slot: n, claimed_ms: lockMtimes.get(n) ?? 0 }), slot: n, job: markerJob }
+    if (record) records.set(n, { ...record, slot: n })
+  }
+  return { records, locks, rawRecords, innerRecords, lockMtimes, markers }
+}
+
+// True when a claimed slot names no readable record and its lock is older than the unconfirmed lease, so a session
+// that died between claiming and naming its record cannot hold the slot forever. An unreadable lock stays.
+async function unnamedLockIsStale($: Engine, lock: string, nowMs: number): Promise<boolean> {
+  try {
+    const meta = (await $.fs.stat(lock, { resolve: false })) as { mtimeMs?: unknown } | undefined
+    return typeof meta?.mtimeMs === 'number' && Number.isFinite(meta.mtimeMs) && nowMs - meta.mtimeMs > ZCODE_SLOT_LEASE_MS
+  } catch {
+    return false
+  }
+}
+
+// A tombstone suffix this reclaim attempt owns: the wall clock, the session marker when known and a per-process
+// counter, so two sessions never rename a slot onto one tombstone name.
+let slotTombstoneCount = 0
+function slotTombstoneSuffix(session: string | undefined): string {
+  slotTombstoneCount += 1
+  const tag = session === undefined ? '' : `-${session.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24)}`
+  return `stale-${Date.now().toString(36)}${tag}-${slotTombstoneCount.toString(36)}`
+}
+
+// True when the tombstone still holds exactly the lock the snapshot judged: its mtime, its running-<job> marker, the
+// record inside it and the legacy record beside the slot all match the snapshot. A claim that arrived between the
+// judgement and the rename shows up as a difference, so the tombstone goes back instead of being removed.
+async function tombstoneIsSnapshot($: Engine, dir: string, n: number, tombstone: string, snapshot: SlotSnapshot): Promise<boolean> {
+  const mtime = snapshot.lockMtimes.get(n)
+  if (mtime === undefined) return false
+  try {
+    const meta = (await $.fs.stat(tombstone, { resolve: false })) as { mtimeMs?: unknown } | undefined
+    if (typeof meta?.mtimeMs !== 'number' || !Number.isFinite(meta.mtimeMs) || meta.mtimeMs !== mtime) return false
+    if (await confirmedSlotJob($, tombstone) !== snapshot.markers.get(n)) return false
+    const inner = `${tombstone}/record.json`
+    const innerRaw = (await $.fs.exists(inner)) ? (await $.fs.read(inner)) as string : undefined
+    if (innerRaw !== snapshot.innerRecords.get(n)) return false
+    const legacy = `${dir}/slot-${n}.json`
+    const legacyRaw = (await $.fs.exists(legacy)) ? (await $.fs.read(legacy)) as string : undefined
+    return legacyRaw === snapshot.rawRecords.get(n)
+  } catch {
+    return false
+  }
+}
+
+// The slot record JSON written inside the claim's lock, so a reclaim rename carries it; true when the write answered.
+async function writeSlotRecord($: Engine, claim: SlotClaim & { claimed: true }, record: SlotRecord): Promise<boolean> {
+  try {
+    const written = await $.process.run(['tee', `${claim.dir}/slot-${claim.slot}.lock/record.json`], { stdin: JSON.stringify(record), timeoutMs: LOG_TIMEOUT_MS })
+    return written.exitCode === 0
+  } catch {
+    return false
+  }
+}
+
+// An atomic marker keeps a confirmed job visible to later claimants when both JSON writes fail.
+async function markSlotJob($: Engine, claim: SlotClaim & { claimed: true }, job: string): Promise<boolean> {
+  const marker = `${claim.dir}/slot-${claim.slot}.lock/running-${job}`
+  try {
+    const created = await $.process.run(['mkdir', marker], { timeoutMs: LOG_TIMEOUT_MS })
+    if (created.exitCode === 0) return true
+  } catch {
+    return (await confirmedSlotJob($, `${claim.dir}/slot-${claim.slot}.lock`).catch(() => undefined)) === job
+  }
+  return (await confirmedSlotJob($, `${claim.dir}/slot-${claim.slot}.lock`).catch(() => undefined)) === job
+}
+
+// The claim's own lock removed, its record and marker inside it, so the next dispatch on any session can claim it.
+async function releaseZcodeSlot($: Engine, claim: SlotClaim & { claimed: true }): Promise<void> {
+  await $.process.run(['rm', '-rf', `${claim.dir}/slot-${claim.slot}.lock`], { timeoutMs: LOG_TIMEOUT_MS })
+}
+
+// The claim's records and summary with the job the dispatcher named. A second failed JSON write leaves an atomic job
+// marker in the lock, so later claimants check the dispatcher's status instead of freeing the ten-minute lease.
+async function nameSlotJob($: Engine, claim: SlotClaim & { claimed: true }, job: string): Promise<SlotClaim & { claimed: true }> {
+  const records = claim.records.map((r) => r.slot === claim.slot ? { ...r, job } : r)
+  const record = records.find((r) => r.slot === claim.slot)!
+  if (!await writeSlotRecord($, claim, record) && !await writeSlotRecord($, claim, record) && !await markSlotJob($, claim, job)) {
+    throw new Error('confirmed job could not be recorded or held')
+  }
+  return { ...claim, records, summary: slotSummary(records, DEFAULT_ZCODE_SLOT_CAP) }
+}
+
+// One claim on one of the account-wide ZCode slots. Ended jobs free through dispatcher status, unconfirmed leases free
+// after ten minutes, and any record frees after six hours. Atomic `mkdir` claims the lock; a stale slot frees only
+// through an atomic rename of its lock to a tombstone this attempt owns, verified against the snapshot before the
+// tombstone alone is removed. A failed initial record write releases the lock, and a failed job record uses a marker
+// inside the lock.
+async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
+  const home = await $.env.get('HOME')
+  const dir = home ? `${home}/${ZCODE_SLOT_STATE}` : ''
+  if (!dir) return { claimed: false, summary: slotSummary([], cap), failure: 'home directory unknown' }
+  const made = await $.process.run(['mkdir', '-p', dir], { timeoutMs: LOG_TIMEOUT_MS })
+  if (made.exitCode !== 0) return { claimed: false, summary: slotSummary([], cap), failure: `the state directory was not created${childDetail(made.stderr)}` }
+  const now = await clockNow($)
+  if (now === null) return { claimed: false, summary: slotSummary([], cap), failure: 'clock unknown' }
+  const session = await sessionMarker($)
+  const snapshot = await readSlotRecords($, dir, cap)
+  const { records, locks, rawRecords, lockMtimes } = snapshot
+  for (let n = 1; n <= cap; n++) {
+    if (!locks.has(n)) continue
+    const record = records.get(n)
+    let stale: boolean
+    if (record === undefined) {
+      stale = await unnamedLockIsStale($, `${dir}/slot-${n}.lock`, now)
+    } else {
+      const state = record.job === undefined ? undefined : await jobStatus($, record.job, JOB_STATUS_BUDGET_MS)
+      stale = slotIsStale(record, now, state)
+    }
+    if (!stale) continue
+    // Reclaim is an atomic ownership transfer: rename the lock to a tombstone only this attempt names. The session
+    // whose rename succeeds owns the removal; any other session's rename fails on the missing source and frees nothing.
+    const lock = `${dir}/slot-${n}.lock`
+    const tombstone = `${lock}.${slotTombstoneSuffix(session)}`
+    const moved = await $.process.run(['mv', lock, tombstone], { timeoutMs: LOG_TIMEOUT_MS })
+    if (moved.exitCode !== 0) continue
+    // The tombstone must still hold the lock the snapshot judged: a claim that arrived in between changes the mtime,
+    // the marker or a record. The tombstone then goes back while the slot stands free, and this pass never claims it.
+    if (!await tombstoneIsSnapshot($, dir, n, tombstone, snapshot)) {
+      if (!await $.fs.exists(lock)) {
+        await $.process.run(['mv', tombstone, lock], { timeoutMs: LOG_TIMEOUT_MS }).catch(() => undefined)
+      }
+      continue
+    }
+    // The rename carries the inner record with the lock, so the removal names only the tombstone; a legacy top-level
+    // record leaves together with its own tombstoned lock, never beside a live one.
+    const targets = [tombstone, ...(rawRecords.has(n) ? [`${dir}/slot-${n}.json`] : [])]
+    const removed = await $.process.run(['rm', '-rf', ...targets], { timeoutMs: LOG_TIMEOUT_MS })
+    if (removed.exitCode !== 0) continue
+    records.delete(n)
+    locks.delete(n)
+    rawRecords.delete(n)
+    lockMtimes.delete(n)
+  }
+  for (let n = 1; n <= cap; n++) {
+    if (locks.has(n)) continue
+    const won = await $.process.run(['mkdir', `${dir}/slot-${n}.lock`], { timeoutMs: LOG_TIMEOUT_MS })
+    if (won.exitCode !== 0) {
+      locks.add(n)
+      records.set(n, { slot: n, claimed_ms: now })
+      continue
+    }
+    const record: SlotRecord = { slot: n, claimed_ms: now, ...(session === undefined ? {} : { session }) }
+    const claim: SlotClaim & { claimed: true } = { claimed: true, slot: n, dir, records: [...records.values()], summary: slotSummary([...records.values(), record], cap) }
+    if (!await writeSlotRecord($, claim, record)) {
+      await releaseZcodeSlot($, claim)
+      return { claimed: false, summary: slotSummary([...records.values()], cap), failure: 'the slot record was not written' }
+    }
+    records.set(n, record)
+    return { ...claim, records: [...records.values()] }
+  }
+  return { claimed: false, summary: slotSummary([...records.values()], cap) }
+}
+
 // No result only before dispatch (zcode-job not installed); after dispatch it returns the PR or a FAIL result. `accepted`
 // is true once the dispatcher's answer names a job, so a FAIL without it means receipt is unverified.
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
-// `reason` is the one line the routing loop records when the rung falls through.
-type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; reason?: string }
+// `reason` is the one line the routing loop records when the rung falls through. `slots` is the ZCode slot occupancy
+// line a zcode dispatch reports, for the route event.
+type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; reason?: string; slots?: string }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
 async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string): Promise<SandboxRun> {
   const started = await clockNow($)
@@ -994,6 +1226,20 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
     return { accepted: false, reason: 'not installed' }
   }
   const name = SANDBOX_NAMES[tool] ?? `${tool} sandbox`
+  // ZCode alone dispatches through the account-wide slots; a failed claim falls through like a full fleet.
+  let claim: SlotClaim | undefined
+  if (tool === 'zcode') {
+    try {
+      claim = await claimZcodeSlot($, DEFAULT_ZCODE_SLOT_CAP)
+    } catch (error) {
+      return { accepted: false, refused: true, reason: boundedReason(`zcode slots unavailable: ${errorCause(error)}`) }
+    }
+    if (!claim.claimed) {
+      return claim.failure === undefined
+        ? { accepted: false, refused: true, slots: claim.summary, reason: boundedReason(`zcode slots full: ${claim.summary}`) }
+        : { accepted: false, refused: true, reason: boundedReason(`zcode slots unavailable: ${claim.failure}`) }
+    }
+  }
   let record: JobRecord | undefined
   let accepted = false
   let answered = false
@@ -1006,8 +1252,22 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
     const line = response.stdout.replace(/\r?\n$/, '')
     const job = response.isStdoutTruncated === true ? undefined : line.match(/^(?:DONE|FAIL)\|(j-[0-9a-f]{16})\|/)?.[1]
     accepted = Boolean(job)
-    if (!job && response.isStdoutTruncated !== true) return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
-    if (job) record = { job, repo, executor, started_ms: started ?? 0 }
+    if (job) {
+      record = { job, repo, executor, started_ms: started ?? 0 }
+      if (claim?.claimed) claim = await nameSlotJob($, claim, job)
+    }
+    if (!job && response.isStdoutTruncated !== true) {
+      // The dispatcher answered and named no job: nothing was submitted, so the slot comes free at once and the next
+      // rung runs. The account-wide rate limit reads 1302.
+      if (claim?.claimed) {
+        await releaseZcodeSlot($, claim)
+        const summary = slotSummary(claim.records.filter((r) => r.slot !== claim.slot), DEFAULT_ZCODE_SLOT_CAP)
+        return ZCODE_RATE_LIMITED.test(line)
+          ? { accepted: false, refused: true, slots: summary, reason: boundedReason(`zcode rate limited (1302): ${summary}`) }
+          : { accepted: false, refused: true, slots: summary, reason: boundedReason(`refused: ${line}`) }
+      }
+      return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
+    }
     const done = line.match(/^DONE\|(j-[0-9a-f]{16})\|(https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+))$/)
     const pullUrl = done?.[2]
     const pullRepository = done?.[3]
@@ -1015,19 +1275,20 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
     if (response.exitCode !== 0 || response.isStdoutTruncated === true || !pullUrl || !pullRepository || !pullNumber || pullRepository.toLowerCase() !== repo.toLowerCase()) {
       // A job still running or with an unreadable end may yet open a PR: never start a duplicate.
       const state = record ? await jobStatus($, record.job, JOB_STATUS_TIMEOUT_MS) : undefined
-      if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
-      if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
+      if (state?.end === 'cancelled') return { accepted, record, state, slots: claim?.summary, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
+      if (state && state.end !== 'pr_opened') return { accepted, record, state, slots: claim?.summary, reason: boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
-      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${record.job}`) }
-      return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
+      if (record && !state) return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${record.job}`) }
+      return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
     const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
-    if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, result: failure(e, `${tool} PR is not open and ready`) }
+    if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} PR is not open and ready`) }
     await logDecision($, `route: coding -> ${name} (leak scan required before merge)`)
-    return { accepted, record, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+    return { accepted, record, slots: claim?.summary, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
   } catch {
-    // A dispatched job may still be running. Do not start a duplicate executor.
-    return { accepted, record, unconfirmed: !answered, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
+    // A dispatched job may still be running. Do not start a duplicate executor; the lease stays until the job ends or
+    // the unconfirmed-lease rule frees it.
+    return { accepted, record, unconfirmed: !answered, slots: claim?.summary, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
   }
 }
 
@@ -1077,6 +1338,7 @@ type RouteEvent = {
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
   retry_after_ms?: number
   error?: string
+  slots?: string
 }
 
 // One line naming every executor that was tried before the one that answered, each with its failure reason.
@@ -1428,6 +1690,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       } else {
         const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
         if (run.record) event.jobs.push(run.record)
+        if (run.slots) event.slots = run.slots
         if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
         if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
         reason = run.reason

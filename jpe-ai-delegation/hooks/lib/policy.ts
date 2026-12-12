@@ -548,6 +548,45 @@ export function recentFailures(outcomes: readonly JobOutcome[], executor: Execut
   return jobCooldownEnd(outcomes, executor, repo, nowMs) !== undefined
 }
 
+// ZCode jobs share one account-wide limit of two concurrent sandboxes; a third start is refused upstream. A dispatch
+// claims a slot through a lock directory under the shared home state and the record inside it names the job once the
+// dispatcher answers, so the cap holds across every session on the machine.
+export const DEFAULT_ZCODE_SLOT_CAP = 2
+// A claimed slot that names no job is an unconfirmed dispatch lease and frees after ten minutes; any record frees
+// after six hours in any case.
+export const ZCODE_SLOT_LEASE_MS = 600_000
+export const ZCODE_SLOT_MAX_AGE_MS = 21_600_000
+// One claimed ZCode slot: the slot number, the job once the dispatcher names one, the claim stamp and the holding
+// session when the engine names one.
+export type SlotRecord = { slot: number; job?: string; claimed_ms: number; session?: string }
+// The record a slot file names, else undefined: a slot within the cap, a finite claim stamp, either no job or one the
+// dispatcher's format names, and an optional non-empty session.
+export function parseSlotRecord(raw: unknown, cap: number): SlotRecord | undefined {
+  const v = raw as SlotRecord
+  if (!v || typeof v !== 'object') return undefined
+  if (!Number.isInteger(v.slot) || v.slot < 1 || v.slot > cap) return undefined
+  if (typeof v.claimed_ms !== 'number' || !Number.isFinite(v.claimed_ms)) return undefined
+  if (v.job !== undefined && (typeof v.job !== 'string' || !JOB_ID.test(v.job))) return undefined
+  if (v.session !== undefined && (typeof v.session !== 'string' || !v.session.trim())) return undefined
+  return { slot: v.slot, ...(v.job === undefined ? {} : { job: v.job }), claimed_ms: v.claimed_ms, ...(v.session === undefined ? {} : { session: v.session }) }
+}
+// True when a claim may be freed: its job has any end (the caller resolves the dispatcher's status), an unconfirmed
+// lease is past ten minutes, or the claim is past six hours whatever it names. A record with no usable stamp is stale,
+// so a corrupt record never holds a slot.
+export function slotIsStale(record: SlotRecord, nowMs: number, state: JobState | undefined): boolean {
+  if (state !== undefined) return true
+  if (!Number.isFinite(record.claimed_ms)) return true
+  if (nowMs - record.claimed_ms > ZCODE_SLOT_MAX_AGE_MS) return true
+  return record.job === undefined && nowMs - record.claimed_ms > ZCODE_SLOT_LEASE_MS
+}
+// One line on ZCode slot occupancy, for the route event and a full-fleet fall-through reason: how many of the cap are
+// busy and what each holds. A slot claimed but not yet named by its dispatcher reads as `unconfirmed`.
+export function slotSummary(records: readonly SlotRecord[], cap: number): string {
+  const busy = records.filter((r) => Number.isInteger(r.slot) && r.slot >= 1 && r.slot <= cap).sort((a, b) => a.slot - b.slot)
+  const named = busy.map((r) => `slot ${r.slot}: ${r.job ?? 'unconfirmed'}`)
+  return `zcode slots ${busy.length}/${cap} busy${busy.length ? ` (${named.join(', ')})` : ''}`
+}
+
 // Foreground attempts on one executor row run one at a time inside one hook process. Each call chains first in, first
 // out behind the row's current tail; a call arriving on a free row runs at once. `onWait` carries the number of calls
 // already on the row (the one running plus those waiting) when a call has to wait. A thrown or rejected attempt

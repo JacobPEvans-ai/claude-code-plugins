@@ -32,6 +32,10 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
 - **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of ZCode, OpenCode Go and Cursor
+- **ZCode slot cap** - The ZCode account allows at most two concurrent jobs, so every ZCode dispatch first claims one
+  of two slot locks under `~/.claude/state/zcode-slots/`, shared by every session on the machine. A spawn that finds
+  both slots held falls through to the next executor with the occupancy in its route line, an ended job frees its slot
+  at once, and an unconfirmed dispatch lease frees after ten minutes
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
 
