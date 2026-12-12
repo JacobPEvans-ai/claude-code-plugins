@@ -6,15 +6,7 @@ license: Apache-2.0
 metadata:
   version: "1.0.0"
   author: "dryvist homelab"
-  hermes:
-    category: workflow
-    tags:
-      - tracking
-      - planning
-      - prioritization
-    related_skills:
-      - track-followups
-      - wrap-up
+  hermes: '{"category":"workflow","related_skills":["track-followups","wrap-up"],"tags":["tracking","planning","prioritization"]}'
 ---
 
 # Work Management
