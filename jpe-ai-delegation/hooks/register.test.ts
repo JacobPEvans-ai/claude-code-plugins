@@ -1675,7 +1675,7 @@ describe('background spawns', () => {
     attemptOutcome('agy', T1 - 30 * MIN), attemptOutcome('agy', T1 - 25 * MIN), attemptOutcome('agy', T1 - 20 * MIN),
   ]
   const deep = { description: '[class: deep]', prompt: `Inspect the repository architecture and report. ${'a'.repeat(200_000)}` }
-  const codexTimeoutReason = 'timeout after 25 min ; uncommitted: none'
+  const codexTimeoutReason = 'timeout after 60 min ; uncommitted: none'
 
   test('a background route waits out one cooling row and its second pass delivers the answer', async () => {
     const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })

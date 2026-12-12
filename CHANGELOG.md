@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.95.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.0...v6.95.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** allow routed children 60 minutes ([#1037](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1037)) ([a78db18](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a78db18c403154c33faee737c04719d620b71376))
+
 ## [6.95.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.94.0...v6.95.0) (2026-12-09)
 
 

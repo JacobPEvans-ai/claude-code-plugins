@@ -243,7 +243,7 @@ export function newestModel(cacheText: string, family: string): string | undefin
 }
 
 // The wall-clock limit of one routed child on the detached path, sized for a long coding run.
-export const ROUTED_CHILD_TIMEOUT_MS = 1_500_000
+export const ROUTED_CHILD_TIMEOUT_MS = 3_600_000
 export const CHILD_START_MS = 60_000
 export const CHILD_STALL_MS = 300_000
 // The engine fails a `tool.call` hook once its `$` calls have held it this long in all. Its types state the figure in
