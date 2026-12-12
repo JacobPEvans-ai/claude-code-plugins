@@ -4,17 +4,9 @@ description: "Start work from a tracker card, rank a card or epic, or run the we
   standard. Use when asked to pick up a card, start a session on a task, score work, or review the board."
 license: Apache-2.0
 metadata:
-  version: 1.0.0
-  author: dryvist homelab
-  hermes:
-    category: workflow
-    tags:
-      - tracking
-      - planning
-      - prioritization
-    related_skills:
-      - track-followups
-      - wrap-up
+  version: "1.0.0"
+  author: "dryvist homelab"
+  hermes: '{"category":"workflow","related_skills":["track-followups","wrap-up"],"tags":["tracking","planning","prioritization"]}'
 ---
 
 # Work Management
