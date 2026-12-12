@@ -5,7 +5,14 @@ license: Apache-2.0
 metadata:
   version: "1.2.0"
   author: "dryvist homelab"
-  hermes: '{"category":"workflow","related_skills":["wrap-up"],"tags":["tracking","followups","triage"]}'
+  hermes:
+    category: workflow
+    tags:
+      - tracking
+      - followups
+      - triage
+    related_skills:
+      - wrap-up
 ---
 
 # Track Follow-Ups
