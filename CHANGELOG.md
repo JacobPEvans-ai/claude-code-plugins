@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.96.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.1...v6.96.0) (2026-12-12)
+
+
+### Features
+
+* **ask-clerk:** reach A2A-served clerks through their MCP tool ([#1040](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1040)) ([54ea1fe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/54ea1fe27d9ce45e75de8c25779899e0a8b17976))
+
 ## [6.95.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.0...v6.95.1) (2026-12-12)
 
 
