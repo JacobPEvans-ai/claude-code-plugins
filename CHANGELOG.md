@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.96.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.0...v6.96.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cribl:** trim cribl-pack-conventions to generic pack repo mechanics ([#1042](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1042)) ([57deeaa](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/57deeaaac8750f8838cff42efcb78a07c275ab3e))
+
 ## [6.96.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.1...v6.96.0) (2026-12-12)
 
 
