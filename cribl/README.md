@@ -1,13 +1,12 @@
 # cribl
 
-Repository conventions for Cribl Stream and Edge packs.
+Generic repository mechanics for Cribl Stream and Edge packs.
 
 ## What it covers
 
-- Pack-specific versus template-owned files
-- Structure validation, YAML lint, and test commands
-- Shared workflow and release conventions
-- Runtime secret handling
+- Pack-owned versus template-owned file boundaries
+- Test commands and shared workflow mechanics
+- Links to template validation and release guidance
 
 ## Installation
 
