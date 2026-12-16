@@ -26,8 +26,12 @@ description: >-
 - Run tests only against the local container or another isolated test instance, with test-only credentials;
   never point tests at a production Cribl instance.
 - Keep workflow logic in reusable workflows or `scripts/*.sh`; do not embed inline scripts in workflows.
-- Use the template's workflow files as they are; they call the shared test and release workflows in
+- Use the template's workflow files as they are, except `pack_type` in `.github/workflows/test.yml`: set it to
+  `edge` or `stream` to match the pack. The workflows call the shared pack test and release workflows in
   `jpe-cribl/.github`.
+- Every Cribl version leg marked `required: true` in `test.yml` must pass before merge; the template tests one
+  required version. See the template's
+  [test harness guide](https://github.com/jpe-cribl/cc-edge-pack-template/blob/main/docs/test-harness.md).
 
 ## Release
 
