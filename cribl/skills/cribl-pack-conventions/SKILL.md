@@ -20,8 +20,11 @@ description: >-
 
 ## Test and workflow mechanics
 
-- Run `make test` when provided by the pack repository.
-- Run `pnpm lint` and `pnpm typecheck` when the pack repository defines those scripts.
+- Run `make test`, which runs the Vitest suite in `tests/` against a Cribl container; start the container
+  with `make docker-up`. Without a Makefile, run `pnpm install` and then `pnpm run test` in `tests/`.
+- Run `pnpm run lint` and `pnpm run typecheck` in `tests/` when the pack repository defines those scripts.
+- Run tests only against the local container or another isolated test instance, with test-only credentials;
+  never point tests at a production Cribl instance.
 - Keep workflow logic in reusable workflows or `scripts/*.sh`; do not embed inline scripts in workflows.
 - Use the template's workflow files as they are; they call the shared test and release workflows in
   `jpe-cribl/.github`.
