@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.96.0"
+    "version": "6.96.1"
   },
   "plugins": [
     {
@@ -148,7 +148,7 @@
       "name": "cribl",
       "source": "./cribl",
       "description": "Cribl pack conventions for structure, validation, tests, releases, and secret handling",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": {
         "name": "JacobPEvans"
       }
