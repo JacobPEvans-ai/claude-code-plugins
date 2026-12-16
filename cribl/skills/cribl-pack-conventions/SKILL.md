@@ -1,38 +1,38 @@
 ---
 name: cribl-pack-conventions
-description: Use when creating, reviewing, validating, testing, versioning, or releasing a Cribl Stream or Edge pack; apply the pack repository conventions.
+description: >-
+  Use when working in a Cribl pack repository; follow its template boundary, test
+  commands, and shared workflow conventions, and consult the template docs for
+  validation and releases.
 ---
 
 # Cribl Pack Conventions
 
 ## Keep the pack boundary clear
 
-- Read the pack repository's `AGENTS.md` before editing. Keep pack-specific
-  changes in the pack repository and propose generic template changes in the
-  template repository.
-- Treat `default/` as pack configuration, `scripts/` as validation and build tooling, and `tests/` as the test harness when those paths exist.
+- Read the pack repository's `AGENTS.md` before editing.
+- Keep pack-owned changes in the pack repository. Use the template's
+  [file boundary guide](https://github.com/jpe-cribl/cc-edge-pack-template/blob/main/docs/file-boundary.md)
+  to distinguish pack-owned files from template-owned files.
+- Follow the template's
+  [validator rules](https://github.com/jpe-cribl/cc-edge-pack-template/blob/main/docs/validator-rules.md)
+  for naming, routes, and validation.
+
+## Test and workflow mechanics
+
+- Run `make test` when provided by the pack repository.
+- Run `pnpm lint` and `pnpm typecheck` when the pack repository defines those scripts.
+- Run the shared pytest suite through the shared workflow.
 - Keep workflow logic in reusable workflows or `scripts/*.sh`; do not embed inline scripts in workflows.
+- Call shared repository-level workflows from `jpe-cribl/.github` using floating version tags such as `@v0`.
 
-## Validate and test
+## Release
 
-- Run `yamllint` against `default/` with the repository's `.yamllint.yml`.
-- Run `./scripts/validate-pack-structure.sh`.
-- In `tests/`, run `pnpm install --frozen-lockfile`, `pnpm run lint`, `pnpm run typecheck`, and `pnpm run test`.
-- Use the repository's configured Cribl version matrix; required test legs gate changes, while optional legs remain best-effort.
-
-## Release and version
-
-- Use the repository's release-please flow to propose versions. Do not create version tags manually.
-- Use the template-provided reusable test and release workflows for pack validation and `.crbl` artifact publishing.
-- Call shared repository-level reusable workflows from `JacobPEvans/.github` at `@v1`.
-
-## Secrets
-
-- Resolve secrets from OpenBao at runtime. Never commit credentials, tokens, or plaintext secret files.
-- Keep test credentials in the isolated test environment; do not put them in pack defaults or workflow source.
+- Follow the template's
+  [release process](https://github.com/jpe-cribl/cc-edge-pack-template/blob/main/docs/release-process.md).
 
 ## Do not
 
-- Edit generic template files directly in a pack repository.
-- Add inline shell scripts to workflows; extract scripts to `scripts/` or use a maintained action.
+- Commit credentials, tokens, or plaintext secret files; resolve secrets at runtime.
+- Edit template-owned files directly in a pack repository; propose the change in the template.
 - Hand-create release tags or bypass a required test leg.
