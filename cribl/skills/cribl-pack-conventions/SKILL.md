@@ -22,10 +22,9 @@ description: >-
 
 - Run `make test` when provided by the pack repository.
 - Run `pnpm lint` and `pnpm typecheck` when the pack repository defines those scripts.
-- Run the shared pytest suite through the shared workflow.
 - Keep workflow logic in reusable workflows or `scripts/*.sh`; do not embed inline scripts in workflows.
-- Call shared repository-level workflows from `jpe-cribl/.github` pinned to a
-  specific version tag such as `@v1`; do not consume floating tags such as `@v0`.
+- Use the template's workflow files as they are; they call the shared test and release workflows in
+  `jpe-cribl/.github`.
 
 ## Release
 
