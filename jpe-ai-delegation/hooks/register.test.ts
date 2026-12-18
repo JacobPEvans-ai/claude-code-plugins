@@ -1964,16 +1964,18 @@ describe('scoring and eligibility policy', () => {
     expect(eligibleRows(EXECUTOR_TABLE, false, 0).skipped).toEqual({ qwen: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
     expect(validRow(EXECUTOR_TABLE[0])).toBeTruthy()
   })
-  test('ZCode is not an automatic executor, including through an override', () => {
+  test('ZCode stays out of the automatic table but an override may name its tool', () => {
     const zcode = { id: 'zcode', transport: 'sandbox', tool: 'zcode', trust: 'sandbox-public', private_ok: false, price: 1 }
     const renamedZcode = { ...zcode, id: 'custom-zcode' }
-    expect(validRow(zcode)).toBeUndefined()
-    expect(validRow(renamedZcode)).toBeUndefined()
+    expect(EXECUTOR_TABLE.map((row) => row.id)).not.toContain('zcode')
+    expect(validRow(zcode)).toEqual(zcode)
+    expect(validRow(renamedZcode)).toEqual(renamedZcode)
     const { rows, rejected } = mergeExecutorRows(EXECUTOR_TABLE, [zcode, renamedZcode])
-    expect(rejected).toEqual(['zcode', 'custom-zcode'])
-    expect(rows.map((row) => row.id)).not.toContain('zcode')
-    expect(eligibleRows(rows, true, 0).rows.map((row) => row.id)).not.toContain('zcode')
-    expect(rankRows(rows, {}, 0).order).not.toContain('zcode')
+    expect(rejected).toEqual([])
+    expect(rows.map((row) => row.id)).toContain('zcode')
+    expect(eligibleRows(rows, true, 0).rows.map((row) => row.id)).toContain('zcode')
+    expect(rankRows(rows, {}, 0).order).toContain('zcode')
+    expect(rankRows(EXECUTOR_TABLE, {}, 0).order).not.toContain('zcode')
   })
   test('executor rows offer needs by transport', () => {
     const codex = EXECUTOR_TABLE.find((row) => row.id === 'codex')!

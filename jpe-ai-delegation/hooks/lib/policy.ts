@@ -373,9 +373,8 @@ const claudeCliLauncher = (argv: readonly string[]): boolean => {
 // subscription-trusted row may take private work.
 export function validRow(r: unknown): ExecutorRow | undefined {
   const v = r as ExecutorRow
-  if (!v || typeof v.id !== 'string' || v.id === 'zcode' || !/^[a-z0-9-]{1,40}$/.test(v.id) || (CLAUDE_MODEL_NAMES as readonly string[]).includes(v.id)) return undefined
+  if (!v || typeof v.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.id) || (CLAUDE_MODEL_NAMES as readonly string[]).includes(v.id)) return undefined
   if (v.transport !== 'codex' && v.transport !== 'agy' && v.transport !== 'sandbox' && v.transport !== 'router-chat') return undefined
-  if (v.transport === 'sandbox' && v.tool === 'zcode') return undefined
   if (v.ship !== undefined && (v.transport !== 'codex' || !Array.isArray(v.ship) || v.ship.length === 0 || !v.ship.every((arg) => typeof arg === 'string' && arg.length > 0))) return undefined
   if (v.ship && claudeCliLauncher(v.ship)) return undefined
   if (v.transport === 'sandbox' && (typeof v.tool !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.tool))) return undefined
