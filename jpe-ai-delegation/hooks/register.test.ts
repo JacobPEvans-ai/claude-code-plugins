@@ -3261,8 +3261,8 @@ describe('sandbox job outcomes', () => {
   const MIN = 60_000
   const NOW = 100 * HOUR + 10 * MIN
   const job = (n: number) => `j-${String(n).padStart(16, '0')}`
-  const placed = (n: number, ts = NOW - MIN, repo = 'owner/project', executor = 'zcode', started?: number) => ({ ts_ms: ts, event: 'route', jobs: [{ job: job(n), repo, executor, ...(started === undefined ? {} : { started_ms: started }) }] })
-  const ended = (n: number, end: string, ts = NOW - MIN, repo = 'owner/project', executor = 'zcode', endedMs?: number) => ({ ts_ms: ts, event: 'outcome', job: job(n), repo, executor, end, ...(endedMs === undefined ? {} : { ended_ms: endedMs }) })
+  const placed = (n: number, ts = NOW - MIN, repo = 'owner/project', executor = 'qwen', started?: number) => ({ ts_ms: ts, event: 'route', jobs: [{ job: job(n), repo, executor, ...(started === undefined ? {} : { started_ms: started }) }] })
+  const ended = (n: number, end: string, ts = NOW - MIN, repo = 'owner/project', executor = 'qwen', endedMs?: number) => ({ ts_ms: ts, event: 'outcome', job: job(n), repo, executor, end, ...(endedMs === undefined ? {} : { ended_ms: endedMs }) })
   const lines = (entries: unknown[]) => entries.map((e) => typeof e === 'string' ? e : JSON.stringify(e))
   const outcomeLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((l) => l.event === 'outcome')
   const starts = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start')
@@ -3285,17 +3285,17 @@ describe('sandbox job outcomes', () => {
     for (const status of [{ state: 'running' }, { state: 'unknown' }, { state: '' }, {}]) expect(jobState(status)).toBeUndefined()
   })
   test('the end anchor is start plus duration, never after the observation, else the observation', () => {
-    const record = { job: job(1), repo: 'owner/project', executor: 'zcode', started_ms: NOW - 80 * MIN }
+    const record = { job: job(1), repo: 'owner/project', executor: 'qwen', started_ms: NOW - 80 * MIN }
     expect(endAnchor(record, { end: 'no_commit', duration_ms: 10 * MIN }, NOW)).toBe(NOW - 70 * MIN)
     expect(endAnchor(record, { end: 'no_commit', duration_ms: 90 * MIN }, NOW)).toBe(NOW)
     expect(endAnchor(record, { end: 'no_commit' }, NOW)).toBe(NOW)
   })
   test('job history lists recent jobs without an outcome, newest first, at most five', () => {
     const history = jobHistory(lines(['not json', placed(1, NOW - 25 * HOUR), placed(2), placed(3), ended(3, 'pr_opened'), placed(4), placed(5), placed(6), placed(7), placed(8),
-      { ts_ms: NOW, event: 'route', jobs: [{ job: 'j-bad', repo: 'owner/project', executor: 'zcode' }] }, ended(9, 'unknown_end')]), NOW)
+      { ts_ms: NOW, event: 'route', jobs: [{ job: 'j-bad', repo: 'owner/project', executor: 'qwen' }] }, ended(9, 'unknown_end')]), NOW)
     expect(history.pending.map((p) => p.job)).toEqual([job(8), job(7), job(6), job(5), job(4)])
     expect(history.pending[0].started_ms).toBe(NOW - MIN)
-    expect(history.outcomes).toEqual([{ job: job(3), repo: 'owner/project', executor: 'zcode', end: 'pr_opened', ts_ms: NOW - MIN, ended_ms: NOW - MIN }])
+    expect(history.outcomes).toEqual([{ job: job(3), repo: 'owner/project', executor: 'qwen', end: 'pr_opened', ts_ms: NOW - MIN, ended_ms: NOW - MIN }])
   })
   test('job history ignores future stamps and invalid repositories or executors, and keeps one outcome per job', () => {
     const history = jobHistory(lines([placed(1, NOW + 10 * HOUR), placed(2, NOW, 'not a repo'), placed(3, NOW, 'owner/project', 'Bad Executor'),
@@ -3304,29 +3304,29 @@ describe('sandbox job outcomes', () => {
     expect(history.outcomes.map((o) => o.job)).toEqual([job(5)])
   })
   test('one failed job logged twice does not trip recent failures', () => {
-    expect(recentFailures(jobHistory(lines([ended(1, 'no_commit'), ended(1, 'no_commit'), ended(2, 'pr_opened')]), NOW).outcomes, 'zcode', 'owner/project', NOW)).toBe(false)
+    expect(recentFailures(jobHistory(lines([ended(1, 'no_commit'), ended(1, 'no_commit'), ended(2, 'pr_opened')]), NOW).outcomes, 'qwen', 'owner/project', NOW)).toBe(false)
   })
   test('two failures among the last three jobs skip an executor for that repository for 60 minutes after the end anchor', () => {
     const outcomes = jobHistory(lines([ended(1, 'no_commit', NOW - 50 * MIN), ended(2, 'pr_opened', NOW - 40 * MIN), ended(3, 'timeout', NOW - 30 * MIN)]), NOW).outcomes
-    expect(recentFailures(outcomes, 'zcode', 'Owner/Project', NOW)).toBe(true)
-    expect(recentFailures(outcomes, 'zcode', 'owner/project', NOW - 30 * MIN + HOUR)).toBe(false)
-    expect(recentFailures(outcomes, 'zcode', 'owner/other', NOW)).toBe(false)
+    expect(recentFailures(outcomes, 'qwen', 'Owner/Project', NOW)).toBe(true)
+    expect(recentFailures(outcomes, 'qwen', 'owner/project', NOW - 30 * MIN + HOUR)).toBe(false)
+    expect(recentFailures(outcomes, 'qwen', 'owner/other', NOW)).toBe(false)
     expect(recentFailures(outcomes, 'opencode-go', 'owner/project', NOW)).toBe(false)
   })
   test('failures observed late but ended long ago do not start a fresh skip', () => {
-    const outcomes = jobHistory(lines([ended(1, 'no_commit', NOW - MIN, 'owner/project', 'zcode', NOW - 75 * MIN), ended(2, 'no_commit', NOW - MIN, 'owner/project', 'zcode', NOW - 70 * MIN)]), NOW).outcomes
-    expect(recentFailures(outcomes, 'zcode', 'owner/project', NOW)).toBe(false)
-    expect(recentFailures(outcomes, 'zcode', 'owner/project', NOW - 15 * MIN)).toBe(true)
+    const outcomes = jobHistory(lines([ended(1, 'no_commit', NOW - MIN, 'owner/project', 'qwen', NOW - 75 * MIN), ended(2, 'no_commit', NOW - MIN, 'owner/project', 'qwen', NOW - 70 * MIN)]), NOW).outcomes
+    expect(recentFailures(outcomes, 'qwen', 'owner/project', NOW)).toBe(false)
+    expect(recentFailures(outcomes, 'qwen', 'owner/project', NOW - 15 * MIN)).toBe(true)
   })
   test('only the last three ended jobs count, and branch_pushed, cancelled and failed are not failures', () => {
     const old = [ended(1, 'no_commit', NOW - 5 * MIN), ended(2, 'timeout', NOW - 4 * MIN)]
-    expect(recentFailures(jobHistory(lines([...old, ended(3, 'pr_opened', NOW - 3 * MIN), ended(4, 'pr_opened', NOW - 2 * MIN), ended(5, 'refused')]), NOW).outcomes, 'zcode', 'owner/project', NOW)).toBe(false)
-    expect(recentFailures(jobHistory(lines([ended(1, 'branch_pushed'), ended(2, 'cancelled'), ended(3, 'failed')]), NOW).outcomes, 'zcode', 'owner/project', NOW)).toBe(false)
+    expect(recentFailures(jobHistory(lines([...old, ended(3, 'pr_opened', NOW - 3 * MIN), ended(4, 'pr_opened', NOW - 2 * MIN), ended(5, 'refused')]), NOW).outcomes, 'qwen', 'owner/project', NOW)).toBe(false)
+    expect(recentFailures(jobHistory(lines([ended(1, 'branch_pushed'), ended(2, 'cancelled'), ended(3, 'failed')]), NOW).outcomes, 'qwen', 'owner/project', NOW)).toBe(false)
   })
   test('a newest rate_limited failure skips until the end of its hour', () => {
     const outcomes = jobHistory(lines([ended(1, 'refused', NOW - 9 * MIN), ended(2, 'rate_limited', NOW - 5 * MIN)]), NOW).outcomes
-    expect(recentFailures(outcomes, 'zcode', 'owner/project', 101 * HOUR - 1)).toBe(true)
-    expect(recentFailures(outcomes, 'zcode', 'owner/project', 101 * HOUR)).toBe(false)
+    expect(recentFailures(outcomes, 'qwen', 'owner/project', 101 * HOUR - 1)).toBe(true)
+    expect(recentFailures(outcomes, 'qwen', 'owner/project', 101 * HOUR)).toBe(false)
   })
 
   test('the route event names the job, repository, executor and start of a sandbox placement', async () => {
@@ -3390,11 +3390,11 @@ describe('sandbox job outcomes', () => {
     expect(statusReads(w)).toEqual([])
   })
   test('the next sandbox placement records each pending job that has ended, anchored to start plus duration', async () => {
-    const w = world({ quota: 1, now: NOW, logTail: [placed(1, NOW - 70 * MIN, 'owner/project', 'zcode', NOW - 80 * MIN), placed(2), placed(3), ended(3, 'pr_opened')],
+    const w = world({ quota: 1, now: NOW, logTail: [placed(1, NOW - 70 * MIN, 'owner/project', 'qwen', NOW - 80 * MIN), placed(2), placed(3), ended(3, 'pr_opened')],
       jobStatus: { [job(1)]: { end: 'timeout', duration: 600 }, [job(2)]: { state: 'running', end: '' } } })
     await w.agent(coding)
     expect(statusReads(w).map((c) => c.argv[2]).sort()).toEqual([job(1), job(2)])
-    expect(outcomeLines(w)).toEqual([{ ts_ms: NOW, event: 'outcome', job: job(1), repo: 'owner/project', executor: 'zcode', end: 'timeout', ended_ms: NOW - 70 * MIN, reason: 'job timeout' }])
+    expect(outcomeLines(w)).toEqual([{ ts_ms: NOW, event: 'outcome', job: job(1), repo: 'owner/project', executor: 'qwen', end: 'timeout', ended_ms: NOW - 70 * MIN, reason: 'job timeout' }])
   })
   test('status reads stop at the three-second budget and routing continues', async () => {
     const w = world({ quota: 1, now: NOW, logTail: [placed(1)], statusHangs: true })
