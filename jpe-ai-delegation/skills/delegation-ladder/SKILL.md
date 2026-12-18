@@ -60,9 +60,8 @@ The hook places each task in this order and logs one JSON `route` line per
 decision to `~/.claude/ai-delegation.log`:
 
 1. Eligibility. On-host local aliases, Codex and Antigravity (`agy`) may see any task. Qwen
-   (`zcode-job --tool opencode-qwen`), ZCode,
-   OpenCode Go (`zcode-job --tool opencode`) and Cursor
-   (`zcode-job --tool cursor-agent`) see only non-sensitive `[task: code]` work
+   (`untrusted-job --tool opencode-qwen`), OpenCode Go (`untrusted-job --tool opencode`) and Cursor
+   (`untrusted-job --tool cursor-agent`) see only non-sensitive `[task: code]` work
    in a verified public repository; their dispatcher refuses private ones.
    A row takes a job only when it offers everything the job needs. A job that names an absolute local path or asks for a worktree
    needs a local workspace, which the public sandboxes lack. `[needs: network]` with `[repo: owner/repository]` needs repository
@@ -155,7 +154,7 @@ description. A public-repo tag alone does not establish that work is coding.
 The sandbox takes public repositories only; a private repository stays with
 Codex. The hook verifies the returned PR belongs to the requested
 repository and is open and non-draft. When a job returns
-no verified PR, the hook reads `zcode-job status <job>` and acts on its `end`
+no verified PR, the hook reads `untrusted-job status <job>` and acts on its `end`
 field. If the job ended without a PR, the task moves to the next eligible
 executor; `fell_through_from` names the sandbox with its reason in `reasons`
 and `skipped` gives `failed`.
@@ -206,7 +205,7 @@ Run `agent-route <code|private|other>` from the plugin root to inspect a
 route. `code` means public coding; use `other` for read-only
 work even in public repos. The helper reports a route; it does not dispatch or
 verify the repository. `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
-`AGENT_ROUTE_ZCODE_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no` are test overrides.
+`AGENT_ROUTE_SANDBOX_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no` are test overrides.
 
 ## Second-opinion review (agy)
 
