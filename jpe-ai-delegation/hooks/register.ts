@@ -1425,6 +1425,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         reason = repo ? 'not installed' : 'not eligible'
       } else if (recentFailures(outcomes ??= await jobOutcomes($, now), executor, repo, (await clockNow($)) ?? now)) {
         skipped[executor] = 'recent_failures'
+        reason = 'recent failures'
       } else {
         const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
         if (run.record) event.jobs.push(run.record)
