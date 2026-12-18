@@ -56,7 +56,7 @@ Use the installed command directly after the preflight passes. Replace the
 placeholders with the verified repository and a shell-quoted public brief:
 
 ```sh
-UNTRUSTED_OK=public ZCODE_JOB_JSON=1 untrusted-job start --tool zcode owner/repo 'Public coding brief with scope, checks, and output contract.'
+UNTRUSTED_OK=public UNTRUSTED_JOB_JSON=1 untrusted-job start --tool zcode owner/repo 'Public coding brief with scope, checks, and output contract.'
 ```
 
 Capture the response and job ID immediately. Check that the response belongs
@@ -80,7 +80,7 @@ repository, public visibility, approved subset, and model/capacity evidence.
 Only continue the same verified public repository with a new public message:
 
 ```sh
-UNTRUSTED_OK=public ZCODE_JOB_JSON=1 untrusted-job continue <job-id> 'Public correction within the original scope.'
+UNTRUSTED_OK=public UNTRUSTED_JOB_JSON=1 untrusted-job continue <job-id> 'Public correction within the original scope.'
 ```
 
 Record its response and inspect terminal status/result again. If the job is
