@@ -215,7 +215,8 @@ function world(w: World = {}) {
       if (argv[0] === 'untrusted-job') {
         if (w.untrustedJobThrows) throw new Error('dispatch failed')
         if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
-        const run = w.sandboxRuns?.[argv[2] === '--tool' ? argv[3] : 'zcode']
+        const toolIndex = argv.indexOf('--tool')
+        const run = toolIndex === -1 ? undefined : w.sandboxRuns?.[argv[toolIndex + 1]]
         if (run) return { ...RAN, exitCode: run.exit, stdout: run.output }
         return { ...RAN, exitCode: w.untrustedJobExit ?? 0, stdout: w.untrustedJobOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.untrustedJobTruncated ?? false }
       }
@@ -1538,7 +1539,8 @@ describe('background spawns', () => {
     await w.agent({ ...coding, run_in_background: true })
     await settle()
     expect(waitingLines(w)).toEqual([])
-    expect(w.appended[0]).toContain(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: recent failures; opencode-go: not installed; cursor: not installed; agy: not installed]\n\n[routing stopped]`)
+    const refusal = w.appended[0].slice(w.appended[0].indexOf(`FAIL | router | ${NO_EXECUTOR}`))
+    expect(refusal).toBe(`FAIL | router | ${NO_EXECUTOR}\n\n[fell through: qwen: recent failures; opencode-go: not installed; cursor: not installed; agy: not installed]\n\n[routing stopped]`)
     expect(w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start')).toHaveLength(0)
     expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, skipped: { qwen: 'recent_failures' } })
   })
@@ -2952,10 +2954,14 @@ describe('failure reasons', () => {
     expect(routeEvents(w).at(-1).reasons).toEqual({})
   })
   test('a sandbox job that ended without a result records the reason on its outcome line', async () => {
-    const w = world({ quota: 1, sandboxRuns: { 'opencode-qwen': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' } }, jobStatus: { 'j-0123456789abcdef': { end: 'no_commit' } } })
+    const w = world({ quota: 1, sandboxRuns: {
+      'opencode-qwen': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' },
+      opencode: { exit: 0, output: `DONE|j-fedcba9876543210|${PR.html_url}\n` },
+    }, jobStatus: { 'j-0123456789abcdef': { end: 'no_commit' } } })
     const result = text(await w.agent(coding))
     expect(result).toContain('[fell through: qwen: job no_commit]')
-    expect(result.split('\n').at(-1)).toContain('[routed: Qwen sandbox')
+    expect(result.split('\n').at(-1)).toContain('[routed: OpenCode Go sandbox')
+    expect(w.calls.filter((call) => call.argv[0] === 'untrusted-job' && call.argv[1] === 'start').map((call) => call.argv[3])).toEqual(['opencode-qwen', 'opencode'])
     expect(routeEvents(w).at(-1).reasons.qwen).toBe('job no_commit')
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.job === 'j-0123456789abcdef')
     expect(outcome).toMatchObject({ executor: 'qwen', end: 'no_commit', reason: 'job no_commit' })
