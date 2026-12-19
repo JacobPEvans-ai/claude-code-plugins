@@ -705,11 +705,13 @@ export function budgetsFromMetrics(result: readonly unknown[], keys: readonly st
   return new Map([...seen].filter((entry): entry is [string, number] => entry[1] !== undefined))
 }
 export type Score = { score?: number; exhausted: boolean; used?: number; line?: number; distance?: number }
+// An executor is exhausted once a quota window, from the metrics feed or a native read, reports this used percent or more.
+export const QUOTA_EXHAUSTED_PERCENT = 95
 // Use a one-day margin for windows of two days or longer and zero for shorter windows.
 const PACE_LONG_WINDOW_MARGIN_SECONDS = 86_400
 const PACE_SHORT_WINDOW_MARGIN_SECONDS = 0
 // Quota that would expire unused at the current pace per hour left is telemetry; the lowest score is recorded.
-// Any live window at 95% or more excludes the executor. No usable window leaves the score unknown.
+// Any live window at QUOTA_EXHAUSTED_PERCENT or more excludes the executor. No usable window leaves the score unknown.
 export function scoreWindows(windows: QuotaWindow[] | undefined, nowSeconds: number): Score {
   let score: number | undefined
   let exhausted = false
@@ -728,7 +730,7 @@ export function scoreWindows(windows: QuotaWindow[] | undefined, nowSeconds: num
     if (typeof used !== 'number' || typeof duration !== 'number' || typeof reset !== 'number' || duration <= 0) continue
     const remaining = reset - nowSeconds
     if (remaining <= 0 || remaining > duration) continue
-    if (used >= 95) { exhausted = true; continue }
+    if (used >= QUOTA_EXHAUSTED_PERCENT) { exhausted = true; continue }
     const elapsed = duration - remaining
     if (elapsed <= 0) continue
     const unused = 100 - used - (used / elapsed) * remaining
@@ -738,8 +740,6 @@ export function scoreWindows(windows: QuotaWindow[] | undefined, nowSeconds: num
   return { score: exhausted ? undefined : score, exhausted, ...pace }
 }
 
-// Codex is eligible only when a quota read reports the primary window below this used percent.
-export const CODEX_QUOTA_THRESHOLD = 80
 // One native `codex-quota` read: `ok` carries a usable used percent below the threshold, `exhausted` is a refusal by
 // exit code or a reading at or above it, and `unknown` is an absent command, a timeout or no parsable object.
 export type CodexQuotaRead = { kind: 'ok' | 'exhausted' | 'unknown'; used?: number }

@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
@@ -491,14 +491,16 @@ describe('policy', () => {
     expect(reviewOnly('Interview the candidate')).toBe(false)
   })
   test('the native codex-quota read parses the threshold and fails closed', () => {
-    expect(CODEX_QUOTA_THRESHOLD).toBe(80)
-    expect(parseCodexQuota('codex-quota: available {"p":85.0,"s":null}', 80)).toEqual({ kind: 'exhausted', used: 85 })
-    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', 80)).toEqual({ kind: 'ok', used: 40 })
-    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('codex-quota: available {"p":150}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('{"p":"40"}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('no object here', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('', 80)).toEqual({ kind: 'unknown' })
+    expect(QUOTA_EXHAUSTED_PERCENT).toBe(95)
+    expect(parseCodexQuota('codex-quota: available {"p":96.0,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'exhausted', used: 96 })
+    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'ok', used: 40 })
+    expect(parseCodexQuota('codex-quota: available {"p":95,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'exhausted', used: 95 })
+    expect(parseCodexQuota('codex-quota: available {"p":94.9,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'ok', used: 94.9 })
+    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('codex-quota: available {"p":150}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('{"p":"40"}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('no object here', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
   })
   test('executor overrides reject the removed harness transport', () => {
     const row = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
@@ -2560,9 +2562,9 @@ describe('codex quota from the native command', () => {
     expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
   })
   test('a native read at or above the threshold skips Codex as exhausted', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":85.0,"s":null}', ...privateCode })
+    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":96.0,"s":null}', ...privateCode })
     expect(text(await w.agent(coding))).toBe(refusedText)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 85 } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 96 } } })
     expect(runs(w)).toEqual([])
   })
   for (const [codexQuota, why] of [
