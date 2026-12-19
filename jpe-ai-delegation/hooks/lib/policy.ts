@@ -272,8 +272,7 @@ export function codexShipArgs(home: string): string[] {
     '-c', 'approval_policy="never"',
     '-c', 'default_permissions="ship"',
     '-c', `permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","${home}/.cache"="write","${home}/.ssh"="deny","${home}/.gnupg"="deny","${home}/.config/doppler"="deny"}`,
-    // The Nix daemon socket lets repository dev shells and checks (pytest, ansible-lint) run inside the ship sandbox.
-    '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"},unix_sockets={"/nix/var/nix/daemon-socket/socket"="allow"}}',
+    '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
     '-c', 'shell_environment_policy.ignore_default_excludes=true',
     '-c', `shell_environment_policy.include_only=[${CODEX_SHIP_ENV_NAMES.map((name) => `"${name}"`).join(',')}]`,
   ]
