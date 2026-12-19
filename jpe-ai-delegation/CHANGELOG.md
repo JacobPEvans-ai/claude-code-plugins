@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.3...jpe-ai-delegation-v1.48.0) (2026-12-19)
+
+
+### Features
+
+* **jpe-ai-delegation:** ladder skill and agent-route for the qwen cloud and local lanes ([#1054](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1054)) ([903a2d4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/903a2d40ebffbf110eae524b0fe04b175d6ce668))
+
 ## [1.47.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.2...jpe-ai-delegation-v1.47.3) (2026-12-19)
 
 
