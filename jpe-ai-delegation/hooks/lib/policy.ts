@@ -531,6 +531,11 @@ function redactLaunchReason(reason: string): string {
       const address = candidate.startsWith('[') ? candidate.slice(1, candidate.indexOf(']')) : candidate
       return looksLikeIPv6(address) ? `${prefix}<redacted>` : match
     })
+    .replace(/(^|[^A-Za-z0-9_.-])([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?:\d{1,5})(?=$|[^A-Za-z0-9])/g, (match, prefix: string, candidate: string) => {
+      const host = candidate.slice(0, candidate.lastIndexOf(':'))
+      return /[a-z]/i.test(host) ? `${prefix}<redacted>` : match
+    })
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?=\/|[?#]|\s|$)/gi, '$1<redacted>')
     .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\b/g, '<redacted>')
     .replace(/\blocalhost\b/gi, '<redacted>')
     .slice(0, 200)
