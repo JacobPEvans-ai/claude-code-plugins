@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.99.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.1...v6.99.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** redact root-terminated URL hosts in launch reasons ([#1062](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1062)) ([4c3618d](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4c3618d32bb604b3953e20edf4a82f981f301497))
+
 ## [6.99.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.0...v6.99.1) (2026-12-19)
 
 
