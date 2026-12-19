@@ -36,7 +36,7 @@ type World = {
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
   slotLocks?: number[]; slotRecords?: Record<number, unknown>; slotRecordRaw?: Record<number, string>; slotLockTimes?: Record<number, number>
-  slotWriteFailures?: number[]; slotMkdirRaces?: number[]; slotReplaceDuringStatus?: { slot: number; record: unknown; lockMtime?: number }
+  slotWriteFailures?: number[]; slotMkdirRaces?: number[]; slotMkdirRaceJobs?: number[]; slotReplaceDuringStatus?: { slot: number; record: unknown; lockMtime?: number }
   slotGates?: { match: (argv: string[]) => boolean; gate: Promise<void> }[]
   slotMvInstalls?: Record<number, { record: unknown; mtime: number }>
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
@@ -125,6 +125,10 @@ function world(w: World = {}) {
   for (const [n, value] of Object.entries(w.slotRecords ?? {})) slotRecords.set(Number(n), JSON.stringify(value))
   for (const [n, value] of Object.entries(w.slotRecordRaw ?? {})) slotRecords.set(Number(n), value)
   for (const n of w.slotLocks ?? []) slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  for (const n of w.slotMkdirRaceJobs ?? []) {
+    slotJobMarkers.set(n, `j-${String(n).padStart(16, '0')}`)
+    slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  }
   const slotMkdirRaceUsed = new Set<number>()
   let slotReplaceDuringStatusApplied = false
   let untrustedJobStarts = 0
@@ -495,7 +499,7 @@ function world(w: World = {}) {
     }
   }
   return { agentSpawns, submitted, appended, spawned, killed, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
-    slotLocks, slotRecords, slotWrites, slotInnerRecords, slotMvs, slotGateHits,
+    slotLocks, slotRecords, slotWrites, slotInnerRecords, slotMvs, slotGateHits, slotTombstones, slotJobMarkers,
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -3636,10 +3640,9 @@ describe('zcode slot cap', () => {
   // Only the plain untrusted-job starts: the qwen and opencode dispatches are `--tool` starts, not slot claims.
   const starts = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start' && c.argv[2] !== '--tool')
   const statusReads = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'status')
-  const slotRecord = (w: ReturnType<typeof world>, n: number): Record<string, unknown> | undefined => { const raw = w.slotInnerRecords.get(n) ?? w.slotRecords.get(n); return raw === undefined ? undefined : JSON.parse(raw) }
+  const slotRecord = (w: ReturnType<typeof world>, n: number): Record<string, unknown> | undefined => { const raw = w.slotRecords.get(n) ?? w.slotInnerRecords.get(n); return raw === undefined ? undefined : JSON.parse(raw) }
 
   test('two untrusted-job dispatches hold both slots and a third spawn never starts, falling through with the occupancy in its reason', async () => {
-    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, untrustedJobJobs: [job(1), job(2)] })
     await w.agent(coding)
     expect(starts(w)).toHaveLength(1)
     expect(slotRecord(w, 1)).toEqual({ slot: 1, claimed_ms: NOW, job: job(1) })
@@ -3810,7 +3813,7 @@ describe('zcode slot cap', () => {
     expect(routeEvents(w).at(-1)?.reasons.zcode).toBe('zcode slots unavailable: clock unknown')
   })
   test('a lock acquired by another session appears as unconfirmed in the occupancy summary', async () => {
-    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, untrustedJobJobs: [job(14)], slotMkdirRaces: [1] })
+    const w = world({ quota: 1, now: NOW, sandboxRuns: qwenRefuses, untrustedJobJobs: [job(14)], slotMkdirRaceJobs: [1] })
     await w.agent(coding)
     expect(starts(w)).toHaveLength(1)
     expect(routeEvents(w).at(-1)?.slots).toBe(`zcode slots 2/2 busy (slot 1: unconfirmed, slot 2: ${job(14)})`)
