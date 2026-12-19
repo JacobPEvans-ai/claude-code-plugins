@@ -17,8 +17,23 @@ worker_command() {
     Antigravity)
       printf '%s\n' "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'"
       ;;
-    'Qwen sandbox')
-      printf '%s\n' "untrusted-job start --tool opencode-qwen '<owner/repo>' '<prompt>'"
+    'Qwen Code Qwen Cloud')
+      printf '%s\n' "untrusted-job start --tool qwen-code-qwencloud '<owner/repo>' '<prompt>'"
+      ;;
+    'OpenCode Qwen Cloud')
+      printf '%s\n' "untrusted-job start --tool opencode-qwencloud '<owner/repo>' '<prompt>'"
+      ;;
+    'OpenCode Go')
+      printf '%s\n' "untrusted-job start --tool opencode '<owner/repo>' '<prompt>'"
+      ;;
+    Cursor)
+      printf '%s\n' "untrusted-job start --tool cursor-agent '<owner/repo>' '<prompt>'"
+      ;;
+    'Qwen Code local')
+      printf '%s\n' "untrusted-job start --tool qwen-code-local --profile trusted-local '<repo>' '<prompt>'"
+      ;;
+    'OpenCode local')
+      printf '%s\n' "untrusted-job start --tool opencode-local --profile trusted-local '<repo>' '<prompt>'"
       ;;
     *)
       printf 'no worker command: %s\n' "$1"
@@ -27,7 +42,7 @@ worker_command() {
 }
 
 if (($# == 0)); then
-  fail 2 'usage: agent-route <code|private|other>'
+  fail 2 'usage: agent-route <code|private|simple|other>'
 fi
 
 kind=$1
@@ -39,7 +54,7 @@ if (($# > 0)) && [[ $1 == --command ]]; then
   shift
 fi
 
-(($# == 0)) || fail 2 'usage: agent-route <code|private|other>'
+(($# == 0)) || fail 2 'usage: agent-route <code|private|simple|other>'
 
 command -v jq >/dev/null 2>&1 || fail 1 'jq is required'
 
@@ -78,23 +93,38 @@ while IFS=$'\t' read -r executor gate; do
       ;;
     always) ;;
     sandbox)
-      if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} != yes ]]; then
-        if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} == no ]] || ! command -v untrusted-job >/dev/null 2>&1; then
-          continue
-        fi
+      case "$executor" in
+        'Qwen Code Qwen Cloud') sandbox_tool=qwen-code-qwencloud ;;
+        'OpenCode Qwen Cloud') sandbox_tool=opencode-qwencloud ;;
+        'OpenCode Go') sandbox_tool=opencode ;;
+        Cursor) sandbox_tool=cursor-agent ;;
+        *) fail 1 'invalid sandbox executor' ;;
+      esac
+      if [[ ${AGENT_ROUTE_SANDBOX_TOOLS+x} ]]; then
+        allowed_tools=" ${AGENT_ROUTE_SANDBOX_TOOLS//$'\r'/ } "
+        allowed_tools="${allowed_tools//$'\n'/ }"
+        allowed_tools="${allowed_tools//$'\t'/ }"
+        case "$allowed_tools" in
+          *" $sandbox_tool "*) ;;
+          *) continue ;;
+        esac
+      fi
+      if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} == no ]]; then
+        continue
+      elif [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} != yes ]] &&
+        ! command -v untrusted-job >/dev/null 2>&1 &&
+        ! command -v zcode-job >/dev/null 2>&1; then
+        continue
       fi
       ;;
-    glm)
-      [[ -n ${AGENT_ROUTE_GLM_MODEL:-} && ( -n ${LITELLM_LOCAL_BASE_URL:-} || ( -n ${LLM_ROUTER_URL:-} && -r ${LLM_ROUTER_TOKEN_FILE:-} ) ) ]] || continue
-      ;;
-    opencode-go)
-      [[ -n ${AGENT_ROUTE_OPENCODE_GO_MODEL:-} && ( -n ${LITELLM_LOCAL_BASE_URL:-} || ( -n ${LLM_ROUTER_URL:-} && -r ${LLM_ROUTER_TOKEN_FILE:-} ) ) ]] || continue
+    local)
+      # The homelab local placement needs no Mac-side key.
       ;;
     agy)
-      if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != yes ]]; then
-        if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} == no ]] || ! command -v agy >/dev/null 2>&1; then
-          continue
-        fi
+      if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} == no ]]; then
+        continue
+      elif [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != yes ]] && ! command -v agy >/dev/null 2>&1; then
+        continue
       fi
       ;;
     *) fail 1 'invalid ladder gate' ;;
