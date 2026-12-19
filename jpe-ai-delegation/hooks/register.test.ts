@@ -464,12 +464,12 @@ describe('launch events', () => {
     expect(JSON.parse(launchEvent({ ts: 0, executor: 'codex', phase: 'end', outcome: 'failed', reason: 'detail '.repeat(40) })).reason).toHaveLength(200)
   })
 
-  test('launch event reasons redact IPv6 literals while keeping times and colon labels', () => {
+  test('launch event reasons redact private hosts while keeping plain words and times', () => {
     const event = JSON.parse(launchEvent({
       ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
-      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 12:30:45 error: model:name',
+      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 proxy:3128 llm-router:4000 http://llm-router/status plainword 12:30:45 error: model:name',
     }))
-    expect(event.reason).toBe('<redacted> <redacted> <redacted> 12:30:45 error: model:name')
+    expect(event.reason).toBe('<redacted> <redacted> <redacted> <redacted> <redacted> http://<redacted>/status plainword 12:30:45 error: model:name')
   })
 })
 
