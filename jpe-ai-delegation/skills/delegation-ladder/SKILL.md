@@ -6,19 +6,16 @@ description: "Describes how the maintainer's delegation hook places every spawn:
 
 # Delegation ladder
 
-The routing statement is AGENTS.md, 'Delegation routing', in the shared instructions repository. This skill does
-not restate it. The hook places every spawn. The sections below say what the hook does, how to tag a task and how
-to check a result. Shared doctrine: `prompt://dryvist/auto-ai-agent/model-delegation`.
+The binding routing statement is `AGENTS.md, 'Delegation routing'` in the shared instructions repository; this skill
+does not restate it. It explains hook behavior, task tags and result checks. Shared doctrine:
+`prompt://dryvist/auto-ai-agent/model-delegation`.
 
-- Codex qualifies while `codex-quota` exits 0 (more than 5% left).
-- Complicated bulk and mandatory auth, secrets, router, memory and cluster topics name `[class: bulk-complex]`.
-- A public sandbox takes only obvious, definitely non-sensitive coding in public repos. Its output is a ready PR.
-  Leak-scan it before merge. Never auto-merge it.
-- Antigravity (`agy`) runs Hydrogen at `medium` effort (`--model gemini-4-hydrogen-medium --effort medium`), ranked
-  below Codex and all other subscriptions wherever Codex is eligible.
+- Codex qualifies only with a usable quota reading below 100% used; `codex-quota` refusals or unknown readings do not qualify.
+- Complicated bulk and mandatory auth, secrets, router, memory and cluster topics use `[class: bulk-complex]`.
+- Public sandboxes accept only obvious, definitely non-sensitive coding in public repos and return a ready PR. Leak-scan before merge. Never auto-merge.
+- Antigravity (`agy`) runs Hydrogen at `medium` (`--model gemini-4-hydrogen-medium --effort medium`), below Codex and all subscriptions wherever Codex qualifies.
 
-The hook ranks the eligible executors at call time, as described below. The `agent-route` helper does not read quota:
-it reports a route from the hook's ladder data.
+The hook ranks eligible executors at call time. `agent-route` does not read quota; it reports a route from the hook's ladder data.
 
 | Kind | Sandbox eligibility | Use |
 | --- | --- | --- |
@@ -29,187 +26,121 @@ it reports a route from the hook's ladder data.
 
 ## Dispatch and completion
 
-The lead classifies the full payload, including attachments, diffs, logs and
-conversation context, before dispatch. Use placeholders in work about sensitive
-systems. The hook screens inline payloads locally before calling any classifier
-or executor; it cannot inspect attachments or files that workers might read.
-The lead must keep prohibited content out of executor-accessible context.
+The lead classifies all payload context (attachments, diffs, logs and conversation) before dispatch and uses placeholders
+for sensitive systems. The hook screens inline content locally before any classifier or executor, but cannot inspect
+attachments or worker-readable files; keep prohibited content out of executor-accessible context.
 
-Codex routing follows AGENTS.md, 'Delegation routing' in the shared
-instructions repository. Plan, design and architecture review use the `plan` or `deep` class and a read-only sandbox,
-as do `Explore` and `Plan` agents. Explicit class tags select these routes;
-mandatory bulk-complex topics override model selection while preserving an
-explicit `plan` or `deep` read-only sandbox. Explicit models, named agents and
-worktree isolation cannot bypass the ladder. Isolated Codex tasks get a
-detached worktree, whose path is returned for review. Custom-agent
-instructions are preserved; namespaced plugin agents resolve from the local
-installed-plugin registry. Missing definitions stop dispatch. An agent type the
-operator retired stops dispatch before any definition is read or executor is
-called, with the replacement command its entry names in
-`~/.config/ai-delegation/retired.json` (a JSON object from type to command,
-read once per session; malformed entries are dropped and named in the log);
-the plugin ships no map, so a missing or unreadable file retires nothing.
+Codex routing follows `AGENTS.md` → 'Delegation routing' in the shared instructions repository. Plan, design and
+architecture reviews and `Explore`/`Plan` agents use the `plan` or `deep` class with a read-only sandbox. Explicit
+class tags select these routes; mandatory bulk-complex topics override model selection but preserve an explicit
+`plan`/`deep` sandbox. Explicit models, named agents and worktree isolation cannot bypass the ladder. Isolated Codex
+tasks use a detached worktree whose path is returned for review. Custom-agent instructions are preserved; namespaced
+plugin agents resolve from the installed-plugin registry, and missing definitions stop dispatch. A type retired by
+the operator stops dispatch before reading its definition or calling an executor and names its replacement command.
+The `~/.config/ai-delegation/retired.json` JSON object maps types to commands; read it once per session, drop and log
+malformed entries. The plugin ships no map, so a missing or unreadable file retires nothing.
 
 The hook places each task in this order and logs one JSON `route` line per
 decision to `~/.claude/ai-delegation.log`:
 
-1. Eligibility. On-host local aliases, Codex, Antigravity (`agy`) and trusted local rows may see private work.
-   Qwen Code Qwen Cloud (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud
-   (`untrusted-job --tool opencode-qwencloud`), OpenCode Go (`untrusted-job --tool opencode`) and Cursor
-   (`untrusted-job --tool cursor-agent`) see only non-sensitive `[task: code]` work in a verified public repository.
-   The sandbox client prefers `untrusted-job` and falls back to `zcode-job`; Qwen Cloud retries once with its legacy
-   tool name when the client reports an unknown tool.
-   `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy and public Qwen Code in that order.
-   Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy and local Qwen Code.
-   Private coding tries Codex, agy and local Qwen Code.
-   Qwen Cloud receives `AGENT_MODEL=qwencloud-fast` for `[class: simple]`, `qwencloud-max` for complex or reasoning work
-   and `[effort: max]`, and `qwencloud-balanced` otherwise.
-   The local rows use the homelab job with `--profile trusted-local` when the repository is clean and pushed. A dirty or
-   unpushed Mac path runs `qwen` or `opencode` locally only when `AI_LOCAL_CLI_ROUTER_KEY` is present.
-   A row takes a job only when it offers everything the job needs. A job that names an absolute local path or asks for a worktree
-   needs a local workspace, which the public sandboxes lack. `[needs: network]` with `[repo: owner/repository]` needs repository
-   egress: a Codex row with an operator ship launcher or a public sandbox for a public repository. `[needs: network]`
-   alone needs open-web access, which no executor currently offers, so the spawn is refused.
+1. **Eligibility.** On-host aliases, Codex, agy and trusted local rows may see private work. Qwen Code Qwen Cloud
+   (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), OpenCode Go
+   (`--tool opencode`) and Cursor (`--tool cursor-agent`) accept only non-sensitive `[task: code]` in a verified public
+   repo. The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
+   name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
+   Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy, then local
+   Qwen Code. Private coding tries Codex, agy, then local Qwen Code. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for
+   `[class: simple]`, `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
+   Clean, pushed repos use the homelab job with `--profile trusted-local`; dirty or unpushed Mac paths run `qwen` or
+   `opencode` locally only with `AI_LOCAL_CLI_ROUTER_KEY`.
 
-   A shipping Codex worker starts in an empty directory, clones the tagged repository, commits through the GitHub API so the commit is
-   signed, and opens a draft pull request. It never sees the caller's checkout: push a local branch first.
+   A row runs only if it meets all job needs. Absolute local paths and worktrees require a local workspace, which public
+   sandboxes lack. `[needs: network]` with `[repo: owner/repository]` requires repo egress: a Codex row with an operator
+   ship launcher or a public sandbox for a public repo. `[needs: network]` alone requires open-web access; no executor
+   offers it, so the spawn is refused. A shipping Codex worker starts empty, clones the tagged repo, commits through the
+   GitHub API (signed), and opens a draft PR; it never sees the caller's checkout, so push a local branch first.
+   Codex and agy use event mode: no event in 60 seconds means `no_start`; 5 quiet minutes means `stalled` and falls
+   through. Each start logs `started`.
+2. **Local.** Generic, non-isolated, non-code `[class: text]` work goes to on-host `small`, or `local-only` for a larger
+   prompt. Generic spawns lacking a recognized class or `[task: code]` tag are classified once by `small`: `text` takes
+   this rung, `code` enables sandboxes, and `other` leaves routing unchanged. Recognized tags override classification;
+   failure means `other`. Explicit class
+   tags except `text` skip classification and this rung. Put all task text in the prompt; the model has no tools. The
+   estimate (characters / 3.5 + 2048 output tokens) must fit 60% of the alias context from router `/model/info`. Empty,
+   length-cut, error, timeout or chat-template markup (even one-sided) falls through.
+3. **Subscriptions.** Query `AGENT_QUOTA_QUERY_URL` once for the instant `agent_quota_used_percent`,
+   `agent_quota_window_seconds` and `agent_quota_reset_timestamp_seconds` series, grouped by `executor` and `window`.
+   The plugin has no default: unset means unknown quota and no request. Only the exact selector string is admitted.
+   For an https URL, a token file named by `AGENT_QUOTA_TOKEN_FILE` supplies one trimmed token with no whitespace or
+   control characters; send it as `Authorization: Bearer` at call time and never log it. Otherwise send no header. The
+   hook reads once per session with a 3-second timeout including token read, then refreshes in the background every
+   10 minutes. Unreachable store, timeout, non-OK status (including 401/403) or bad JSON means `quota_unreachable`;
+   samples older than 15 minutes mean `quota_stale`, and missing series mean `quota_missing`. Never score unknown as
+   empty or full; list reasons under route `quota_unknown`. Drop executors with a live window at 95% or more. Rank
+   promotions by pace, remaining rows by pace, then agy; foreground and background share eligibility/ranking. Within a
+   pace group, readings rank by distance (furthest below, least above); missing readings rank by price × peak
+   multiplier (lowest first), then table order.
 
-   Codex and Antigravity run in event mode: no event in 60 seconds ends `no_start`, 5 quiet minutes ends `stalled`, and the job moves
-   to the next eligible row. Each start writes a `started` line to the decision log.
-2. Local. A generic, non-isolated, non-code spawn marked `[class: text]` goes
-   to the on-host `small` alias, or `local-only` when the prompt is larger.
-   A generic spawn without a recognized class tag or `[task: code]` is classified
-   once on the on-host `small` alias: `text` takes this rung, `code` makes the
-   sandboxes eligible, and `other` changes nothing; recognized tags override
-   classification, and a failed classification is `other`.
-   A recognized explicit class tag other than `text` is never classified and never takes this rung.
-   Put all of the task's text in the prompt; the local model has no tools. The token estimate (characters / 3.5 plus 2048 output) must fit in
-   60% of the alias's context window from the router's `/model/info`. An empty
-   answer, a length cut-off, an error, a timeout or chat-template markup
-   (including one-sided forms) falls through.
-3. Subscriptions. Quota comes from one instant query to the metrics store at
-   `AGENT_QUOTA_QUERY_URL` for the `agent_quota_used_percent`,
-   `agent_quota_window_seconds` and `agent_quota_reset_timestamp_seconds`
-   series, grouped by `executor` and `window`. The plugin ships no default:
-   unset means every quota is unknown and no request is made. When the URL
-   is https and `AGENT_QUOTA_TOKEN_FILE` names a file holding one token (no
-   whitespace or control characters once trimmed), the request carries
-   `Authorization: Bearer` with it, read at call time and never logged;
-   otherwise it carries no header. The route admits only the exact selector
-   string. The hook reads it once per session with a 3-second timeout, which
-   covers the token read, and refreshes it in the
-   background every 10 minutes. An unreachable store, a timeout, a non-OK
-   status (including 401 and 403) or bad JSON reads as `quota_unreachable`; a window sampled more than
-   15 minutes ago reads as `quota_stale`; an executor with no series reads as
-   `quota_missing`. Unknown is never scored as empty or full, and the route
-   event lists each reason under `quota_unknown`. An executor with a
-   live window at 95% or more drops out. The hook then ranks the eligible
-   executors at call time: promotions by pace first, then the remaining rows by
-   pace, then Antigravity. Foreground and background spawns use the same
-   eligibility and ranking rules. Within one pace
-   group, rows with a reading rank by distance (furthest under the line
-   first, least over first); rows with no reading rank by price times peak
-   multiplier, lowest first, then in table order.
-   Executor rows live in `hooks/lib/policy.ts`, each with
-   transport, trust and `private_ok`. `~/.config/ai-delegation/executors.json` (a JSON
-   array of rows) overrides rows by `id` and adds new ones; invalid rows are
-   logged and dropped, and only subscription-trusted rows may set
-   `private_ok`; a sandbox row is always `sandbox-public` with `private_ok`
-   false. A row with `kind: "promotion"` needs `expires` and, like every row,
-   uses the `codex`, `agy`, `sandbox` or `router-chat`
-   transport. A `router-chat` row answers only what the local rung would
-   take (`[class: text]`, never `[task: code]`) through the same
-   `LITELLM_LOCAL_BASE_URL` chat call and the same size gate. An unpaid
-   row must name an on-host alias (`small` or `local-only`) and be
-   subscription-trusted with `private_ok` to see that work. A
-   `billing: "paid"` row may name any router model; it carries
-   `budget_daily_usd` (finite and positive; it documents the router key's
-   own daily cap; the hook does not compare it) and `budget_key` (the router
-   key alias), and is never `private_ok`. A paid row is eligible only for
-   public work and only while `litellm_remaining_api_key_budget_metric` for
-   that alias is fresh and above zero in the quota query result. No paid row
-   can dispatch today: text work carries no public marker, and code work
-   never reaches a router-chat row. `AGENT_ROUTE_SANDBOX_TOOLS`, when set, limits which sandbox
-   tools run; unset runs every table row's tool. Each `route` line lists
-   `skipped` rows with a reason: `ineligible`, `exhausted`, `expired`,
-   `not_installed`, `failed`, `recent_failures`, `budget_unknown` or
-   `budget_spent`.
-4. An executor failure, an empty answer or an unknown quota moves to the next
-   executor; when no executor answers, the spawn is refused with `no non-Claude
-   executor answered; nothing ran` and the route line records `stopped`. When
-   an executor was cut off at its time limit, the refusal names it instead:
-   `no non-Claude executor answered; <executor> timed out and may have left
-   partial work` (one per timed-out executor, comma separated), together with
-   the uncommitted paths `git status --porcelain` found in the directory the
-   child worked in, so the lead checks partial work before re-sending the job.
-   When an eligible executor was skipped for `recent_failures`, the refusal
-   ends with `Retry after <time>.` (the earliest such executor's cooldown
-   end, ISO 8601 UTC) and the route line carries `retry_after_ms`.
-   Every routed result carries a `[fell through: <executor>: <reason>; ...]`
-   line directly above its footer when earlier executors were tried, and the
-   route line carries the same `reasons` map keyed by executor. A detached
-   route also records its generated `background_job` id. Only
-   forbidden models, retired agent types, prohibited payloads and a sandbox
-   job that may still open a PR stop routing earlier.
+   Rows in `hooks/lib/policy.ts` define transport, trust and `private_ok`. `~/.config/ai-delegation/executors.json`
+   (JSON array) overrides by `id` and adds rows; log and drop invalid rows. Only subscription-trusted rows may set
+   `private_ok`; sandbox rows always use `sandbox-public` and false. `kind: "promotion"` requires `expires`; transports
+   are `codex`, `agy`, `sandbox` or `router-chat`. `router-chat` handles only local-rung work (`[class: text]`, never
+   `[task: code]`) through the same `LITELLM_LOCAL_BASE_URL` call and size gate. Unpaid rows must name on-host alias
+   `small` or `local-only` and be subscription-trusted with `private_ok`. `billing: "paid"` may name any router model,
+   requires finite positive `budget_daily_usd` (documents the router key's daily cap; the hook does not compare it) and
+   `budget_key` (key alias), and cannot be `private_ok`. Paid rows serve public work only while that alias's
+   `litellm_remaining_api_key_budget_metric` is fresh and above zero in the quota result. None dispatch today: text
+   lacks a public marker and code never reaches `router-chat`. When set, `AGENT_ROUTE_SANDBOX_TOOLS` limits sandbox
+   tools; unset enables every table row's tool. Each `route` lists skipped rows with reason `ineligible`, `exhausted`,
+   `expired`, `not_installed`, `failed`, `recent_failures`, `budget_unknown` or `budget_spent`.
+4. Executor failure, empty answer or unknown quota falls through. If none answers, refuse with
+   `no non-Claude executor answered; nothing ran` and route reason `stopped`. On timeout, name each timed-out executor
+   in `no non-Claude executor answered; <executor> timed out and may have left partial work`, and include uncommitted
+   paths from `git status --porcelain` in its work directory for the lead to inspect before retrying. A skipped
+   `recent_failures` executor adds `Retry after <time>.` (earliest cooldown end, ISO 8601 UTC) and `retry_after_ms` to
+   the route. If earlier executors ran, put `[fell through: <executor>: <reason>; ...]` immediately above the result
+   footer and include the same executor-keyed `reasons` map in the route. Detached routes record `background_job`.
+   Only forbidden models, retired agent types, prohibited payloads, or a sandbox job that might still open a PR stop
+   routing early.
 
-For sandbox coding, put `[task: code] [repo: owner/repository]` in the
-description. A public-repo tag alone does not establish that work is coding.
-Untrusted sandbox rows take public repositories only; trusted local rows may take private repositories. The hook verifies the returned PR belongs to the requested
-repository and is open and non-draft. When a job returns
-no verified PR, the hook reads `untrusted-job status <job>` and acts on its `end`
-field. If the job ended without a PR, the task moves to the next eligible
-executor; `fell_through_from` names the sandbox with its reason in `reasons`
-and `skipped` gives `failed`.
-A dispatcher that answers in full but names no job submitted nothing, so the
-task moves on the same way. A truncated answer may hide a job, so it stops.
-Every route line carries `hook_version`, the loaded plugin's version.
-If the job ended `cancelled`, routing stops for that task: the hook writes its
-outcome line and a route line with reason `sandbox job cancelled`. If the job is
-still running, opened a PR, or has no readable `end`, the handoff fails; inspect
-that job before retrying.
+For sandbox coding, tag `[task: code] [repo: owner/repository]`; a public-repo tag alone does not establish coding.
+Untrusted sandboxes accept public repos only; trusted local rows may take private repos. Verify the returned PR is
+open, non-draft and for the requested repo. Without a verified PR, read `untrusted-job status <job>` and inspect
+`end`: if the job ended without a PR, continue to the next eligible executor, set `fell_through_from`, record its
+reason in `reasons`, and mark `skipped: failed`. A complete dispatcher answer with no job submitted nothing and falls
+through likewise; a truncated answer may hide a job, so stop. Every route carries the loaded plugin's `hook_version`.
+A `cancelled` job stops routing and
+writes outcome plus route reason `sandbox job cancelled`. If it is still running, opened a PR or has no readable `end`,
+the handoff fails; inspect before retrying.
 
-Every `route` line lists its sandbox jobs under `jobs` (`job`, `repo`,
-`executor`, and `started_ms`, the hook's clock just before the start call).
-When a later placement has a sandbox executor as a candidate, the hook reads the
-last 128 KiB of the decision log; a truncated read counts as no history. It
-reads `status` for up to five recent jobs that have no outcome yet, within 3
-seconds in total, and writes one `outcome` line (`job`, `repo`, `executor`,
-`end`, `ended_ms`, and a `reason` of `job <end state>` when the job ended
-without its PR) for each job that has ended. `ended_ms` is the start plus the
-job's `duration`, never later than the observation; without a duration it is
-the observation time. The hook keeps no store of its own; it reads these lines
-back from the decision log, counts one outcome per job, and ignores lines
-stamped more than a minute in the future. An executor is skipped for a
-repository with reason `recent_failures` when two or more of its last three
-ended jobs there ended `no_commit`, `timeout`, `rate_limited` or `refused`. The
-skip lasts 60 minutes after the newest failure's `ended_ms`, or until the end of
-that UTC hour when it is `rate_limited`. Status reads on a failed start stop
-after 15 seconds.
-Routed child attempts also write one `outcome` line with `executor`, `end`
-(`ok`, `failed`, `timeout` or `cancelled`) and `ended_ms`; prompt and answer text are never logged there.
-A child an outside signal stopped, as when the session is restarted, ends `cancelled`; it is no executor fault and
-never counts toward that cooldown.
-Across repositories, three failures or timeouts in 60 minutes with no newer success skip an executor for 30 minutes after its newest failure.
-The hook never merges. Leak-scan the exact PR head before any human merge.
+Routes list sandbox jobs under `jobs` with `job`, `repo`, `executor` and `started_ms` (clock just before start). When a
+later placement considers a sandbox, read the last 128 KiB of the decision log; truncation means no history. In at
+most 3 seconds, check status for up to five recent jobs without outcomes; for each ended job write `outcome` with
+`job`, `repo`, `executor`, `end`, `ended_ms` and, if ended without a PR, `reason: job <end state>`. Set `ended_ms` to
+start + duration, never later than observation; without duration use observation time. Keep no separate store: read
+outcomes from the log, count one per job and ignore entries over a minute in the future. For a repo, skip an executor
+as `recent_failures` when at least two of its last three ended jobs were `no_commit`, `timeout`, `rate_limited` or
+`refused`. Cool down 60 minutes after the newest failure's `ended_ms`, or until the UTC hour ends for `rate_limited`.
+Failed-start status reads stop after 15 seconds. Routed child attempts also log one `outcome` (`executor`, `end` of
+`ok|failed|timeout|cancelled`, `ended_ms`), never prompt/answer text. Outside-signal stops (for example, session
+restart) are `cancelled`, not executor faults, and do not count toward cooldown. Across repos, three failures or
+timeouts in 60 minutes with no newer success skip the executor for 30 minutes after its newest failure. The hook
+never merges; leak-scan the exact PR head before any human merge.
 
-The permission judge uses the GLM and OpenCode Go chat transports through
-`AGENT_ROUTE_GLM_MODEL` and `AGENT_ROUTE_OPENCODE_GO_MODEL` with `LLM_ROUTER_URL`
-and `LLM_ROUTER_TOKEN_FILE`, or `LITELLM_LOCAL_BASE_URL`. Agent spawns marked
-`[class: text]` go to the local rung, and `[class: simple]` starts trusted local coding.
-Supply all required text in the
-prompt. Work requiring repository access, edits, tests or other tools continues
-to a tool-capable executor. Coding tags, custom agents, `Explore`, `Plan` and
-isolated tasks never take the local rung. An untagged spawn is classified by
-the hook itself on the on-host `small` alias; every `route` line names the
-outcome under `kind` (`value` `text`, `code` or `other` with `source` `tag`,
-`classifier` or `none`).
+The permission judge uses the on-host `medium` alias through the same local chat endpoint as the text rung; it does not
+spend Codex quota. `[class: text]` spawns go to the local rung; `[class: simple]` starts trusted local coding. Supply all
+required text in the prompt. Work needing repository access, edits, tests or other tools continues to a tool-capable
+executor. Coding tags, custom agents, `Explore`, `Plan` and isolated tasks never take the local rung. The hook
+classifies untagged spawns on the on-host `small` alias; each `route` line records `kind` as `text`, `code` or `other`
+and its `source` as `tag`, `classifier` or `none`.
 
 Run `agent-route <code|private|simple|other>` from the plugin root to inspect a
 route. `code` means public coding, `private` means trusted coding, and `simple`
 means well-defined coding; use `other` for read-only
 work even in public repos. The helper reports a route; it does not dispatch or
-verify the repository. `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
-`AGENT_ROUTE_SANDBOX_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no` are test overrides.
+verify the repository. Test overrides are `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
+`AGENT_ROUTE_SANDBOX_TOOLS` (space-separated tool ids), `AGENT_ROUTE_SANDBOX_AVAILABLE=yes|no` and
+`AGENT_ROUTE_AGY_AVAILABLE=yes|no`.
 
 ## Second-opinion review (agy)
 

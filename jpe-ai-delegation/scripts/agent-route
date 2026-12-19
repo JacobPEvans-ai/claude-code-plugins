@@ -26,6 +26,9 @@ worker_command() {
     'OpenCode Go')
       printf '%s\n' "untrusted-job start --tool opencode '<owner/repo>' '<prompt>'"
       ;;
+    Cursor)
+      printf '%s\n' "untrusted-job start --tool cursor-agent '<owner/repo>' '<prompt>'"
+      ;;
     'Qwen Code local')
       printf '%s\n' "untrusted-job start --tool qwen-code-local --profile trusted-local '<repo>' '<prompt>'"
       ;;
@@ -90,20 +93,38 @@ while IFS=$'\t' read -r executor gate; do
       ;;
     always) ;;
     sandbox)
-      if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} != yes ]]; then
-        if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} == no ]] || ! command -v untrusted-job >/dev/null 2>&1 && ! command -v zcode-job >/dev/null 2>&1; then
-          continue
-        fi
+      case "$executor" in
+        'Qwen Code Qwen Cloud') sandbox_tool=qwen-code-qwencloud ;;
+        'OpenCode Qwen Cloud') sandbox_tool=opencode-qwencloud ;;
+        'OpenCode Go') sandbox_tool=opencode ;;
+        Cursor) sandbox_tool=cursor-agent ;;
+        *) fail 1 'invalid sandbox executor' ;;
+      esac
+      if [[ ${AGENT_ROUTE_SANDBOX_TOOLS+x} ]]; then
+        allowed_tools=" ${AGENT_ROUTE_SANDBOX_TOOLS//$'\r'/ } "
+        allowed_tools="${allowed_tools//$'\n'/ }"
+        allowed_tools="${allowed_tools//$'\t'/ }"
+        case "$allowed_tools" in
+          *" $sandbox_tool "*) ;;
+          *) continue ;;
+        esac
+      fi
+      if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} == no ]]; then
+        continue
+      elif [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} != yes ]] &&
+        ! command -v untrusted-job >/dev/null 2>&1 &&
+        ! command -v zcode-job >/dev/null 2>&1; then
+        continue
       fi
       ;;
     local)
       # The homelab local placement needs no Mac-side key.
       ;;
     agy)
-      if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != yes ]]; then
-        if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} == no ]] || ! command -v agy >/dev/null 2>&1; then
-          continue
-        fi
+      if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} == no ]]; then
+        continue
+      elif [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != yes ]] && ! command -v agy >/dev/null 2>&1; then
+        continue
       fi
       ;;
     *) fail 1 'invalid ladder gate' ;;
