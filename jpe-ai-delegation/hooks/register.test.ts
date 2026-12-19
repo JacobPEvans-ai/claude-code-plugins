@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, DEFAULT_ZCODE_SLOT_CAP, repositoryTag } from './lib/policy'
-import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, parseSlotRecord, recentAttemptFailures, recentFailures, slotIsStale, slotSummary } from './lib/policy'
+import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, parseSlotRecord, recentAttemptFailures, recentFailures, slotIsStale, slotSummary, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -521,6 +521,7 @@ function world(w: World = {}) {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
     }, heldCount: () => heldReleases.length, sleepers,
+    slotLocks, slotRecords, slotJobMarkers, slotInnerRecords, slotTombstones, slotMvs, slotGateHits, slotWrites,
     // Move the fake clock forward and run every timer it passes, oldest first, until none is due.
     advanceTo: (ms: number) => {
       clockNow = Math.max(clockNow, ms)
@@ -587,6 +588,44 @@ const classifierCalls = (w: ReturnType<typeof world>) => w.fetches.filter((f) =>
 const labelClassifyCalls = (w: ReturnType<typeof world>) => w.fetches.filter((f) => f.body !== undefined && JSON.parse(f.body).messages?.[0]?.content?.startsWith(CLASSIFIER) === true)
 // The fixed native quota command, one entry per call.
 const codexQuotaCalls = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'codex-quota')
+
+describe('launch events', () => {
+  test('AttemptEnd values map to launch outcomes', () => {
+    const cases = [
+      ['ok', 'ok'],
+      ['failed', 'failed'],
+      ['timeout', 'timeout'],
+      ['no_start', 'timeout'],
+      ['stalled', 'timeout'],
+      ['task_failed', 'failed'],
+      ['cancelled', 'failed'],
+    ] as const
+    for (const [end, outcome] of cases) expect(launchOutcome(end)).toBe(outcome)
+    expect(launchOutcome('failed', { httpStatus: 429 })).toBe('rate_limited')
+    expect(launchOutcome('failed', { reason: 'provider returned insufficient_quota' })).toBe('quota_exhausted')
+    expect(launchOutcome('failed', { quotaExhausted: true })).toBe('quota_exhausted')
+    expect(launchOutcome('failed', { reason: 'repository not approved' })).toBe('refused')
+    expect(launchOutcome('failed', { refused: true })).toBe('refused')
+  })
+
+  test('launch event reasons redact credentials, hostnames and addresses and stay bounded', () => {
+    const hostname = ['router', 'example', 'test'].join('.')
+    const address = [192, 0, 2, 7].join('.')
+    const bearer = `Bearer ${'b'.repeat(28)}`
+    const apiKey = `api_key=${'k'.repeat(16)}`
+    const token = `sk-${'s'.repeat(24)}`
+    const userInfoUrl = `https://${['user', 'pass'].join(':')}@${hostname}/status`
+    const event = JSON.parse(launchEvent({
+      ts: Date.parse('2026-12-19T15:04:05.900Z'), executor: 'codex', tier: 'luna', phase: 'end', outcome: 'failed',
+      reason: `${bearer} ${apiKey} ${token} https://${hostname}/status ${address} ${userInfoUrl}`,
+    }))
+    expect(event).toEqual({
+      event: 'agent_launch', ts: '2026-12-19T15:04:05Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'failed',
+      reason: '<redacted> api_key=<redacted> <redacted> https://<redacted>/status <redacted> <redacted>',
+    })
+    expect(JSON.parse(launchEvent({ ts: 0, executor: 'codex', phase: 'end', outcome: 'failed', reason: 'detail '.repeat(40) })).reason).toHaveLength(200)
+  })
+})
 
 describe('policy', () => {
   test('exact class routes and newest listed model per family', () => {
@@ -3396,6 +3435,9 @@ describe('routed attempt outcomes', () => {
     expect(outcomes).toEqual([
       { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000, duration_ms: 0 },
     ])
+    expect(routeEvents(w).filter((line) => line.event === 'agent_launch')).toEqual([{
+      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'ok', reason: '',
+    }])
     expect(JSON.stringify(outcomes)).not.toContain(prompt)
     expect(JSON.stringify(outcomes)).not.toContain(answer)
     expect(JSON.stringify(outcomes)).not.toContain('PRIVATE_DESCRIPTION_TEXT')
@@ -3624,6 +3666,16 @@ describe('route telemetry', () => {
       expect(lines[0]).toMatchObject({ chosen, reason })
     })
   }
+
+  test('a stopped route writes an agent_launch line with executor none', async () => {
+    const w = world()
+    await w.agent({ model: 'opus' })
+    const launches = routeEvents(w).filter((line) => line.event === 'agent_launch')
+    expect(launches).toEqual([{
+      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'none', tier: '', job_id: '', phase: 'end', outcome: 'stopped',
+      reason: 'Sonnet, Opus and Fable subagents are forbidden',
+    }])
+  })
 })
 
 describe('route telemetry collector', () => {

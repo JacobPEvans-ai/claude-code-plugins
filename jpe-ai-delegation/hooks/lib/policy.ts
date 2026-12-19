@@ -498,6 +498,37 @@ export function jobHistory(lines: readonly string[], nowMs: number): { pending: 
 // outside signal stopped (the session was restarted, say); like 'task_failed' it is no executor fault.
 export type AttemptEnd = 'ok' | 'failed' | 'timeout' | 'no_start' | 'stalled' | 'task_failed' | 'cancelled'
 export type AttemptOutcome = { executor: Executor; end: AttemptEnd; ts_ms: number; ended_ms: number }
+export type LaunchOutcome = 'started' | 'ok' | 'rate_limited' | 'quota_exhausted' | 'refused' | 'timeout' | 'failed' | 'stopped'
+export type LaunchOutcomeDetails = { httpStatus?: number; exitCode?: number; reason?: string; quotaExhausted?: boolean; refused?: boolean; timedOut?: boolean }
+
+export function launchOutcome(end: AttemptEnd, details: LaunchOutcomeDetails = {}): LaunchOutcome {
+  if (details.timedOut || end === 'timeout' || end === 'no_start' || end === 'stalled') return 'timeout'
+  const reason = details.reason ?? ''
+  const providerReason = reason.replace(/^exit -?\d+(?::\s*|\s*)/, '')
+  if (details.httpStatus === 429 || /\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(providerReason)) return 'rate_limited'
+  if (details.quotaExhausted || details.httpStatus === 402 || /insufficient[_ -]quota|\b(?:usage|quota|credits?)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|out of)\b|\bout of (?:usage|quota|credits?)\b/i.test(reason)) return 'quota_exhausted'
+  if (details.refused || /\b(?:refused|denied|forbidden|ineligible|not approved|not permitted|permission denied|policy rejected|trust check failed)\b/i.test(reason)) return 'refused'
+  return end === 'ok' && (details.exitCode === undefined || details.exitCode === 0) ? 'ok' : 'failed'
+}
+
+function redactLaunchReason(reason: string): string {
+  return reason
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@[^\s]*/gi, '<redacted>')
+    .replace(/\bBearer\s+\S+/gi, '<redacted>')
+    .replace(/\b((?:access[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|secret(?:[_-]?key)?|password|passwd|authorization|credential|credentials|private[_-]?key|client[_-]?secret))\s*([=:])\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1$2<redacted>')
+    .replace(/\b(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-(?:proj-|ant-)?)[A-Za-z0-9_-]+/gi, '<redacted>')
+    .replace(/[A-Za-z0-9_+=-]{24,}/g, '<redacted>')
+    .replace(/\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g, '<redacted>')
+    .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\b/g, '<redacted>')
+    .replace(/\blocalhost\b/gi, '<redacted>')
+    .slice(0, 200)
+}
+
+export function launchEvent(fields: { ts: number; executor: string; tier?: string; job_id?: string; phase: 'start' | 'end'; outcome: LaunchOutcome; reason?: string }): string {
+  const ts = new Date(fields.ts).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return JSON.stringify({ event: 'agent_launch', ts, source: 'hook', executor: fields.executor || 'none', tier: fields.tier ?? '', job_id: fields.job_id ?? '', phase: fields.phase, outcome: fields.outcome, reason: redactLaunchReason(fields.reason ?? '') })
+}
+
 const ATTEMPT_ENDS: readonly AttemptEnd[] = ['ok', 'failed', 'timeout', 'no_start', 'stalled', 'task_failed', 'cancelled']
 // The end of one child CLI run. The hook's total limit is `timeout`; an outside signal is `cancelled`; an answer is `ok`;
 // other completed children are `failed`. The stream reader records its start and stall bounds separately.

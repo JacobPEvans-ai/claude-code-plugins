@@ -41,7 +41,9 @@ The `~/.config/ai-delegation/retired.json` JSON object maps types to commands; r
 malformed entries. The plugin ships no map, so a missing or unreadable file retires nothing.
 
 The hook places each task in this order and logs one JSON `route` line per
-decision to `~/.claude/ai-delegation.log`:
+decision to `~/.claude/ai-delegation.log`. It also appends one JSON
+`agent_launch` end line per routed child attempt and one with executor `none`
+when routing stops:
 
 1. **Eligibility.** On-host aliases, Codex, agy and trusted local rows may see private work. Qwen Code Qwen Cloud
    (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), OpenCode Go

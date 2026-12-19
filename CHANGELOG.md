@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.98.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.97.0...v6.98.0) (2026-12-19)
+
+
+### Features
+
+* **ai-delegation:** sandbox-subagent skill replaces zcode-subagent ([#1056](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1056)) ([26450e3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/26450e3081a240b530ef478dd0003c4d687fd936))
+
+## [6.97.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.5...v6.97.0) (2026-12-19)
+
+
+### Features
+
+* **jpe-ai-delegation:** ladder skill and agent-route for the qwen cloud and local lanes ([#1054](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1054)) ([903a2d4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/903a2d40ebffbf110eae524b0fe04b175d6ce668))
+
 ## [6.96.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.4...v6.96.5) (2026-12-19)
 
 
