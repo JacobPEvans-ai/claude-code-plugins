@@ -4,7 +4,15 @@
       "visibility": "public",
       "rungs": [
         {
-          "name": "Qwen sandbox",
+          "name": "Qwen Code Qwen Cloud",
+          "gate": "sandbox"
+        },
+        {
+          "name": "OpenCode Qwen Cloud",
+          "gate": "sandbox"
+        },
+        {
+          "name": "OpenCode Go",
           "gate": "sandbox"
         },
         {
@@ -12,16 +20,16 @@
           "gate": "codex"
         },
         {
-          "name": "Z.ai GLM",
-          "gate": "glm"
-        },
-        {
-          "name": "OpenCode Go",
-          "gate": "opencode-go"
+          "name": "Cursor",
+          "gate": "sandbox"
         },
         {
           "name": "Antigravity",
           "gate": "agy"
+        },
+        {
+          "name": "Qwen Code local",
+          "gate": "local"
         }
       ]
     },
@@ -35,6 +43,35 @@
         {
           "name": "Antigravity",
           "gate": "agy"
+        },
+        {
+          "name": "Qwen Code local",
+          "gate": "local"
+        }
+      ]
+    },
+    "simple": {
+      "visibility": "private",
+      "rungs": [
+        {
+          "name": "Qwen Code local",
+          "gate": "local"
+        },
+        {
+          "name": "OpenCode local",
+          "gate": "local"
+        },
+        {
+          "name": "Codex",
+          "gate": "codex"
+        },
+        {
+          "name": "Antigravity",
+          "gate": "agy"
+        },
+        {
+          "name": "Qwen Code Qwen Cloud",
+          "gate": "sandbox"
         }
       ]
     },
@@ -46,16 +83,12 @@
           "gate": "codex"
         },
         {
-          "name": "Z.ai GLM",
-          "gate": "glm"
-        },
-        {
-          "name": "OpenCode Go",
-          "gate": "opencode-go"
-        },
-        {
           "name": "Antigravity",
           "gate": "agy"
+        },
+        {
+          "name": "Qwen Code local",
+          "gate": "local"
         }
       ]
     }
