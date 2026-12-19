@@ -33,6 +33,10 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   no map, so a missing or malformed file retires nothing
 - **Coding lanes** - Qwen Code and OpenCode on Qwen Cloud are untrusted public lanes; trusted local Qwen Code is the
   private fallback, with OpenCode local tried only for `[class: simple]` work
+- **ZCode slot cap** - The ZCode account allows at most two concurrent jobs, so every ZCode dispatch first claims one
+  of two slot locks under `~/.claude/state/zcode-slots/`, shared by every session on the machine. A spawn that finds
+  both slots held falls through to the next executor with the occupancy in its route line, an ended job frees its slot
+  at once, and an unconfirmed dispatch lease frees after ten minutes
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
 

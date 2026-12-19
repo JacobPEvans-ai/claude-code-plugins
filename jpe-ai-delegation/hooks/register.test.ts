@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
-import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
-import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, DEFAULT_ZCODE_SLOT_CAP, repositoryTag } from './lib/policy'
+import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, parseSlotRecord, recentAttemptFailures, recentFailures, slotIsStale, slotSummary } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -32,9 +32,13 @@ type World = {
   gitStatus?: string
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
-  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTruncated?: boolean
+  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTruncated?: boolean; untrustedJobJobs?: string[]
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
+  slotLocks?: number[]; slotRecords?: Record<number, unknown>; slotRecordRaw?: Record<number, string>; slotLockTimes?: Record<number, number>
+  slotWriteFailures?: number[]; slotMkdirRaces?: number[]; slotMkdirRaceJobs?: number[]; slotReplaceDuringStatus?: { slot: number; record: unknown; lockMtime?: number }
+  slotGates?: { match: (argv: string[]) => boolean; gate: Promise<void> }[]
+  slotMvInstalls?: Record<number, { record: unknown; mtime: number }>
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
   quotaUrl?: string | null; quotaTimeout?: boolean; quotaText?: string; quotaSampleAge?: number; quotaStatus?: number
   quotaFileTypes?: Record<string, 'file' | 'directory' | 'symlink'>
@@ -86,6 +90,49 @@ function world(w: World = {}) {
   // Armed timers still waiting to fire, so a test can move the fake clock past one and run its callback.
   const timerCallbacks: { delay: number; at: number; callback: () => void }[] = []
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
+  // ZCode slot state under the world's HOME, so claims, releases and reconciles evolve across calls in one world.
+  // A seeded lock dates to the epoch, so only a record can keep a seeded slot; a lock claimed through the modeled
+  // `mkdir` dates to the claim.
+  const slotPath = (path: string): { kind: 'lock' | 'json'; n: number } | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.(lock|json)$`))
+    return m ? { kind: m[2] as 'lock' | 'json', n: Number(m[1]) } : undefined
+  }
+  const slotMarkerPath = (path: string): { n: number; job: string } | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock/running-(j-[0-9a-f]{16})$`))
+    const slot = m?.[1]
+    const job = m?.[2]
+    return slot === undefined || job === undefined ? undefined : { n: Number(slot), job }
+  }
+  // The record inside a lock, and a tombstone: a renamed lock whose whole path is its key, carrying the lock's mtime,
+  // inner record and marker with it.
+  const slotInnerRecordPath = (path: string): number | undefined => {
+    const m = path.match(new RegExp(String.raw`^${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock/record\.json$`))
+    return m ? Number(m[1]) : undefined
+  }
+  const slotTombstonePath = (path: string): { key: string; n: number; inner: boolean } | undefined => {
+    const m = path.match(new RegExp(String.raw`^(${env.HOME}/\.claude/state/zcode-slots/slot-(\d+)\.lock\.stale-[^/]+)(/record\.json)?$`))
+    return m ? { key: m[1], n: Number(m[2]), inner: m[3] !== undefined } : undefined
+  }
+  const slotLocks = new Map<number, number>()
+  const slotRecords = new Map<number, string>()
+  const slotJobMarkers = new Map<number, string>()
+  const slotInnerRecords = new Map<number, string>()
+  const slotTombstones = new Map<string, { n: number; mtime: number; record?: string; marker?: string }>()
+  const slotMvs: { source: string; target: string; exitCode: number }[] = []
+  const slotGateHits: number[] = []
+  const slotGateUsed = new Set<number>()
+  const slotMvInstallUsed = new Set<number>()
+  const slotWrites: { slot: number; text: string }[] = []
+  for (const [n, value] of Object.entries(w.slotRecords ?? {})) slotRecords.set(Number(n), JSON.stringify(value))
+  for (const [n, value] of Object.entries(w.slotRecordRaw ?? {})) slotRecords.set(Number(n), value)
+  for (const n of w.slotLocks ?? []) slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  for (const n of w.slotMkdirRaceJobs ?? []) {
+    slotJobMarkers.set(n, `j-${String(n).padStart(16, '0')}`)
+    slotLocks.set(n, w.slotLockTimes?.[n] ?? 0)
+  }
+  const slotMkdirRaceUsed = new Set<number>()
+  let slotReplaceDuringStatusApplied = false
+  let untrustedJobStarts = 0
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
   let clockNow = w.now ?? 1_000_000
@@ -97,6 +144,12 @@ function world(w: World = {}) {
     exists: async (path: string) => {
       fsTouches.push(path)
       if (w.fsThrows) throw new Error('read failed')
+      const slot = slotPath(path)
+      if (slot) return slot.kind === 'lock' ? slotLocks.has(slot.n) : slotRecords.has(slot.n)
+      const inner = slotInnerRecordPath(path)
+      if (inner !== undefined) return slotLocks.has(inner) && slotInnerRecords.has(inner)
+      const tomb = slotTombstonePath(path)
+      if (tomb) { const t = slotTombstones.get(tomb.key); return tomb.inner ? t?.record !== undefined : t !== undefined }
       if (path === w.readThrows || path === w.readHangs) return true
       if (path.endsWith('/executors.json') || path.endsWith('/retired.json')) return w.files?.[path] !== undefined
       return path.endsWith('models_cache.json') ? w.cache !== false : w.files?.[path] !== undefined || Boolean(w.definition)
@@ -104,6 +157,13 @@ function world(w: World = {}) {
     stat: async (path, options) => {
       fsTouches.push(path)
       fsStats.push({ path, resolve: options?.resolve })
+      const slot = slotPath(path)
+      if (slot) return { kind: slot.kind === 'lock' ? 'dir' : 'file', size: 0, mtimeMs: slot.kind === 'lock' ? slotLocks.get(slot.n) ?? 0 : 0, isLink: false }
+      const tomb = slotTombstonePath(path)
+      if (tomb && !tomb.inner) {
+        const t = slotTombstones.get(tomb.key)
+        if (t) return { kind: 'dir', size: 0, mtimeMs: t.mtime, isLink: false }
+      }
       const rooted = path === '/workspace' || path.startsWith('/workspace/') ||
         Object.keys(w.pathGitRoots ?? {}).some((root) => path === root || path.startsWith(`${root.replace(/\/+$/, '')}/`)) ||
         Object.values(w.pathRealpaths ?? {}).some((target) => path === target || path.startsWith(`${target.replace(/\/+$/, '')}/`)) ||
@@ -148,6 +208,12 @@ function world(w: World = {}) {
       read: async (path: string) => {
         fsTouches.push(path)
         fsReads.push(path)
+        const slot = slotPath(path)
+        if (slot) return slotRecords.get(slot.n) ?? ''
+        const inner = slotInnerRecordPath(path)
+        if (inner !== undefined) return slotInnerRecords.get(inner) ?? ''
+        const tomb = slotTombstonePath(path)
+        if (tomb?.inner) return slotTombstones.get(tomb.key)?.record ?? ''
         if (path === w.readThrows) throw new Error('EISDIR: illegal operation on a directory')
         if (path === w.readHangs) return new Promise<never>(() => {})
         return path === '/token' ? 'test-token' : path.endsWith('models_cache.json') ? CACHE : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
@@ -156,8 +222,101 @@ function world(w: World = {}) {
     process: { run: async (argv: string[], init?: { stdin?: string; env?: Record<string, string>; timeoutMs?: number }) => {
       calls.push({ argv, stdin: init?.stdin, env: init?.env, timeoutMs: init?.timeoutMs })
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
+      // A gate holds one matching call until the test releases it, so two sessions interleave at a chosen step.
+      const gateIndex = (w.slotGates ?? []).findIndex((g, i) => !slotGateUsed.has(i) && g.match(argv))
+      if (gateIndex !== -1) {
+        slotGateUsed.add(gateIndex)
+        slotGateHits.push(gateIndex)
+        await w.slotGates![gateIndex].gate
+      }
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
-      if (argv[0] === 'tee') { if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 } }
+      if (argv[0] === 'tee') {
+        const inner = slotInnerRecordPath(argv[1] ?? '')
+        if (inner !== undefined) {
+          slotWrites.push({ slot: inner, text: init?.stdin ?? '' })
+          const failed = w.slotWriteFailures?.includes(slotWrites.length) ?? false
+          if (!failed && (w.teeExit ?? 0) === 0) slotInnerRecords.set(inner, init?.stdin ?? '')
+          return { ...RAN, exitCode: failed ? 1 : w.teeExit ?? 0 }
+        }
+        const slot = slotPath(argv[1] ?? '')
+        if (slot?.kind === 'json') {
+          slotWrites.push({ slot: slot.n, text: init?.stdin ?? '' })
+          const failed = w.slotWriteFailures?.includes(slotWrites.length) ?? false
+          if (!failed && (w.teeExit ?? 0) === 0) slotRecords.set(slot.n, init?.stdin ?? '')
+          return { ...RAN, exitCode: failed ? 1 : w.teeExit ?? 0 }
+        }
+        if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 }
+      }
+      // A ZCode slot claim is the atomic `mkdir` of the slot's lock: it fails while any session holds it.
+      if (argv[0] === 'mkdir') {
+        const marker = slotMarkerPath(argv[1] ?? '')
+        if (marker) {
+          if (slotJobMarkers.has(marker.n)) return { ...RAN, exitCode: 1, stderr: 'File exists' }
+          slotJobMarkers.set(marker.n, marker.job)
+          slotLocks.set(marker.n, clockNow)
+          return { ...RAN }
+        }
+        const slot = slotPath(argv[1] ?? '')
+        if (slot?.kind !== 'lock') return { ...RAN }
+        if (w.slotMkdirRaces?.includes(slot.n) && !slotMkdirRaceUsed.has(slot.n)) {
+          slotMkdirRaceUsed.add(slot.n)
+          slotLocks.set(slot.n, clockNow)
+          return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
+        }
+        if (slotLocks.has(slot.n)) return { ...RAN, exitCode: 1, stderr: `mkdir: cannot create directory '${argv[1]}': File exists` }
+        slotLocks.set(slot.n, clockNow)
+        return { ...RAN }
+      }
+      // A reclaim rename is atomic: it succeeds only while the source exists and the target does not, and it carries
+      // the lock's mtime, inner record and marker into the tombstone (or back out of it on a restore).
+      if (argv[0] === 'mv') {
+        const source = argv[1] ?? ''
+        const target = argv[2] ?? ''
+        const fromLock = slotPath(source)
+        // A fresh claim installed between the stale judgement and the rename, before the rename takes the source.
+        const install = fromLock?.kind === 'lock' ? w.slotMvInstalls?.[fromLock.n] : undefined
+        if (install !== undefined && fromLock?.kind === 'lock' && !slotMvInstallUsed.has(fromLock.n)) {
+          slotMvInstallUsed.add(fromLock.n)
+          slotLocks.set(fromLock.n, install.mtime)
+          slotInnerRecords.set(fromLock.n, JSON.stringify(install.record))
+        }
+        const toTomb = slotTombstonePath(target)
+        const fromTomb = slotTombstonePath(source)
+        const toLock = slotPath(target)
+        let exitCode = 1
+        if (fromLock?.kind === 'lock' && toTomb && !toTomb.inner && toTomb.n === fromLock.n && slotLocks.has(fromLock.n) && !slotTombstones.has(toTomb.key)) {
+          slotTombstones.set(toTomb.key, { n: fromLock.n, mtime: slotLocks.get(fromLock.n)!, record: slotInnerRecords.get(fromLock.n), marker: slotJobMarkers.get(fromLock.n) })
+          slotLocks.delete(fromLock.n)
+          slotInnerRecords.delete(fromLock.n)
+          slotJobMarkers.delete(fromLock.n)
+          exitCode = 0
+        } else if (fromTomb && !fromTomb.inner && toLock?.kind === 'lock' && toLock.n === fromTomb.n && slotTombstones.has(fromTomb.key) && !slotLocks.has(toLock.n)) {
+          const t = slotTombstones.get(fromTomb.key)!
+          slotLocks.set(toLock.n, t.mtime)
+          if (t.record !== undefined) slotInnerRecords.set(toLock.n, t.record)
+          if (t.marker !== undefined) slotJobMarkers.set(toLock.n, t.marker)
+          slotTombstones.delete(fromTomb.key)
+          exitCode = 0
+        }
+        slotMvs.push({ source, target, exitCode })
+        return { ...RAN, exitCode }
+      }
+      if (argv[0] === 'rm') {
+        for (const target of argv.slice(1)) {
+          const slot = slotPath(target)
+          if (slot?.kind === 'lock') { slotLocks.delete(slot.n); slotJobMarkers.delete(slot.n); slotInnerRecords.delete(slot.n) }
+          if (slot?.kind === 'json') slotRecords.delete(slot.n)
+          const tomb = slotTombstonePath(target)
+          if (tomb && !tomb.inner) slotTombstones.delete(tomb.key)
+        }
+        return { ...RAN }
+      }
+      if (argv[0] === 'find') {
+        const lock = slotPath(argv[1] ?? '')
+        const tomb = slotTombstonePath(argv[1] ?? '')
+        const job = lock?.kind === 'lock' ? slotJobMarkers.get(lock.n) : tomb && !tomb.inner ? slotTombstones.get(tomb.key)?.marker : undefined
+        return { ...RAN, stdout: job ? `${argv[1]}/running-${job}\n` : '' }
+      }
       if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : `/tmp/final-${++outputFileCount}` }
       if (argv[0] === 'realpath') {
         const path = argv[1]
@@ -220,12 +379,23 @@ function world(w: World = {}) {
       if (argv[0] === '/bin/sh' && (argv[5] === 'qwen' || argv[5] === 'opencode')) return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
       if (argv[0] === 'untrusted-job') {
         if (w.untrustedJobThrows) throw new Error('dispatch failed')
-        if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
+        if (argv[1] === 'status') {
+          const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }
+          if (w.slotReplaceDuringStatus && !slotReplaceDuringStatusApplied) {
+            const { slot, record, lockMtime } = w.slotReplaceDuringStatus
+            slotRecords.set(slot, JSON.stringify(record))
+            if (lockMtime !== undefined) slotLocks.set(slot, lockMtime)
+            slotReplaceDuringStatusApplied = true
+          }
+          return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) }
+        }
         const toolIndex = argv.indexOf('--tool')
         if (toolIndex !== -1 && w.unknownTools?.includes(argv[toolIndex + 1])) return { ...RAN, exitCode: 1, stderr: 'unknown tool' }
         const run = toolIndex === -1 ? undefined : w.sandboxRuns?.[argv[toolIndex + 1]]
         if (run) return { ...RAN, exitCode: run.exit, stdout: run.output }
-        return { ...RAN, exitCode: w.untrustedJobExit ?? 0, stdout: w.untrustedJobOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.untrustedJobTruncated ?? false }
+        // A plain untrusted-job start names the next job in the queue, so two dispatches in one world carry distinct jobs.
+        const named = toolIndex !== -1 && argv[toolIndex + 1] !== '--tool' ? w.untrustedJobJobs?.[untrustedJobStarts++] : undefined
+        return { ...RAN, exitCode: w.untrustedJobExit ?? 0, stdout: named ? `DONE|${named}|${PR.html_url}\n` : w.untrustedJobOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.untrustedJobTruncated ?? false }
       }
       if (argv[0] === 'zcode-job') {
         if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
