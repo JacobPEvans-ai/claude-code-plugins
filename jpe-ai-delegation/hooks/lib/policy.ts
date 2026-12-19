@@ -535,7 +535,7 @@ function redactLaunchReason(reason: string): string {
       const host = candidate.slice(0, candidate.lastIndexOf(':'))
       return /[a-z]/i.test(host) ? `${prefix}<redacted>` : match
     })
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?)(?=\/|[?#]|\s|$)/gi, '$1<redacted>')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?)(?::\d{1,5})?(?=\/|[?#]|\s|$)/gi, '$1<redacted>')
     .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\b/g, '<redacted>')
     .replace(/\blocalhost\b/gi, '<redacted>')
     .slice(0, 200)
