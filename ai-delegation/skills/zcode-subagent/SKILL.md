@@ -23,7 +23,7 @@ evidence and independently checked output, not a successful start response.
    example `gh repo view owner/repo --json nameWithOwner,visibility,url`.
    Require `PUBLIC` and an exact repository match. A familiar owner, public
    directory name, or repository tag is not visibility evidence.
-3. Run `zcode-job --help` and `zcode-job repos`. Require the repository to match
+3. Run `untrusted-job --help` and `untrusted-job repos`. Require the repository to match
    the installed dispatcher's approved subset and the requested operation to
    appear in its help. Check the applicable dispatcher repository properties
    and default-branch rulesets before submission. The
@@ -56,15 +56,15 @@ Use the installed command directly after the preflight passes. Replace the
 placeholders with the verified repository and a shell-quoted public brief:
 
 ```sh
-UNTRUSTED_OK=public ZCODE_JOB_JSON=1 zcode-job start --tool zcode owner/repo 'Public coding brief with scope, checks, and output contract.'
+UNTRUSTED_OK=public UNTRUSTED_JOB_JSON=1 untrusted-job start --tool zcode owner/repo 'Public coding brief with scope, checks, and output contract.'
 ```
 
 Capture the response and job ID immediately. Check that the response belongs
 to the requested repository and tool. Keep that ID for all observations:
 
 ```sh
-zcode-job status <job-id>
-zcode-job result <job-id> --output <local-result-file>
+untrusted-job status <job-id>
+untrusted-job result <job-id> --output <local-result-file>
 ```
 
 Poll `status` within a deadline chosen before submission. Read `result` only
@@ -80,12 +80,12 @@ repository, public visibility, approved subset, and model/capacity evidence.
 Only continue the same verified public repository with a new public message:
 
 ```sh
-UNTRUSTED_OK=public ZCODE_JOB_JSON=1 zcode-job continue <job-id> 'Public correction within the original scope.'
+UNTRUSTED_OK=public UNTRUSTED_JOB_JSON=1 untrusted-job continue <job-id> 'Public correction within the original scope.'
 ```
 
 Record its response and inspect terminal status/result again. If the job is
 still active at the deadline, report it as running or cancel it with
-`zcode-job cancel <job-id>` when authorized, then verify terminal status.
+`untrusted-job cancel <job-id>` when authorized, then verify terminal status.
 Cancellation, throttling, an unreadable status, a missing result, and a second
 failure are incomplete outcomes. Preserve evidence and return control to the
 caller's established routing policy without another submission.

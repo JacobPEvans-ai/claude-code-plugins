@@ -17,7 +17,7 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   on its `medium` alias, so neither utility call spends the Codex subscription
 - **Codex eligibility** - When the metrics feed has no fresh Codex row, the hook reads the native `codex-quota`
   command instead (cached for four hours, failures for ten minutes) and skips Codex unless it exits 0 below the
-  80-percent used threshold
+  95-percent used threshold
 - **No Claude rung** - No spawn runs on a Claude model: native custom agents take the executor ladder, and when no
   non-Claude executor answers the spawn is refused with `no non-Claude executor answered; nothing ran`, or, when an
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
@@ -31,7 +31,7 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
-- **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of ZCode, OpenCode Go and Cursor
+- **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of OpenCode Go and Cursor
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
 
