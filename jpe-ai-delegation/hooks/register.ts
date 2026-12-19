@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, CODEX_QUOTA_THRESHOLD, CODEX_SHIP_PROMPT, DEFAULT_ZCODE_SLOT_CAP, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ZCODE_SLOT_LEASE_MS, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSlotRecord, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, slotIsStale, slotSummary, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, DEFAULT_ZCODE_SLOT_CAP, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ZCODE_SLOT_LEASE_MS, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSlotRecord, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, slotIsStale, slotSummary, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, SlotRecord, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -244,7 +244,7 @@ async function readCodexQuota($: Engine): Promise<CodexQuotaRead> {
   try {
     const result = await withTimeout($, $.process.run(['codex-quota'], { timeoutMs: CODEX_QUOTA_TIMEOUT_MS, env: { PATH: await childPath($) } }), CODEX_QUOTA_TIMEOUT_MS)
     if (result.exitCode !== 0) return { kind: 'exhausted' }
-    return parseCodexQuota(result.stdout, CODEX_QUOTA_THRESHOLD)
+    return parseCodexQuota(result.stdout, QUOTA_EXHAUSTED_PERCENT)
   } catch {
     return { kind: 'unknown' }
   }
@@ -258,7 +258,8 @@ async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
     const cached = (await $.store.get(CODEX_QUOTA_KEY)) as NativeQuota | undefined
     const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 &&
       (cached.kind === 'unknown' ? now - cached.at < CODEX_QUOTA_FAILURE_TTL_MS : (cached.kind === 'ok' || cached.kind === 'exhausted') && now - cached.at < CODEX_QUOTA_TTL_MS)
-    if (fresh && cached) return cached
+    // A cached percent is judged against the current threshold, so a threshold change applies before the cache expires.
+    if (fresh && cached) return typeof cached.used === 'number' ? { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' } : cached
   } catch {
     // An unreadable store entry is a cache miss.
   }
@@ -1261,7 +1262,7 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
       // rung runs. The account-wide rate limit reads 1302.
       if (claim?.claimed) {
         await releaseZcodeSlot($, claim)
-        const summary = slotSummary(claim.records.filter((r) => r.slot !== claim.slot), DEFAULT_ZCODE_SLOT_CAP)
+        const summary = slotSummary(claim.records.filter((r) => r.slot !== claim!.slot), DEFAULT_ZCODE_SLOT_CAP)
         return ZCODE_RATE_LIMITED.test(line)
           ? { accepted: false, refused: true, slots: summary, reason: boundedReason(`zcode rate limited (1302): ${summary}`) }
           : { accepted: false, refused: true, slots: summary, reason: boundedReason(`refused: ${line}`) }

@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, DEFAULT_ZCODE_SLOT_CAP, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, parseSlotRecord, recentAttemptFailures, recentFailures, slotIsStale, slotSummary } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, CODEX_QUOTA_THRESHOLD, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
@@ -658,14 +658,16 @@ describe('policy', () => {
     expect(reviewOnly('Interview the candidate')).toBe(false)
   })
   test('the native codex-quota read parses the threshold and fails closed', () => {
-    expect(CODEX_QUOTA_THRESHOLD).toBe(80)
-    expect(parseCodexQuota('codex-quota: available {"p":85.0,"s":null}', 80)).toEqual({ kind: 'exhausted', used: 85 })
-    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', 80)).toEqual({ kind: 'ok', used: 40 })
-    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('codex-quota: available {"p":150}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('{"p":"40"}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('no object here', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('', 80)).toEqual({ kind: 'unknown' })
+    expect(QUOTA_EXHAUSTED_PERCENT).toBe(100)
+    expect(parseCodexQuota('codex-quota: available {"p":100.0,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'exhausted', used: 100 })
+    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'ok', used: 40 })
+    expect(parseCodexQuota('codex-quota: available {"p":99,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'ok', used: 99 })
+    expect(parseCodexQuota('codex-quota: available {"p":99.9,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'ok', used: 99.9 })
+    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('codex-quota: available {"p":150}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('{"p":"40"}', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('no object here', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('', QUOTA_EXHAUSTED_PERCENT)).toEqual({ kind: 'unknown' })
   })
   test('executor overrides reject the removed harness transport', () => {
     const row = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
@@ -2183,12 +2185,12 @@ describe('scoring and eligibility policy', () => {
     const ordered = rankRows(EXECUTOR_TABLE, {}, Date.parse('2026-11-14T12:00:00Z')).order
     expect(ordered.at(-1)).toBe('agy')
   })
-  test('score is unused-at-pace per hour left, the binding window wins, 95% excludes', () => {
+  test('score is unused-at-pace per hour left, the binding window wins, 100% excludes', () => {
     const at = (used: number) => ({ used_percent: used, window_seconds: 2000, reset_at: 2000 })
     expect(scoreWindows([at(50)], 1000)).toEqual({ score: 0, exhausted: false, used: 50, line: 50, distance: 0 })
     expect(Math.round(scoreWindows([at(10)], 1000).score!)).toBe(80)
     expect(Math.round(scoreWindows([at(10), at(40)], 1000).score!)).toBe(20)
-    expect(scoreWindows([at(95)], 1000)).toEqual({ score: undefined, exhausted: true, used: 95, line: 50, distance: -45 })
+    expect(scoreWindows([at(100)], 1000)).toEqual({ score: undefined, exhausted: true, used: 100, line: 50, distance: -50 })
     expect(scoreWindows([{ ...at(99), reset_at: 900 }], 1000)).toEqual({ score: undefined, exhausted: false, used: 99, line: 100, distance: 1 })
     expect(scoreWindows([{ used_percent: '10' }], 1000)).toEqual({ score: undefined, exhausted: false })
     expect(scoreWindows(undefined, 1000)).toEqual({ score: undefined, exhausted: false })
@@ -2727,9 +2729,9 @@ describe('codex quota from the native command', () => {
     expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
   })
   test('a native read at or above the threshold skips Codex as exhausted', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":85.0,"s":null}', ...privateCode })
+    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":100.0,"s":null}', ...privateCode })
     expect(text(await w.agent(coding))).toBe(refusedText)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 85 } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 100 } } })
     expect(runs(w)).toEqual([])
   })
   for (const [codexQuota, why] of [
@@ -2754,6 +2756,12 @@ describe('codex quota from the native command', () => {
     w.setNow(1_000_000 + 14_400_000)
     await w.agent(coding)
     expect(codexQuotaCalls(w)).toHaveLength(2)
+  })
+  test('a cached percent is re-judged against the current threshold without a new codex-quota call', async () => {
+    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
+    w.storeMap.set('codex-quota', { kind: 'exhausted', used: 85, at: 1_000_000 })
+    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(codexQuotaCalls(w)).toHaveLength(0)
   })
   test('an unknown native read is retried after ten minutes', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'absent', ...privateCode })
@@ -3496,34 +3504,6 @@ describe('sandbox job outcomes', () => {
     expect(recentFailures(outcomes, 'qwen', 'owner/project', 101 * HOUR)).toBe(false)
   })
 
-  test('the account-wide ZCode slot cap is two', () => {
-    expect(DEFAULT_ZCODE_SLOT_CAP).toBe(2)
-  })
-  test('a slot record parses only a slot within the cap, a finite stamp, a well-formed job and a non-empty session', () => {
-    expect(parseSlotRecord({ slot: 1, claimed_ms: NOW }, 2)).toEqual({ slot: 1, claimed_ms: NOW })
-    expect(parseSlotRecord({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' }, 2)).toEqual({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' })
-    for (const bad of [undefined, null, 'record', 3, {}, { slot: 3, claimed_ms: NOW }, { slot: 0, claimed_ms: NOW }, { slot: 1 }, { slot: 1, claimed_ms: 'now' }, { slot: 1, claimed_ms: Number.NaN },
-      { slot: 1, job: 'j-nothex', claimed_ms: NOW }, { slot: 1, job: 7, claimed_ms: NOW }, { slot: 1, claimed_ms: NOW, session: '' }, { slot: 1, claimed_ms: NOW, session: 9 }]) {
-      expect(parseSlotRecord(bad, 2)).toBeUndefined()
-    }
-  })
-  test('slotIsStale frees an ended job, an unconfirmed lease past ten minutes, and any record past six hours', () => {
-    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, undefined)).toBe(false)
-    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'cancelled' })).toBe(true)
-    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'pr_opened', duration_ms: MIN })).toBe(true)
-    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN }, NOW, undefined)).toBe(false)
-    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN - 1 }, NOW, undefined)).toBe(true)
-    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR }, NOW, undefined)).toBe(false)
-    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR - 1 }, NOW, undefined)).toBe(true)
-    expect(slotIsStale({ slot: 2, claimed_ms: Number.NaN }, NOW, undefined)).toBe(true)
-  })
-  test('slotSummary counts busy slots within the cap and names each with its job, else unconfirmed', () => {
-    expect(slotSummary([], 2)).toBe('zcode slots 0/2 busy')
-    expect(slotSummary([{ slot: 1, job: job(1), claimed_ms: NOW }], 2)).toBe(`zcode slots 1/2 busy (slot 1: ${job(1)})`)
-    expect(slotSummary([{ slot: 2, claimed_ms: NOW }, { slot: 1, job: job(2), claimed_ms: NOW }], 2)).toBe(`zcode slots 2/2 busy (slot 1: ${job(2)}, slot 2: unconfirmed)`)
-    expect(slotSummary([{ slot: 3, claimed_ms: NOW }], 2)).toBe('zcode slots 0/2 busy')
-  })
-
   test('the route event names the job, repository, executor and start of a sandbox placement', async () => {
     const w = world({ quota: 1, now: NOW })
     await w.agent(coding)
@@ -3616,7 +3596,36 @@ describe('sandbox job outcomes', () => {
     const other = world({ quota: 1, now: NOW, logTail: [ended(1, 'no_commit', NOW - MIN, 'owner/other'), ended(2, 'refused', NOW - MIN, 'owner/other')] })
     expect(text(await other.agent(coding))).toContain('[routed: Qwen sandbox')
   })
+
+  test('the account-wide ZCode slot cap is two', () => {
+    expect(DEFAULT_ZCODE_SLOT_CAP).toBe(2)
+  })
+  test('a slot record parses only a slot within the cap, a finite stamp, a well-formed job and a non-empty session', () => {
+    expect(parseSlotRecord({ slot: 1, claimed_ms: NOW }, 2)).toEqual({ slot: 1, claimed_ms: NOW })
+    expect(parseSlotRecord({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' }, 2)).toEqual({ slot: 2, job: job(1), claimed_ms: NOW, session: 'other-session' })
+    for (const bad of [undefined, null, 'record', 3, {}, { slot: 3, claimed_ms: NOW }, { slot: 0, claimed_ms: NOW }, { slot: 1 }, { slot: 1, claimed_ms: 'now' }, { slot: 1, claimed_ms: Number.NaN },
+      { slot: 1, job: 'j-nothex', claimed_ms: NOW }, { slot: 1, job: 7, claimed_ms: NOW }, { slot: 1, claimed_ms: NOW, session: '' }, { slot: 1, claimed_ms: NOW, session: 9 }]) {
+      expect(parseSlotRecord(bad, 2)).toBeUndefined()
+    }
+  })
+  test('slotIsStale frees an ended job, an unconfirmed lease past ten minutes, and any record past six hours', () => {
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'cancelled' })).toBe(true)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - MIN }, NOW, { end: 'pr_opened', duration_ms: MIN })).toBe(true)
+    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, claimed_ms: NOW - 10 * MIN - 1 }, NOW, undefined)).toBe(true)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR }, NOW, undefined)).toBe(false)
+    expect(slotIsStale({ slot: 1, job: job(1), claimed_ms: NOW - 6 * HOUR - 1 }, NOW, undefined)).toBe(true)
+    expect(slotIsStale({ slot: 2, claimed_ms: Number.NaN }, NOW, undefined)).toBe(true)
+  })
+  test('slotSummary counts busy slots within the cap and names each with its job, else unconfirmed', () => {
+    expect(slotSummary([], 2)).toBe('zcode slots 0/2 busy')
+    expect(slotSummary([{ slot: 1, job: job(1), claimed_ms: NOW }], 2)).toBe(`zcode slots 1/2 busy (slot 1: ${job(1)})`)
+    expect(slotSummary([{ slot: 2, claimed_ms: NOW }, { slot: 1, job: job(2), claimed_ms: NOW }], 2)).toBe(`zcode slots 2/2 busy (slot 1: ${job(2)}, slot 2: unconfirmed)`)
+    expect(slotSummary([{ slot: 3, claimed_ms: NOW }], 2)).toBe('zcode slots 0/2 busy')
+  })
 })
+
 describe('zcode slot cap', () => {
   const HOUR = 3_600_000
   const MIN = 60_000
