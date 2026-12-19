@@ -28,8 +28,10 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "Z Code stays available as an explicit untrusted-job tool" {
-  run grep -F 'untrusted-job start --tool zcode ' "$REPO_ROOT/ai-delegation/skills/zcode-subagent/SKILL.md"
+@test "sandbox skill documents current Qwen Cloud and trusted-local lanes" {
+  run grep -F 'UNTRUSTED_OK=public untrusted-job start --tool qwen-code-qwencloud --model qwencloud-fast' "$REPO_ROOT/ai-delegation/skills/sandbox-subagent/SKILL.md"
+  [ "$status" -eq 0 ]
+  run grep -F 'untrusted-job start --profile trusted-local --tool qwen-code-local' "$REPO_ROOT/ai-delegation/skills/sandbox-subagent/SKILL.md"
   [ "$status" -eq 0 ]
 }
 
