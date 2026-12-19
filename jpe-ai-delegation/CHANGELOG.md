@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.0...jpe-ai-delegation-v1.47.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** route sandbox jobs through untrusted-job and stop ranking ZCode ([#1046](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1046)) ([68f1425](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/68f14250bb89ed4b0467d4d302c9afa990cd2a85))
+
 ## [1.47.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.46.1...jpe-ai-delegation-v1.47.0) (2026-12-12)
 
 
