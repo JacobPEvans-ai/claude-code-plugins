@@ -1096,14 +1096,14 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
 // `reason` is the one line the routing loop records when the rung falls through.
-type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; reason?: string; ok?: boolean }
+type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; reason?: string; ok?: boolean }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
 // Each sandbox attempt writes one launch end line; the dispatcher writes the job's own start and end lines.
 async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string } = {}): Promise<SandboxRun> {
   const run = await sandboxAttempt($, e, repo, tool, executor, options)
   const reason = run.reason ?? (run.ok ? '' : 'dispatch failed or no ready PR')
   const jobEnd = run.state?.end
-  const details = { refused: run.refused || jobEnd === 'refused', timedOut: jobEnd === 'timeout', httpStatus: jobEnd === 'rate_limited' ? 429 : undefined, reason }
+  const details = { refused: run.refused || jobEnd === 'refused', timedOut: run.timedOut || jobEnd === 'timeout', httpStatus: jobEnd === 'rate_limited' ? 429 : undefined, reason }
   await logDecision($, launchEvent({ ts: (await clockNow($)) ?? Date.now(), executor, tier: options.model ?? '', job_id: run.record?.job ?? '', phase: 'end', outcome: launchOutcome(run.ok ? 'ok' : 'failed', details), reason }))
   return run
 }
@@ -1150,9 +1150,10 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
     if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, result: failure(e, `${tool} PR is not open and ready`) }
     await logDecision($, `route: coding -> ${name} (leak scan required before merge)`)
     return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
-  } catch {
+  } catch (error) {
     // A dispatched job may still be running. Do not start a duplicate executor.
-    return { accepted, record, unconfirmed: !answered, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
+    const timedOut = isTimeout(error)
+    return { accepted, record, unconfirmed: !answered, timedOut, reason: timedOut ? 'dispatch timeout' : undefined, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
   }
 }
 
