@@ -706,7 +706,7 @@ export function budgetsFromMetrics(result: readonly unknown[], keys: readonly st
 }
 export type Score = { score?: number; exhausted: boolean; used?: number; line?: number; distance?: number }
 // An executor is exhausted once a quota window, from the metrics feed or a native read, reports this used percent or more.
-export const QUOTA_EXHAUSTED_PERCENT = 95
+export const QUOTA_EXHAUSTED_PERCENT = 100
 // Use a one-day margin for windows of two days or longer and zero for shorter windows.
 const PACE_LONG_WINDOW_MARGIN_SECONDS = 86_400
 const PACE_SHORT_WINDOW_MARGIN_SECONDS = 0
