@@ -32,7 +32,7 @@ type World = {
   gitStatus?: string
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
-  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTruncated?: boolean
+  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
@@ -219,6 +219,7 @@ function world(w: World = {}) {
       }
       if (argv[0] === '/bin/sh' && (argv[5] === 'qwen' || argv[5] === 'opencode')) return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
       if (argv[0] === 'untrusted-job') {
+        if (w.untrustedJobTimeout && argv[1] === 'start') throw new Error('timeout')
         if (w.untrustedJobThrows) throw new Error('dispatch failed')
         if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
         const toolIndex = argv.indexOf('--tool')
@@ -437,6 +438,14 @@ describe('launch events', () => {
     expect(launchOutcome('failed', { refused: true })).toBe('refused')
   })
 
+  test('provider rate limit spellings accept underscore, space, hyphen and no separator', () => {
+    for (const reason of ['rate_limit_exceeded', 'rate_limited', 'rate limited', 'rate-limited', 'ratelimit']) {
+      expect(launchOutcome('failed', { reason })).toBe('rate_limited')
+    }
+    expect(launchOutcome('failed', { httpStatus: 429 })).toBe('rate_limited')
+    expect(launchOutcome('failed', { reason: 'insufficient_quota' })).toBe('quota_exhausted')
+  })
+
   test('launch event reasons redact credentials, hostnames and addresses and stay bounded', () => {
     const hostname = ['router', 'example', 'test'].join('.')
     const address = [192, 0, 2, 7].join('.')
@@ -453,6 +462,14 @@ describe('launch events', () => {
       reason: '<redacted> api_key=<redacted> <redacted> https://<redacted>/status <redacted> <redacted>',
     })
     expect(JSON.parse(launchEvent({ ts: 0, executor: 'codex', phase: 'end', outcome: 'failed', reason: 'detail '.repeat(40) })).reason).toHaveLength(200)
+  })
+
+  test('launch event reasons redact IPv6 literals while keeping times and colon labels', () => {
+    const event = JSON.parse(launchEvent({
+      ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
+      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 12:30:45 error: model:name',
+    }))
+    expect(event.reason).toBe('<redacted> <redacted> <redacted> 12:30:45 error: model:name')
   })
 })
 
@@ -3400,6 +3417,13 @@ describe('sandbox job outcomes', () => {
     expect(text(await unconfirmed.agent(coding))).toStartWith('FAIL | router |')
     expect(starts(unconfirmed)).toHaveLength(1)
     expect(routeEvents(unconfirmed).at(-1)).toMatchObject({ chosen: 'qwen-code-qwencloud', reason: 'dispatch-unconfirmed', fell_through_from: [] })
+  })
+  test('a sandbox dispatch timeout records a timeout launch outcome', async () => {
+    const timedOut = world({ quota: 1, now: NOW, untrustedJobTimeout: true })
+    expect(text(await timedOut.agent(coding))).toStartWith('FAIL | router |')
+    expect(routeEvents(timedOut).filter((line) => line.event === 'agent_launch' && line.phase === 'end')).toMatchObject([
+      { executor: 'qwen-code-qwencloud', outcome: 'timeout', reason: 'dispatch timeout' },
+    ])
   })
   for (const [name, options] of [
     ['still running', { jobStatus: { [job(1)]: { state: 'running', end: '' } } }],
