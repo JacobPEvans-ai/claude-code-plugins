@@ -17,7 +17,7 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   on its `medium` alias, so neither utility call spends the Codex subscription
 - **Codex eligibility** - When the metrics feed has no fresh Codex row, the hook reads the native `codex-quota`
   command instead (cached for four hours, failures for ten minutes) and skips Codex unless it exits 0 below the
-  95-percent used threshold
+  100-percent used threshold, so a subscription is used in full
 - **No Claude rung** - No spawn runs on a Claude model: native custom agents take the executor ladder, and when no
   non-Claude executor answers the spawn is refused with `no non-Claude executor answered; nothing ran`, or, when an
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
