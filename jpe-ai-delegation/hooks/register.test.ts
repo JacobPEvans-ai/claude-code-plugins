@@ -491,14 +491,14 @@ describe('policy', () => {
     expect(reviewOnly('Interview the candidate')).toBe(false)
   })
   test('the native codex-quota read parses the threshold and fails closed', () => {
-    expect(CODEX_QUOTA_THRESHOLD).toBe(80)
-    expect(parseCodexQuota('codex-quota: available {"p":85.0,"s":null}', 80)).toEqual({ kind: 'exhausted', used: 85 })
-    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', 80)).toEqual({ kind: 'ok', used: 40 })
-    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('codex-quota: available {"p":150}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('{"p":"40"}', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('no object here', 80)).toEqual({ kind: 'unknown' })
-    expect(parseCodexQuota('', 80)).toEqual({ kind: 'unknown' })
+    expect(CODEX_QUOTA_THRESHOLD).toBe(95)
+    expect(parseCodexQuota('codex-quota: available {"p":96.0,"s":null}', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'exhausted', used: 96 })
+    expect(parseCodexQuota('codex-quota: available {"p":40,"s":null}', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'ok', used: 40 })
+    expect(parseCodexQuota('codex-quota: available {"p":null,"s":null}', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('codex-quota: available {"p":150}', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('{"p":"40"}', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('no object here', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'unknown' })
+    expect(parseCodexQuota('', CODEX_QUOTA_THRESHOLD)).toEqual({ kind: 'unknown' })
   })
   test('executor overrides reject the removed harness transport', () => {
     const row = { id: 'x-harness', transport: 'harness', model: 'medium', window: 80000, trust: 'subscription-trusted', private_ok: true, price: 0 }
@@ -2560,9 +2560,9 @@ describe('codex quota from the native command', () => {
     expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
   })
   test('a native read at or above the threshold skips Codex as exhausted', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":85.0,"s":null}', ...privateCode })
+    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":96.0,"s":null}', ...privateCode })
     expect(text(await w.agent(coding))).toBe(refusedText)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 85 } } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'exhausted' }, quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: true, used: 96 } } })
     expect(runs(w)).toEqual([])
   })
   for (const [codexQuota, why] of [

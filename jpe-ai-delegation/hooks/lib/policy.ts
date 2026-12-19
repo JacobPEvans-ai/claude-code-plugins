@@ -739,7 +739,7 @@ export function scoreWindows(windows: QuotaWindow[] | undefined, nowSeconds: num
 }
 
 // Codex is eligible only when a quota read reports the primary window below this used percent.
-export const CODEX_QUOTA_THRESHOLD = 80
+export const CODEX_QUOTA_THRESHOLD = 95
 // One native `codex-quota` read: `ok` carries a usable used percent below the threshold, `exhausted` is a refusal by
 // exit code or a reading at or above it, and `unknown` is an absent command, a timeout or no parsable object.
 export type CodexQuotaRead = { kind: 'ok' | 'exhausted' | 'unknown'; used?: number }
