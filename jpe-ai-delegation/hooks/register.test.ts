@@ -383,7 +383,7 @@ function world(w: World = {}) {
         const run = toolIndex === -1 ? undefined : w.sandboxRuns?.[argv[toolIndex + 1]]
         if (run) return { ...RAN, exitCode: run.exit, stdout: run.output }
         // A plain untrusted-job start names the next job in the queue, so two dispatches in one world carry distinct jobs.
-        const named = argv[toolIndex + 1] !== '--tool' ? w.untrustedJobJobs?.[untrustedJobStarts++] : undefined
+        const named = toolIndex !== -1 && argv[toolIndex + 1] !== '--tool' ? w.untrustedJobJobs?.[untrustedJobStarts++] : undefined
         return { ...RAN, exitCode: w.untrustedJobExit ?? 0, stdout: named ? `DONE|${named}|${PR.html_url}\n` : w.untrustedJobOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n`, isStdoutTruncated: w.untrustedJobTruncated ?? false }
       }
       return RAN
