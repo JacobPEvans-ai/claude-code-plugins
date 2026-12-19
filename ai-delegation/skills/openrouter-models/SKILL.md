@@ -5,16 +5,7 @@ license: MIT
 metadata:
   version: 1.0.0
   author: ai-delegation maintainers
-  hermes:
-    category: research
-    tags:
-      - openrouter
-      - models
-      - pricing
-      - budget
-      - egress
-    related_skills:
-      - local-subagents
+  hermes: '{"category":"research","related_skills":["local-subagents"],"tags":["openrouter","models","pricing","budget","egress"]}'
 ---
 
 # openrouter-models
