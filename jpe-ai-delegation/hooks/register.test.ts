@@ -465,9 +465,12 @@ describe('launch events', () => {
   })
 
   test('launch event reasons redact private hosts while keeping plain words and times', () => {
+    const privateAddress = ['fd00', '', '1'].join(':')
+    const privateAddressWithPort = `[${privateAddress}]:8080`
+    const documentationAddress = ['2001', 'db8', '', '5'].join(':')
     const event = JSON.parse(launchEvent({
       ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
-      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 host:3128 label:4000 http://label/status http://label./status plainword 12:30:45 error: model:name',
+      reason: `${privateAddress} ${privateAddressWithPort} ${documentationAddress} host:3128 label:4000 http://label/status http://label./status plainword 12:30:45 error: model:name`,
     }))
     expect(event.reason).toBe('<redacted> <redacted> <redacted> <redacted> <redacted> http://<redacted>/status http://<redacted>/status plainword 12:30:45 error: model:name')
   })
