@@ -430,7 +430,7 @@ describe('policy', () => {
       '-c', 'approval_policy="never"',
       '-c', 'default_permissions="ship"',
       '-c', 'permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","/home/test/.cache"="write","/home/test/.ssh"="deny","/home/test/.gnupg"="deny","/home/test/.config/doppler"="deny"}',
-      '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
+      '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"},unix_sockets={"/nix/var/nix/daemon-socket/socket"="allow"}}',
       '-c', 'shell_environment_policy.ignore_default_excludes=true',
       '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN"]',
     ]
