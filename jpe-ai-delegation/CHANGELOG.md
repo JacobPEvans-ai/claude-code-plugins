@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.49.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.0...jpe-ai-delegation-v1.49.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** classify more launch outcomes and redact more hosts ([#1060](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1060)) ([893bde0](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/893bde03d8bab889143f3053ed236dd706a2c569))
+
+## [1.49.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.48.0...jpe-ai-delegation-v1.49.0) (2026-12-19)
+
+
+### Features
+
+* **jpe-ai-delegation:** log one agent_launch line per executor attempt ([#1058](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1058)) ([6f56627](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/6f566278f1757581c266000732e6be4f1377e53a))
+
 ## [1.48.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.3...jpe-ai-delegation-v1.48.0) (2026-12-19)
 
 

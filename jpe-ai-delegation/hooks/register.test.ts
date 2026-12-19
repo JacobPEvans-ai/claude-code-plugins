@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
-import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures } from './lib/policy'
+import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -32,7 +32,7 @@ type World = {
   gitStatus?: string
   repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
-  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTruncated?: boolean
+  untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
   gatewayTimeout?: boolean; gatewayStatus?: Record<string, number>; gatewayAnswer?: Record<string, string>; gatewayUsage?: Record<string, number>; gatewayInvalidJson?: boolean; classifierTimeout?: boolean
@@ -219,6 +219,7 @@ function world(w: World = {}) {
       }
       if (argv[0] === '/bin/sh' && (argv[5] === 'qwen' || argv[5] === 'opencode')) return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
       if (argv[0] === 'untrusted-job') {
+        if (w.untrustedJobTimeout && argv[1] === 'start') throw new Error('timeout')
         if (w.untrustedJobThrows) throw new Error('dispatch failed')
         if (argv[1] === 'status') { const s = w.jobStatus?.[argv[2]] ?? { state: 'running', end: '' }; return w.statusHangs ? new Promise<never>(() => {}) : { ...RAN, exitCode: w.statusExit ?? 0, stdout: typeof s === 'string' ? s : JSON.stringify(s) } }
         const toolIndex = argv.indexOf('--tool')
@@ -417,6 +418,60 @@ const classifierCalls = (w: ReturnType<typeof world>) => w.fetches.filter((f) =>
 const labelClassifyCalls = (w: ReturnType<typeof world>) => w.fetches.filter((f) => f.body !== undefined && JSON.parse(f.body).messages?.[0]?.content?.startsWith(CLASSIFIER) === true)
 // The fixed native quota command, one entry per call.
 const codexQuotaCalls = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'codex-quota')
+
+describe('launch events', () => {
+  test('AttemptEnd values map to launch outcomes', () => {
+    const cases = [
+      ['ok', 'ok'],
+      ['failed', 'failed'],
+      ['timeout', 'timeout'],
+      ['no_start', 'timeout'],
+      ['stalled', 'timeout'],
+      ['task_failed', 'failed'],
+      ['cancelled', 'failed'],
+    ] as const
+    for (const [end, outcome] of cases) expect(launchOutcome(end)).toBe(outcome)
+    expect(launchOutcome('failed', { httpStatus: 429 })).toBe('rate_limited')
+    expect(launchOutcome('failed', { reason: 'provider returned insufficient_quota' })).toBe('quota_exhausted')
+    expect(launchOutcome('failed', { quotaExhausted: true })).toBe('quota_exhausted')
+    expect(launchOutcome('failed', { reason: 'repository not approved' })).toBe('refused')
+    expect(launchOutcome('failed', { refused: true })).toBe('refused')
+  })
+
+  test('provider rate limit spellings accept underscore, space, hyphen and no separator', () => {
+    for (const reason of ['rate_limit_exceeded', 'rate_limited', 'rate limited', 'rate-limited', 'ratelimit']) {
+      expect(launchOutcome('failed', { reason })).toBe('rate_limited')
+    }
+    expect(launchOutcome('failed', { httpStatus: 429 })).toBe('rate_limited')
+    expect(launchOutcome('failed', { reason: 'insufficient_quota' })).toBe('quota_exhausted')
+  })
+
+  test('launch event reasons redact credentials, hostnames and addresses and stay bounded', () => {
+    const hostname = ['router', 'example', 'test'].join('.')
+    const address = [192, 0, 2, 7].join('.')
+    const bearer = `Bearer ${'b'.repeat(28)}`
+    const apiKey = `api_key=${'k'.repeat(16)}`
+    const token = `sk-${'s'.repeat(24)}`
+    const userInfoUrl = `https://${['user', 'pass'].join(':')}@${hostname}/status`
+    const event = JSON.parse(launchEvent({
+      ts: Date.parse('2026-12-19T15:04:05.900Z'), executor: 'codex', tier: 'luna', phase: 'end', outcome: 'failed',
+      reason: `${bearer} ${apiKey} ${token} https://${hostname}/status ${address} ${userInfoUrl}`,
+    }))
+    expect(event).toEqual({
+      event: 'agent_launch', ts: '2026-12-19T15:04:05Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'failed',
+      reason: '<redacted> api_key=<redacted> <redacted> https://<redacted>/status <redacted> <redacted>',
+    })
+    expect(JSON.parse(launchEvent({ ts: 0, executor: 'codex', phase: 'end', outcome: 'failed', reason: 'detail '.repeat(40) })).reason).toHaveLength(200)
+  })
+
+  test('launch event reasons redact private hosts while keeping plain words and times', () => {
+    const event = JSON.parse(launchEvent({
+      ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
+      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 proxy:3128 llm-router:4000 http://llm-router/status plainword 12:30:45 error: model:name',
+    }))
+    expect(event.reason).toBe('<redacted> <redacted> <redacted> <redacted> <redacted> http://<redacted>/status plainword 12:30:45 error: model:name')
+  })
+})
 
 describe('policy', () => {
   test('exact class routes and newest listed model per family', () => {
@@ -3226,6 +3281,9 @@ describe('routed attempt outcomes', () => {
     expect(outcomes).toEqual([
       { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000, duration_ms: 0 },
     ])
+    expect(routeEvents(w).filter((line) => line.event === 'agent_launch')).toEqual([{
+      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'ok', reason: '',
+    }])
     expect(JSON.stringify(outcomes)).not.toContain(prompt)
     expect(JSON.stringify(outcomes)).not.toContain(answer)
     expect(JSON.stringify(outcomes)).not.toContain('PRIVATE_DESCRIPTION_TEXT')
@@ -3360,6 +3418,13 @@ describe('sandbox job outcomes', () => {
     expect(starts(unconfirmed)).toHaveLength(1)
     expect(routeEvents(unconfirmed).at(-1)).toMatchObject({ chosen: 'qwen-code-qwencloud', reason: 'dispatch-unconfirmed', fell_through_from: [] })
   })
+  test('a sandbox dispatch timeout records a timeout launch outcome', async () => {
+    const timedOut = world({ quota: 1, now: NOW, untrustedJobTimeout: true })
+    expect(text(await timedOut.agent(coding))).toStartWith('FAIL | router |')
+    expect(routeEvents(timedOut).filter((line) => line.event === 'agent_launch' && line.phase === 'end')).toMatchObject([
+      { executor: 'qwen-code-qwencloud', outcome: 'timeout', reason: 'dispatch timeout' },
+    ])
+  })
   for (const [name, options] of [
     ['still running', { jobStatus: { [job(1)]: { state: 'running', end: '' } } }],
     ['opened a PR', { jobStatus: { [job(1)]: { state: 'succeeded', end: 'pr_opened' } } }],
@@ -3454,6 +3519,16 @@ describe('route telemetry', () => {
       expect(lines[0]).toMatchObject({ chosen, reason })
     })
   }
+
+  test('a stopped route writes an agent_launch line with executor none', async () => {
+    const w = world()
+    await w.agent({ model: 'opus' })
+    const launches = routeEvents(w).filter((line) => line.event === 'agent_launch')
+    expect(launches).toEqual([{
+      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'none', tier: '', job_id: '', phase: 'end', outcome: 'stopped',
+      reason: 'Sonnet, Opus and Fable subagents are forbidden',
+    }])
+  })
 })
 
 describe('route telemetry collector', () => {

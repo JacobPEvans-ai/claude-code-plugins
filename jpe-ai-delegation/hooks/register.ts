@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -368,6 +368,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   let outputFile: string | undefined
   let failure: string | undefined
   let reason: string | undefined
+  let exitCode: number | undefined
   let end: AttemptEnd = 'failed'
   let startedMs: number | null = null
   const shipping = needs.includes('ship') && Boolean(row.ship)
@@ -406,6 +407,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
           startedMs = await clockNow($)
           const r = await runChild($, childArgv, workerPrompt, timeoutMs, childEnv, CHILD_START_MS, CHILD_STALL_MS,
             (firstEventMs) => logChildStarted($, 'codex', firstEventMs, job))
+          exitCode = r.exitCode
           if (r.signal) {
             end = attemptEnd(false, r, false)
             failure = `codex exec ended on signal ${r.signal}${childDetail(r.stderr)}`
@@ -441,7 +443,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
         // A cleanup failure must not replace the Codex result.
       }
     }
-    await logExecutorOutcome($, 'codex', end, startedMs)
+    await logExecutorOutcome($, 'codex', end, startedMs, { executor: row.id, tier: codexRoute.family, job_id: job, reason: reason ?? failure, exitCode })
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Codex failed: ${why}`)
@@ -460,6 +462,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   }
   let failure: string | undefined
   let reason: string | undefined
+  let exitCode: number | undefined
   let end: AttemptEnd = 'failed'
   let startedMs: number | null = null
   try {
@@ -469,6 +472,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
     startedMs = await clockNow($)
     const r = await runChild($, childArgv, '', timeoutMs, { PATH: path }, CHILD_START_MS, CHILD_STALL_MS,
       (firstEventMs) => logChildStarted($, 'agy', firstEventMs, job))
+    exitCode = r.exitCode
     if (r.signal) {
       end = attemptEnd(false, r, false)
       failure = `agy ended on signal ${r.signal}${childDetail(r.stderr)}`
@@ -494,7 +498,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
     }
     failure = `agy invocation failed: ${errText(err)}`
   } finally {
-    await logExecutorOutcome($, 'agy', end, startedMs)
+    await logExecutorOutcome($, 'agy', end, startedMs, { tier: agyRoute.family, job_id: job, reason: reason ?? failure, exitCode })
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Antigravity failed: ${why}`)
@@ -503,12 +507,16 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
 }
 
 // Attempt outcomes use only the row id, result class, hook clock and run duration; prompt and answer text stay out of the log.
-async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null): Promise<void> {
+async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null, launch: { executor?: string; tier?: string; job_id?: string; httpStatus?: number; exitCode?: number; quotaExhausted?: boolean; refused?: boolean; timedOut?: boolean; reason?: string } = {}): Promise<void> {
   const ended_ms = await clockNow($)
   const duration_ms = startedMs !== null && ended_ms !== null && ended_ms >= startedMs ? ended_ms - startedMs : undefined
   const hook_version = await hookVersion($)
   const line = JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(duration_ms === undefined ? {} : { duration_ms }) })
-  if (await logDecision($, line)) await exportTelemetry($, line, ended_ms, hook_version, 'outcome', { executor, end, hook_version })
+  const [written] = await Promise.all([
+    logDecision($, line),
+    logDecision($, launchEvent({ ts: ended_ms ?? Date.now(), executor: launch.executor ?? executor, tier: launch.tier, job_id: launch.job_id, phase: 'end', outcome: launchOutcome(end, launch), reason: launch.reason })),
+  ])
+  if (written) await exportTelemetry($, line, ended_ms, hook_version, 'outcome', { executor, end, hook_version })
 }
 
 // Append-only decision log; `tee -a` keeps parallel hooks from dropping each other's lines. Every step is bounded by
@@ -984,23 +992,27 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
   const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
   let startedMs: number | null = null
   let end: AttemptEnd = 'failed'
+  let reason: string | undefined
+  let exitCode: number | undefined
   try {
     startedMs = await clockNow($)
     const r = await runChild($, childArgv, '', timeoutMs, { PATH: path, AI_LOCAL_CLI_ROUTER_KEY: routerKey }, CHILD_START_MS, CHILD_STALL_MS,
       (firstEventMs) => logChildStarted($, row.id, firstEventMs))
-    if (r.signal) return { reason: signalReason(r.signal, r.stderr) }
-    if (r.exitCode !== 0) return { reason: exitReason(r.exitCode, r.stderr) }
+    exitCode = r.exitCode
+    if (r.signal) { reason = signalReason(r.signal, r.stderr); return { reason } }
+    if (r.exitCode !== 0) { reason = exitReason(r.exitCode, r.stderr); return { reason } }
     const answer = r.stdout.trim()
-    if (!answer) return { reason: 'empty response' }
+    if (!answer) { reason = 'empty response'; return { reason } }
     end = 'ok'
     return { text: answer }
   } catch (error) {
     if (errText(error) === 'no_start') end = 'no_start'
     else if (errText(error) === 'stalled') end = 'stalled'
-    else if (isTimeout(error)) { end = 'timeout'; return { reason: timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd()))) } }
-    return { reason: boundedReason(errText(error)) }
+    else if (isTimeout(error)) { end = 'timeout'; reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd()))); return { reason } }
+    reason = boundedReason(errText(error))
+    return { reason }
   } finally {
-    await logExecutorOutcome($, row.id, end, startedMs)
+    await logExecutorOutcome($, row.id, end, startedMs, { tier: row.model, job_id: e.backgroundJob, reason, exitCode })
   }
 }
 
@@ -1084,9 +1096,19 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
 // `reason` is the one line the routing loop records when the rung falls through.
-type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; reason?: string }
+type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; reason?: string; ok?: boolean }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
+// Each sandbox attempt writes one launch end line; the dispatcher writes the job's own start and end lines.
 async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string } = {}): Promise<SandboxRun> {
+  const run = await sandboxAttempt($, e, repo, tool, executor, options)
+  const reason = run.reason ?? (run.ok ? '' : 'dispatch failed or no ready PR')
+  const jobEnd = run.state?.end
+  const details = { refused: run.refused || jobEnd === 'refused', timedOut: run.timedOut || jobEnd === 'timeout', httpStatus: jobEnd === 'rate_limited' ? 429 : undefined, reason }
+  await logDecision($, launchEvent({ ts: (await clockNow($)) ?? Date.now(), executor, tier: options.model ?? '', job_id: run.record?.job ?? '', phase: 'end', outcome: launchOutcome(run.ok ? 'ok' : 'failed', details), reason }))
+  return run
+}
+
+async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string }): Promise<SandboxRun> {
   const started = await clockNow($)
   const client = await sandboxClient($)
   if (!client) return { accepted: false, reason: 'not installed' }
@@ -1127,10 +1149,11 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
     const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
     if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, result: failure(e, `${tool} PR is not open and ready`) }
     await logDecision($, `route: coding -> ${name} (leak scan required before merge)`)
-    return { accepted, record, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
-  } catch {
+    return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+  } catch (error) {
     // A dispatched job may still be running. Do not start a duplicate executor.
-    return { accepted, record, unconfirmed: !answered, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
+    const timedOut = isTimeout(error)
+    return { accepted, record, unconfirmed: !answered, timedOut, reason: timedOut ? 'dispatch timeout' : undefined, result: failure(e, `${tool} dispatch or PR verification failed; inspect the job before retrying`) }
   }
 }
 
@@ -1297,7 +1320,11 @@ const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false
 
 // Every exit that stops routing writes its route line too.
 async function stopRoute($: Engine, e: AgentCall, event: RouteEvent, reason: string): Promise<unknown> {
-  await logRoute($, event, 'stopped', reason)
+  const ts = (await clockNow($)) ?? Date.now()
+  await Promise.all([
+    logDecision($, launchEvent({ ts, executor: 'none', tier: '', job_id: e.backgroundJob, phase: 'end', outcome: 'stopped', reason })),
+    logRoute($, event, 'stopped', reason),
+  ])
   return failure(e, reason)
 }
 
