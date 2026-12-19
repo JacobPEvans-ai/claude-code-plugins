@@ -2590,6 +2590,12 @@ describe('codex quota from the native command', () => {
     await w.agent(coding)
     expect(codexQuotaCalls(w)).toHaveLength(2)
   })
+  test('a cached percent is re-judged against the current threshold without a new codex-quota call', async () => {
+    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
+    w.storeMap.set('codex-quota', { kind: 'exhausted', used: 85, at: 1_000_000 })
+    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(codexQuotaCalls(w)).toHaveLength(0)
+  })
   test('an unknown native read is retried after ten minutes', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'absent', ...privateCode })
     await w.agent(coding)

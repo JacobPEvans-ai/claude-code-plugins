@@ -253,7 +253,8 @@ async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
     const cached = (await $.store.get(CODEX_QUOTA_KEY)) as NativeQuota | undefined
     const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 &&
       (cached.kind === 'unknown' ? now - cached.at < CODEX_QUOTA_FAILURE_TTL_MS : (cached.kind === 'ok' || cached.kind === 'exhausted') && now - cached.at < CODEX_QUOTA_TTL_MS)
-    if (fresh && cached) return cached
+    // A cached percent is judged against the current threshold, so a threshold change applies before the cache expires.
+    if (fresh && cached) return typeof cached.used === 'number' ? { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' } : cached
   } catch {
     // An unreadable store entry is a cache miss.
   }
