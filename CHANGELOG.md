@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.96.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.2...v6.96.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** route sandbox jobs through untrusted-job and stop ranking ZCode ([#1046](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1046)) ([68f1425](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/68f14250bb89ed4b0467d4d302c9afa990cd2a85))
+
 ## [6.96.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.1...v6.96.2) (2026-12-16)
 
 
