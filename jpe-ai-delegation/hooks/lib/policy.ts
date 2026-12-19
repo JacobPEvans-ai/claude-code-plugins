@@ -505,10 +505,18 @@ export function launchOutcome(end: AttemptEnd, details: LaunchOutcomeDetails = {
   if (details.timedOut || end === 'timeout' || end === 'no_start' || end === 'stalled') return 'timeout'
   const reason = details.reason ?? ''
   const providerReason = reason.replace(/^exit -?\d+(?::\s*|\s*)/, '')
-  if (details.httpStatus === 429 || /\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(providerReason)) return 'rate_limited'
+  if (details.httpStatus === 429 || /\b429\b|rate[-_ ]?limit(?:[-_ ]?(?:exceeded|ed|ing))?|too many requests/i.test(providerReason)) return 'rate_limited'
   if (details.quotaExhausted || details.httpStatus === 402 || /insufficient[_ -]quota|\b(?:usage|quota|credits?)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|out of)\b|\bout of (?:usage|quota|credits?)\b/i.test(reason)) return 'quota_exhausted'
   if (details.refused || /\b(?:refused|denied|forbidden|ineligible|not approved|not permitted|permission denied|policy rejected|trust check failed)\b/i.test(reason)) return 'refused'
   return end === 'ok' && (details.exitCode === undefined || details.exitCode === 0) ? 'ok' : 'failed'
+}
+
+// Hooks may import only their own files, so IPv6 is matched by shape: hex groups of
+// at most four digits, with "::" or all eight groups, so times like 12:30:45 stay.
+function looksLikeIPv6(text: string): boolean {
+  const groups = text.split(':')
+  if (!groups.every((g) => /^[\da-f]{0,4}$/i.test(g) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(g))) return false
+  return text.includes('::') ? groups.length >= 3 : groups.length === 8
 }
 
 function redactLaunchReason(reason: string): string {
@@ -519,6 +527,15 @@ function redactLaunchReason(reason: string): string {
     .replace(/\b(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-(?:proj-|ant-)?)[A-Za-z0-9_-]+/gi, '<redacted>')
     .replace(/[A-Za-z0-9_+=-]{24,}/g, '<redacted>')
     .replace(/\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g, '<redacted>')
+    .replace(/(^|[^\w])(\[[\da-f:.]+\](?::\d{1,5})?|[\da-f:.]*:[\da-f:.]+)(?=$|[^\w])/gi, (match, prefix: string, candidate: string) => {
+      const address = candidate.startsWith('[') ? candidate.slice(1, candidate.indexOf(']')) : candidate
+      return looksLikeIPv6(address) ? `${prefix}<redacted>` : match
+    })
+    .replace(/(^|[^A-Za-z0-9_.-])([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?:\d{1,5})(?=$|[^A-Za-z0-9])/g, (match, prefix: string, candidate: string) => {
+      const host = candidate.slice(0, candidate.lastIndexOf(':'))
+      return /[a-z]/i.test(host) ? `${prefix}<redacted>` : match
+    })
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?=\/|[?#]|\s|$)/gi, '$1<redacted>')
     .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\b/g, '<redacted>')
     .replace(/\blocalhost\b/gi, '<redacted>')
     .slice(0, 200)
