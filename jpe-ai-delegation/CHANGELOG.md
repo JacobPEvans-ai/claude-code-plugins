@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.2...jpe-ai-delegation-v1.47.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep subscription executors eligible until 100 percent of a window is used ([#1050](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1050)) ([4998471](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4998471226b42daa500b537e2a7f164303715c82))
+
 ## [1.47.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.47.1...jpe-ai-delegation-v1.47.2) (2026-12-19)
 
 
