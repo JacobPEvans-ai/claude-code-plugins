@@ -447,7 +447,7 @@ describe('launch events', () => {
   })
 
   test('launch event reasons redact credentials, hostnames and addresses and stay bounded', () => {
-    const hostname = ['router', 'example', 'test'].join('.')
+    const hostname = 'example.test'
     const address = [192, 0, 2, 7].join('.')
     const bearer = `Bearer ${'b'.repeat(28)}`
     const apiKey = `api_key=${'k'.repeat(16)}`
@@ -465,11 +465,22 @@ describe('launch events', () => {
   })
 
   test('launch event reasons redact private hosts while keeping plain words and times', () => {
+    const privateAddress = ['fd00', '', '1'].join(':')
+    const privateAddressWithPort = `[${privateAddress}]:8080`
+    const documentationAddress = ['2001', 'db8', '', '5'].join(':')
     const event = JSON.parse(launchEvent({
       ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
-      reason: 'fd00::1 [fd00::1]:8080 2001:db8::5 proxy:3128 llm-router:4000 http://llm-router/status plainword 12:30:45 error: model:name',
+      reason: `${privateAddress} ${privateAddressWithPort} ${documentationAddress} host:3128 label:4000 http://label/status http://label./status plainword 12:30:45 error: model:name`,
     }))
-    expect(event.reason).toBe('<redacted> <redacted> <redacted> <redacted> <redacted> http://<redacted>/status plainword 12:30:45 error: model:name')
+    expect(event.reason).toBe('<redacted> <redacted> <redacted> <redacted> <redacted> http://<redacted>/status http://<redacted>/status plainword 12:30:45 error: model:name')
+  })
+
+  test('launch event reasons redact root-terminated single-label URL hosts with and without ports', () => {
+    const event = JSON.parse(launchEvent({
+      ts: 0, executor: 'codex', phase: 'end', outcome: 'failed',
+      reason: 'http://label./path http://label.:8080/path',
+    }))
+    expect(event.reason).toBe('http://<redacted>/path http://<redacted>/path')
   })
 })
 
