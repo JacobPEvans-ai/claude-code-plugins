@@ -15,10 +15,15 @@ setup() {
 }
 
 @test "ladder contains the exact binding order, eligibility gates and no prohibited models" {
-  [ "$(jq -r '.kinds | keys | sort | join("|")' "$LADDER")" = 'code|other|private' ]
-  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen sandbox|Codex|Z.ai GLM|OpenCode Go|Antigravity' ]
-  [ "$(jq -r '.kinds.private.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Antigravity' ]
-  [ "$(jq -r '.kinds.other.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Z.ai GLM|OpenCode Go|Antigravity' ]
+  [ "$(jq -r '.kinds | keys | sort | join("|")' "$LADDER")" = 'code|other|private|simple' ]
+  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen Code Qwen Cloud|OpenCode Qwen Cloud|OpenCode Go|Codex|Cursor|Antigravity|Qwen Code local' ]
+  [ "$(jq -r '.kinds.code.rungs | map(.gate) | join("|")' "$LADDER")" = 'sandbox|sandbox|sandbox|codex|sandbox|agy|local' ]
+  [ "$(jq -r '.kinds.private.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Antigravity|Qwen Code local' ]
+  [ "$(jq -r '.kinds.private.rungs | map(.gate) | join("|")' "$LADDER")" = 'codex|agy|local' ]
+  [ "$(jq -r '.kinds.simple.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen Code local|OpenCode local|Codex|Antigravity|Qwen Code Qwen Cloud' ]
+  [ "$(jq -r '.kinds.simple.rungs | map(.gate) | join("|")' "$LADDER")" = 'local|local|codex|agy|sandbox' ]
+  [ "$(jq -r '.kinds.other.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Antigravity|Qwen Code local' ]
+  [ "$(jq -r '.kinds.other.rungs | map(.gate) | join("|")' "$LADDER")" = 'codex|agy|local' ]
   run grep -iE 'sonnet|opus|fable|litellm|small|terra' "$LADDER"
   [ "$status" -eq 1 ]
 }
@@ -29,7 +34,7 @@ setup() {
 }
 
 @test "skill points at the routing statement and keeps only procedure" {
-  for rule in 'codex-quota' "AGENTS.md, 'Delegation routing'" 'not restate it' 'more than 5% left' '[class: bulk-complex]' 'obvious, definitely non-sensitive' 'public repos' 'Leak-scan' 'Never auto-merge' 'second-opinion reviewer' 'does not read quota'; do
+  for rule in 'codex-quota' "AGENTS.md, 'Delegation routing'" 'not restate it' 'Codex qualifies only with a usable quota reading below 100% used' '[class: bulk-complex]' 'obvious, definitely non-sensitive' 'public repos' 'Leak-scan' 'Never auto-merge' 'second-opinion reviewer' 'does not read quota'; do
     run grep -F "$rule" "$SKILL"
     [ "$status" -eq 0 ]
   done
@@ -38,6 +43,6 @@ setup() {
 }
 
 @test "skill and reference no longer describe bypasses or retired routes" {
-  run grep -iE 'Luna only|Never Terra above|ai-untrusted-ok|classified-safe|payload classification|Terra `(medium|high)`|GLM runs only inside|Explicit model choices.*pass through|isolated spawns go to Haiku|text-only router lanes|runs Codex and Haiku only' "$SKILL" "$REPO_ROOT/jpe-ai-delegation/skills/delegation-ladder/references/estate-routing.md"
+  run grep -iE 'Luna only|Never Terra above|ai-untrusted-ok|classified-safe|payload classification|Terra `(medium|high)`|Explicit model choices.*pass through|isolated spawns go to Haiku|text-only router lanes|runs Codex and Haiku only' "$SKILL" "$REPO_ROOT/jpe-ai-delegation/skills/delegation-ladder/references/estate-routing.md"
   [ "$status" -eq 1 ]
 }

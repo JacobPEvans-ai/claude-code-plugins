@@ -31,7 +31,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
-- **Sandbox executors** - Qwen (`opencode-qwen`) ranks first for public coding, ahead of OpenCode Go and Cursor
+- **Coding lanes** - Qwen Code and OpenCode on Qwen Cloud are untrusted public lanes; trusted local Qwen Code is the
+  private fallback, with OpenCode local tried only for `[class: simple]` work
 - **ZCode slot cap** - The ZCode account allows at most two concurrent jobs, so every ZCode dispatch first claims one
   of two slot locks under `~/.claude/state/zcode-slots/`, shared by every session on the machine. A spawn that finds
   both slots held falls through to the next executor with the occupancy in its route line, an ended job frees its slot

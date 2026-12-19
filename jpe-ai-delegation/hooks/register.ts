@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, DEFAULT_ZCODE_SLOT_CAP, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ZCODE_SLOT_LEASE_MS, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSlotRecord, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, slotIsStale, slotSummary, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, DEFAULT_ZCODE_SLOT_CAP, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, ZCODE_SLOT_LEASE_MS, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseSlotRecord, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, slotIsStale, slotSummary, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, SlotRecord, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -102,7 +102,7 @@ const LOG_TIMEOUT_MS = 5_000
 const ZCODE_SLOT_STATE = '.claude/state/zcode-slots'
 const ZCODE_RATE_LIMITED = /\b1302\b/
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to eligible executors ranked by usage pace. Qwen, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network access [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox. No Agent spawn ever runs on a Claude model; if no eligible non-Claude executor answers, the spawn is refused. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex runs Luna at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag network work [needs: network] and name [repo: owner/repository] when it must ship. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -530,7 +530,7 @@ async function logDecision($: Engine, line: string): Promise<boolean> {
   return false
 }
 
-async function logChildStarted($: Engine, executor: 'codex' | 'agy', firstEventMs: number | null, job?: string): Promise<void> {
+async function logChildStarted($: Engine, executor: Executor, firstEventMs: number | null, job?: string): Promise<void> {
   const ts_ms = await clockNow($)
   const hook_version = await hookVersion($)
   const line = JSON.stringify({ ts_ms, event: 'started', executor, first_event_ms: firstEventMs, ...(job === undefined ? {} : { job }) })
@@ -871,7 +871,7 @@ async function gitRoot($: Engine, path: string): Promise<string | undefined> {
 // The one git repository every prompt path lives in, else undefined: no paths, two different repositories, a path
 // outside every repository, or a failed read means no inference.
 async function repositoryRoot($: Engine, e: AgentCall): Promise<string | undefined> {
-  const paths = promptPaths(e.prompt)
+  const paths = promptPaths(`${e.description ?? ''}\n${e.prompt}`.replace(/\[repo:\s*[^\]]+\]/gi, ' '))
   if (!paths.length) return undefined
   const cwd = await $.session.cwd()
   const home = paths.some((path) => path.startsWith('~/')) ? await $.env.get('HOME') : undefined
@@ -930,17 +930,117 @@ async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promi
   }
 }
 
-const SANDBOX_NAMES: Record<string, string> = { zcode: 'ZCode sandbox', opencode: 'OpenCode Go sandbox', 'opencode-qwen': 'Qwen sandbox', 'cursor-agent': 'Cursor sandbox' }
+// A trusted homelab placement may use an explicit repository tag, or an inferred local worktree only when it is
+// clean and its current branch already exists on origin. Dirty and unpushed paths stay on the Mac placement.
+async function trustedLocalRepo($: Engine, e: AgentCall): Promise<string | undefined> {
+  const tagged = repositoryTag(e.description, e.prompt)
+  if (tagged && !localPathTask(e)) return tagged
+  const root = await repositoryRoot($, e)
+  if (!root) return undefined
+  try {
+    const status = await $.process.run(['git', '-C', root, 'status', '--porcelain'], { timeoutMs: 5_000 })
+    if (status.exitCode !== 0 || status.isStdoutTruncated === true || status.stdout.trim()) return undefined
+    const branch = await $.process.run(['git', '-C', root, 'branch', '--show-current'], { timeoutMs: 5_000 })
+    const name = branch.stdout.trim()
+    if (branch.exitCode !== 0 || !name || !/^[A-Za-z0-9._/-]{1,200}$/.test(name)) return undefined
+    const remote = await $.process.run(['git', '-C', root, 'ls-remote', '--exit-code', 'origin', `refs/heads/${name}`], { timeoutMs: 10_000 })
+    if (remote.exitCode !== 0 || remote.isStdoutTruncated === true) return undefined
+    return tagged ?? await inferredRepository($, root)
+  } catch {
+    return undefined
+  }
+}
+
+const localPathTask = (e: AgentCall): boolean => promptPaths(`${e.description ?? ''}\n${e.prompt}`).some((path) =>
+  ['/Users/', '/home/', '/private/', '/tmp/', '/var/', '~/'].some((prefix) => path.startsWith(prefix)),
+)
+
+async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: string | undefined, timeoutMs: number): Promise<ChildAttempt> {
+  const binary = row.id === 'opencode-local' ? 'opencode' : 'qwen'
+  const path = await childPath($)
+  let routerKey: string | undefined
+  try {
+    const available = await $.process.run(['which', binary], { timeoutMs: 5_000, env: { PATH: path } })
+    if (available.exitCode !== 0) return { reason: 'not installed', notInstalled: true }
+    routerKey = await $.env.get('AI_LOCAL_CLI_ROUTER_KEY')
+    if (!routerKey) return { reason: 'router key not configured', notInstalled: true }
+  } catch {
+    return { reason: 'not installed', notInstalled: true }
+  }
+  let argv: string[]
+  if (row.id === 'opencode-local') argv = ['opencode', 'run', e.prompt]
+  else {
+    let promptFlag = '-p'
+    let sandboxFlag = false
+    let approvalArgs: string[] = []
+    try {
+      const help = await $.process.run(['qwen', '--help'], { timeoutMs: 5_000, env: { PATH: path } })
+      const text = `${help.stdout}\n${help.stderr}`
+      if (/--prompt(?:[ =]|$)/.test(text)) promptFlag = '--prompt'
+      sandboxFlag = /(?:^|\s)--sandbox(?:[ =]|$)/m.test(text)
+      approvalArgs = /(?:^|\s)--approval-mode(?:[ =]|$)/m.test(text)
+        ? ['--approval-mode', 'yolo']
+        : /(?:^|\s)--yolo(?:[ =]|$)/m.test(text) ? ['--yolo'] : []
+    } catch {
+      // The documented fallback is -p without an optional sandbox flag.
+    }
+    argv = ['qwen', promptFlag, e.prompt, ...(sandboxFlag ? ['--sandbox'] : []), ...approvalArgs]
+  }
+  const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
+  let startedMs: number | null = null
+  let end: AttemptEnd = 'failed'
+  try {
+    startedMs = await clockNow($)
+    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path, AI_LOCAL_CLI_ROUTER_KEY: routerKey }, CHILD_START_MS, CHILD_STALL_MS,
+      (firstEventMs) => logChildStarted($, row.id, firstEventMs))
+    if (r.signal) return { reason: signalReason(r.signal, r.stderr) }
+    if (r.exitCode !== 0) return { reason: exitReason(r.exitCode, r.stderr) }
+    const answer = r.stdout.trim()
+    if (!answer) return { reason: 'empty response' }
+    end = 'ok'
+    return { text: answer }
+  } catch (error) {
+    if (errText(error) === 'no_start') end = 'no_start'
+    else if (errText(error) === 'stalled') end = 'stalled'
+    else if (isTimeout(error)) { end = 'timeout'; return { reason: timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd()))) } }
+    return { reason: boundedReason(errText(error)) }
+  } finally {
+    await logExecutorOutcome($, row.id, end, startedMs)
+  }
+}
+
+const SANDBOX_NAMES: Record<string, string> = {
+  'qwen-code-qwencloud': 'Qwen Code Qwen Cloud sandbox',
+  'opencode-qwencloud': 'OpenCode Qwen Cloud sandbox',
+  'opencode-go': 'OpenCode Go sandbox',
+  'cursor-agent': 'Cursor sandbox',
+  'qwen-code-local': 'trusted local Qwen Code',
+  'opencode-local': 'trusted local OpenCode',
+}
+const LEGACY_SANDBOX_TOOLS: Record<string, string> = { 'qwen-code-qwencloud': 'qwen-code', 'opencode-qwencloud': 'opencode-qwen' }
+
+async function sandboxClient($: Engine): Promise<string | undefined> {
+  for (const client of ['untrusted-job', 'zcode-job']) {
+    try {
+      const found = await $.process.run(['which', client], { timeoutMs: 5_000 })
+      if (found.exitCode === 0) return client
+    } catch {
+      // Try the next client.
+    }
+  }
+  return undefined
+}
 
 // Sandbox tools the operator enables; undefined (unset) enables every table row's tool.
 async function sandboxTools($: Engine): Promise<string[] | undefined> {
-  return (await $.env.get('AGENT_ROUTE_ZCODE_TOOLS'))?.split(/\s+/).filter(Boolean)
+  return (await $.env.get('AGENT_ROUTE_SANDBOX_TOOLS'))?.split(/\s+/).filter(Boolean)
 }
 
 // The job's dispatcher state, or undefined while it runs or when status cannot be read within timeoutMs.
 async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<JobState | undefined> {
   try {
-    const status = await withTimeout($, $.process.run(['untrusted-job', 'status', job], { timeoutMs }), timeoutMs)
+    const client = (await sandboxClient($)) ?? 'untrusted-job'
+    const status = await withTimeout($, $.process.run([client, 'status', job], { timeoutMs }), timeoutMs)
     return status.exitCode === 0 && status.isStdoutTruncated !== true ? jobState(JSON.parse(status.stdout)) : undefined
   } catch {
     return undefined
@@ -1218,15 +1318,11 @@ async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
 // line a zcode dispatch reports, for the route event.
 type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; reason?: string; slots?: string }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
-async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string): Promise<SandboxRun> {
+async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string } = {}): Promise<SandboxRun> {
   const started = await clockNow($)
-  try {
-    const available = await $.process.run(['which', 'untrusted-job'], { timeoutMs: 5_000 })
-    if (available.exitCode !== 0) return { accepted: false, reason: 'not installed' }
-  } catch {
-    return { accepted: false, reason: 'not installed' }
-  }
-  const name = SANDBOX_NAMES[tool] ?? `${tool} sandbox`
+  const client = await sandboxClient($)
+  if (!client) return { accepted: false, reason: 'not installed' }
+  const name = SANDBOX_NAMES[executor] ?? SANDBOX_NAMES[tool] ?? `${tool} sandbox`
   // ZCode alone dispatches through the account-wide slots; a failed claim falls through like a full fleet.
   let claim: SlotClaim | undefined
   if (tool === 'zcode') {
@@ -1245,10 +1341,16 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
   let accepted = false
   let answered = false
   try {
-    const prompt = `${e.prompt}\n\nReturn a ready PR. Never auto-merge. The trusted lead must leak-scan the PR before merge.`
-    const argv = ['untrusted-job', 'start', '--tool', tool, repo, prompt]
-    // The dispatcher refuses a job without this marker; the repository was verified public before this call.
-    const response = await $.process.run(argv, { timeoutMs: 300_000, env: { UNTRUSTED_OK: 'public' } })
+    const prompt = options.trusted ? e.prompt : `${e.prompt}\n\nReturn a ready PR. Never auto-merge. The trusted lead must leak-scan the PR before merge.`
+    const extra = options.trusted ? ['--profile', 'trusted-local'] : []
+    const env: Record<string, string> = options.trusted ? {} : { UNTRUSTED_OK: 'public' }
+    if (options.model) env.AGENT_MODEL = options.model
+    const run = async (selectedTool: string) => $.process.run([client, 'start', '--tool', selectedTool, ...extra, repo, prompt], { timeoutMs: 300_000, env })
+    let response = await run(tool)
+    if (!options.trusted && response.exitCode !== 0 && /unknown tool|tool.*not found|unsupported tool/i.test(`${response.stdout}\n${response.stderr}`)) {
+      const legacy = LEGACY_SANDBOX_TOOLS[tool]
+      if (legacy) response = await run(legacy)
+    }
     answered = true
     const line = response.stdout.replace(/\r?\n$/, '')
     const job = response.isStdoutTruncated === true ? undefined : line.match(/^(?:DONE|FAIL)\|(j-[0-9a-f]{16})\|/)?.[1]
@@ -1565,7 +1667,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // One three-way kind per spawn. A recognized explicit tag wins without a request; an untagged eligible spawn asks the
   // on-host small alias once, after the forbidden-model, custom-agent and payload checks above.
   const genericRung = !definition && !e.isolation && isGenericType(e) && !['Explore', 'Plan'].includes(e.subagent_type ?? '')
-  if (codingTask(e.description, e.prompt)) event.kind = { value: 'code', source: 'tag' }
+  if (codingTask(e.description, e.prompt) || simpleTask(e.description, e.prompt)) event.kind = { value: 'code', source: 'tag' }
   else if (localTask(e.description, e.prompt)) event.kind = { value: 'text', source: 'tag' }
   else if (explicitLabel(e.description, e.prompt)) event.kind = { value: 'other', source: 'tag' }
   else if (!genericRung || mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) event.kind = { value: 'other', source: 'none' }
@@ -1600,6 +1702,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
   const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
+  const localRepo = restricted ? undefined : event.kind.value === 'code' ? await trustedLocalRepo($, e) : undefined
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1608,9 +1711,12 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const needs = jobNeeds({ description: original.description, prompt: original.prompt, egress: definition?.egress, isolation: original.isolation })
   const eligible = eligibleRows(table, Boolean(repo), now, quota.budgets, needs)
   const { skipped } = eligible
+  const simple = simpleTask(e.description, e.prompt)
   const needsMcp = Boolean(definition?.mcpServers || definition?.tools?.some((tool) => tool.startsWith('mcp__')))
   const rows = eligible.rows.filter((row) => {
     if (needsMcp) { skipped[row.id] = 'ineligible'; return false }
+    if (row.id === 'opencode-local' && !simple) { skipped[row.id] = 'ineligible'; return false }
+    if ((row.id === 'qwen-code-local' || row.id === 'opencode-local') && (event.kind.value !== 'code' || restricted || (!localRepo && !localPathTask(e)))) { skipped[row.id] = 'ineligible'; return false }
     return true
   })
   const { scores } = quota
@@ -1620,6 +1726,14 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   let labelPromise: Promise<Label> | undefined
   const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
   const ranked = rankRows(rows, scores, now)
+  // OpenCode local is a simple-task fallback only. Ordinary code ends at trusted local Qwen Code.
+  const ordinaryOrder = ranked.order.filter((id) => id !== 'opencode-local')
+  const simpleOrder = ['qwen-code-local', 'opencode-local', 'codex', 'agy', 'qwen-code-qwencloud']
+  const ordered = simple
+    ? simpleOrder.filter((id) => ranked.order.includes(id))
+    : event.kind.value === 'code'
+      ? [...ordinaryOrder.filter((id) => id !== 'qwen-code-local'), ...ordinaryOrder.filter((id) => id === 'qwen-code-local')]
+      : ranked.order
   Object.assign(skipped, ranked.skipped)
   // A codex row the native read could not decide is not a candidate, whatever its feed telemetry says.
   for (const [id, why] of Object.entries(quota.nativeSkips)) skipped[id] = why
@@ -1641,7 +1755,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const tools = await sandboxTools($)
   // One pass over the ranked rows: the first answer wins, and every fall-through is recorded on the route event.
   const runRows = async (): Promise<unknown | undefined> => {
-    for (const executor of ranked.order.filter((id) => quota.nativeSkips[id] === undefined)) {
+    for (const executor of ordered.filter((id) => quota.nativeSkips[id] === undefined)) {
       const row = rows.find((r) => r.id === executor)!
       if (row.transport === 'codex' || row.transport === 'agy') {
         const attemptNow = await clockNow($)
@@ -1683,6 +1797,37 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         else if (!textOnly || (base && !fits)) { skipped[executor] = 'ineligible'; reason = 'not eligible' }
         else if (base) { skipped[executor] = 'failed'; reason = 'no checked answer' }
         else { skipped[executor] = 'not_installed'; reason = 'not installed' }
+      } else if (row.id === 'qwen-code-local' || row.id === 'opencode-local') {
+        const homelab = Boolean(localRepo)
+        const mac = !homelab && localPathTask(e) && (row.id !== 'opencode-local' || simpleTask(e.description, e.prompt))
+        if (!homelab && !mac) {
+          skipped[executor] = 'ineligible'
+          reason = 'not eligible'
+        } else if (homelab && recentFailures(outcomes ??= await jobOutcomes($, now), executor, localRepo!, (await clockNow($)) ?? now)) {
+          skipped[executor] = 'recent_failures'
+          reason = 'recent failures'
+        } else if (homelab) {
+          const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, localRepo!, row.tool!, executor, { trusted: true }))
+          if (run.record) event.jobs.push(run.record)
+          if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
+          if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
+          reason = run.reason
+          cancelled = run.state?.end === 'cancelled'
+          result = run.result
+          unconfirmed = Boolean(result) && run.unconfirmed === true
+          unaccepted = Boolean(result) && !run.accepted && !unconfirmed
+        } else {
+          const out = await queuedAttempt($, row.id, foreground, until, async () => runLocalCoding($, e, row, await repositoryRoot($, e) ?? await $.session.cwd(), LONG_RUN_MS))
+          if (out && hasChatTemplateLeak(out.text)) {
+            skipped[executor] = 'failed'
+            reason = 'answer contains chat-template syntax'
+          } else if (out?.text) {
+            result = routedResult(e, `ai-delegation-${row.id}`, out.text, `[routed: ${SANDBOX_NAMES[row.tool!] ?? row.id}]`, 0)
+          } else {
+            skipped[executor] = out?.notInstalled ? 'not_installed' : 'failed'
+            reason = out?.reason ?? 'failed'
+          }
+        }
       } else if (!repo || (tools && !tools.includes(row.tool!))) {
         skipped[executor] = repo ? 'not_installed' : 'ineligible'
         reason = repo ? 'not installed' : 'not eligible'
@@ -1690,7 +1835,10 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         skipped[executor] = 'recent_failures'
         reason = 'recent failures'
       } else {
-        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
+        const model = row.id === 'qwen-code-qwencloud' || row.id === 'opencode-qwencloud'
+          ? (simpleTask(e.description, e.prompt) ? 'qwencloud-fast' : (await rungLabel()) === 'complex' || /\b(?:complex|reasoning)\b|\[effort: max\]/i.test(`${e.description ?? ''}\n${e.prompt}`) ? 'qwencloud-max' : 'qwencloud-balanced')
+          : undefined
+        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model }))
         if (run.record) event.jobs.push(run.record)
         if (run.slots) event.slots = run.slots
         if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])

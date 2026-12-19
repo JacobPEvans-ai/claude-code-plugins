@@ -119,6 +119,7 @@ export const safePayload = (text: string): boolean => {
   return !hasSensitiveAssignment(text)
 }
 export const codingTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'task') === 'code' || tagValue(description, prompt, 'class') === 'code'
+export const simpleTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'class') === 'simple'
 // A review ask: the text asks for a review, audit or verdict and asks for no change, so the task never needs to write.
 export const reviewOnly = (text: string): boolean =>
   /\b(review|audit|verdict)\b/i.test(text) && !/\b(fix|implement|edit|write|apply|commit|refactor|change the|update the)\b/i.test(text)
@@ -348,16 +349,19 @@ export type ExecutorRow = {
 export function rowOffers(row: ExecutorRow): Need[] {
   if (row.transport === 'codex') return row.ship ? ['local', 'ship'] : ['local']
   if (row.transport === 'agy') return ['local']
-  if (row.transport === 'sandbox') return ['ship']
+  if (row.transport === 'sandbox') return row.trust === 'subscription-trusted' ? ['local', 'ship'] : ['ship']
   return []
 }
 // Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
 export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
-  { id: 'qwen', transport: 'sandbox', tool: 'opencode-qwen', trust: 'sandbox-public', private_ok: false, price: 0.5 },
+  { id: 'qwen-code-qwencloud', transport: 'sandbox', tool: 'qwen-code-qwencloud', trust: 'sandbox-public', private_ok: false, price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
+  { id: 'opencode-qwencloud', transport: 'sandbox', tool: 'opencode-qwencloud', trust: 'sandbox-public', private_ok: false, price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
   { id: 'opencode-go', transport: 'sandbox', tool: 'opencode', trust: 'sandbox-public', private_ok: false, price: 1 },
   { id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 },
   { id: 'cursor', transport: 'sandbox', tool: 'cursor-agent', trust: 'sandbox-public', private_ok: false, quota: 'cursor', price: 1 },
   { id: 'agy', transport: 'agy', trust: 'subscription-trusted', private_ok: true, price: 2 },
+  { id: 'qwen-code-local', transport: 'sandbox', tool: 'qwen-code-local', trust: 'subscription-trusted', private_ok: true, price: 0 },
+  { id: 'opencode-local', transport: 'sandbox', tool: 'opencode-local', trust: 'subscription-trusted', private_ok: true, price: 0 },
 ]
 
 const isPeak = (p: unknown): p is Peak => {
@@ -390,7 +394,8 @@ export function validRow(r: unknown): ExecutorRow | undefined {
   if (v.transport === 'router-chat' && v.billing !== 'paid' && !LOCAL_ALIASES.some((l) => l.alias === v.model)) return undefined
   if (v.trust !== 'subscription-trusted' && v.trust !== 'sandbox-public') return undefined
   if (typeof v.private_ok !== 'boolean' || (v.private_ok && v.trust !== 'subscription-trusted')) return undefined
-  if (v.transport === 'sandbox' && (v.trust !== 'sandbox-public' || v.private_ok)) return undefined
+  if (v.transport === 'sandbox' && v.trust === 'sandbox-public' && v.private_ok) return undefined
+  if (v.transport === 'sandbox' && v.trust === 'subscription-trusted' && !['qwen-code-local', 'opencode-local'].includes(v.id)) return undefined
   if (v.quota !== undefined && typeof v.quota !== 'string') return undefined
   if (typeof v.price !== 'number' || v.price < 0) return undefined
   if (v.peak !== undefined && (!Array.isArray(v.peak) || !v.peak.every(isPeak))) return undefined
