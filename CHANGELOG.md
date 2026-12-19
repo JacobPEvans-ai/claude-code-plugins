@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.96.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.3...v6.96.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep Codex eligible until 95 percent of its window is used ([#1048](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1048)) ([9d7d781](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9d7d7818982098007983a232087711aa03d24048))
+
 ## [6.96.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.2...v6.96.3) (2026-12-19)
 
 
