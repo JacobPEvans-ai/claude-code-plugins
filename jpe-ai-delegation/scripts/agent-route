@@ -18,10 +18,7 @@ worker_command() {
       printf '%s\n' "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'"
       ;;
     'Qwen sandbox')
-      printf '%s\n' "zcode-job start --tool opencode-qwen '<owner/repo>' '<prompt>'"
-      ;;
-    'zcode-job sandbox')
-      printf '%s\n' "zcode-job start --tool zcode '<owner/repo>' '<prompt>'"
+      printf '%s\n' "untrusted-job start --tool opencode-qwen '<owner/repo>' '<prompt>'"
       ;;
     *)
       printf 'no worker command: %s\n' "$1"
@@ -81,8 +78,10 @@ while IFS=$'\t' read -r executor gate; do
       ;;
     always) ;;
     sandbox)
-      if [[ ${AGENT_ROUTE_ZCODE_AVAILABLE:-} != yes ]]; then
-        [[ ${AGENT_ROUTE_ZCODE_AVAILABLE:-} != no ]] && command -v zcode-job >/dev/null 2>&1 || continue
+      if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} != yes ]]; then
+        if [[ ${AGENT_ROUTE_SANDBOX_AVAILABLE:-} == no ]] || ! command -v untrusted-job >/dev/null 2>&1; then
+          continue
+        fi
       fi
       ;;
     glm)
@@ -93,7 +92,9 @@ while IFS=$'\t' read -r executor gate; do
       ;;
     agy)
       if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != yes ]]; then
-        [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} != no ]] && command -v agy >/dev/null 2>&1 || continue
+        if [[ ${AGENT_ROUTE_AGY_AVAILABLE:-} == no ]] || ! command -v agy >/dev/null 2>&1; then
+          continue
+        fi
       fi
       ;;
     *) fail 1 'invalid ladder gate' ;;

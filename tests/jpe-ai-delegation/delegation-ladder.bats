@@ -16,11 +16,16 @@ setup() {
 
 @test "ladder contains the exact binding order, eligibility gates and no prohibited models" {
   [ "$(jq -r '.kinds | keys | sort | join("|")' "$LADDER")" = 'code|other|private' ]
-  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen sandbox|zcode-job sandbox|Codex|Z.ai GLM|OpenCode Go|Antigravity' ]
+  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen sandbox|Codex|Z.ai GLM|OpenCode Go|Antigravity' ]
   [ "$(jq -r '.kinds.private.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Antigravity' ]
   [ "$(jq -r '.kinds.other.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Z.ai GLM|OpenCode Go|Antigravity' ]
   run grep -iE 'sonnet|opus|fable|litellm|small|terra' "$LADDER"
   [ "$status" -eq 1 ]
+}
+
+@test "Z Code stays available as an explicit untrusted-job tool" {
+  run grep -F 'untrusted-job start --tool zcode ' "$REPO_ROOT/ai-delegation/skills/zcode-subagent/SKILL.md"
+  [ "$status" -eq 0 ]
 }
 
 @test "skill points at the routing statement and keeps only procedure" {

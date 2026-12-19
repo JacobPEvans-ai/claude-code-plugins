@@ -8,10 +8,6 @@
           "gate": "sandbox"
         },
         {
-          "name": "zcode-job sandbox",
-          "gate": "sandbox"
-        },
-        {
           "name": "Codex",
           "gate": "codex"
         },
