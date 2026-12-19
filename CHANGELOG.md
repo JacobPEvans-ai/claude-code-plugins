@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.99.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.98.0...v6.99.0) (2026-12-19)
+
+
+### Features
+
+* **jpe-ai-delegation:** log one agent_launch line per executor attempt ([#1058](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1058)) ([6f56627](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/6f566278f1757581c266000732e6be4f1377e53a))
+
 ## [6.98.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.97.0...v6.98.0) (2026-12-19)
 
 
