@@ -48,8 +48,7 @@ and a shell-quoted brief appropriate to the selected lane.
 For Qwen Cloud, keep the entire brief public:
 
 ```sh
-UNTRUSTED_OK=public \
-  untrusted-job start --tool qwen-code-qwencloud --model qwencloud-fast owner/repo 'Public coding brief with scope, checks, and output contract.'
+UNTRUSTED_OK=public untrusted-job start --tool qwen-code-qwencloud --model qwencloud-fast owner/repo '<public coding brief>'
 ```
 
 For an allowlisted private repository, use the trusted-local profile:
