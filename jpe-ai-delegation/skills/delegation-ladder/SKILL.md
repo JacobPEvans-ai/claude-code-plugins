@@ -23,17 +23,11 @@ it reports a route from the hook's ladder data.
 | Kind | Sandbox eligibility | Use |
 | --- | --- | --- |
 | `code` | Public coding tasks | Implementation |
-| `private` | Ineligible | Private tasks |
+| `private` | Untrusted rows ineligible; trusted local rows allowed | Private coding |
+| `simple` | Trusted local first | Well-defined coding |
 | `other` | Ineligible | Reads, triage, summaries, review and planning |
 
 ## Dispatch and completion
-
-For an explicit direct Z Code request or an already-established Z Code route,
-use `ai-delegation:zcode-subagent` in Claude Code, or `zcode-subagent` in shared
-skill registries, for native model selection and job operation. Its
-[canonical source](https://github.com/JacobPEvans-ai/claude-code-plugins/blob/main/ai-delegation/skills/zcode-subagent/SKILL.md)
-lives in the public plugin repository. The shared placement and hook contracts
-below remain authoritative.
 
 The lead classifies the full payload, including attachments, diffs, logs and
 conversation context, before dispatch. Use placeholders in work about sensitive
@@ -59,10 +53,19 @@ the plugin ships no map, so a missing or unreadable file retires nothing.
 The hook places each task in this order and logs one JSON `route` line per
 decision to `~/.claude/ai-delegation.log`:
 
-1. Eligibility. On-host local aliases, Codex and Antigravity (`agy`) may see any task. Qwen
-   (`untrusted-job --tool opencode-qwen`), OpenCode Go (`untrusted-job --tool opencode`) and Cursor
-   (`untrusted-job --tool cursor-agent`) see only non-sensitive `[task: code]` work
-   in a verified public repository; their dispatcher refuses private ones.
+1. Eligibility. On-host local aliases, Codex, Antigravity (`agy`) and trusted local rows may see private work.
+   Qwen Code Qwen Cloud (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud
+   (`untrusted-job --tool opencode-qwencloud`), OpenCode Go (`untrusted-job --tool opencode`) and Cursor
+   (`untrusted-job --tool cursor-agent`) see only non-sensitive `[task: code]` work in a verified public repository.
+   The sandbox client prefers `untrusted-job` and falls back to `zcode-job`; Qwen Cloud retries once with its legacy
+   tool name when the client reports an unknown tool.
+   `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy and public Qwen Code in that order.
+   Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy and local Qwen Code.
+   Private coding tries Codex, agy and local Qwen Code.
+   Qwen Cloud receives `AGENT_MODEL=qwencloud-fast` for `[class: simple]`, `qwencloud-max` for complex or reasoning work
+   and `[effort: max]`, and `qwencloud-balanced` otherwise.
+   The local rows use the homelab job with `--profile trusted-local` when the repository is clean and pushed. A dirty or
+   unpushed Mac path runs `qwen` or `opencode` locally only when `AI_LOCAL_CLI_ROUTER_KEY` is present.
    A row takes a job only when it offers everything the job needs. A job that names an absolute local path or asks for a worktree
    needs a local workspace, which the public sandboxes lack. `[needs: network]` with `[repo: owner/repository]` needs repository
    egress: a Codex row with an operator ship launcher or a public sandbox for a public repository. `[needs: network]`
@@ -126,7 +129,7 @@ decision to `~/.claude/ai-delegation.log`:
    public work and only while `litellm_remaining_api_key_budget_metric` for
    that alias is fresh and above zero in the quota query result. No paid row
    can dispatch today: text work carries no public marker, and code work
-   never reaches a router-chat row. `AGENT_ROUTE_ZCODE_TOOLS`, when set, limits which sandbox
+   never reaches a router-chat row. `AGENT_ROUTE_SANDBOX_TOOLS`, when set, limits which sandbox
    tools run; unset runs every table row's tool. Each `route` line lists
    `skipped` rows with a reason: `ineligible`, `exhausted`, `expired`,
    `not_installed`, `failed`, `recent_failures`, `budget_unknown` or
@@ -151,8 +154,7 @@ decision to `~/.claude/ai-delegation.log`:
 
 For sandbox coding, put `[task: code] [repo: owner/repository]` in the
 description. A public-repo tag alone does not establish that work is coding.
-The sandbox takes public repositories only; a private repository stays with
-Codex. The hook verifies the returned PR belongs to the requested
+Untrusted sandbox rows take public repositories only; trusted local rows may take private repositories. The hook verifies the returned PR belongs to the requested
 repository and is open and non-draft. When a job returns
 no verified PR, the hook reads `untrusted-job status <job>` and acts on its `end`
 field. If the job ended without a PR, the task moves to the next eligible
@@ -190,10 +192,11 @@ never counts toward that cooldown.
 Across repositories, three failures or timeouts in 60 minutes with no newer success skip an executor for 30 minutes after its newest failure.
 The hook never merges. Leak-scan the exact PR head before any human merge.
 
-The permission judge alone uses the GLM and OpenCode Go chat transports, through
+The permission judge uses the GLM and OpenCode Go chat transports through
 `AGENT_ROUTE_GLM_MODEL` and `AGENT_ROUTE_OPENCODE_GO_MODEL` with `LLM_ROUTER_URL`
 and `LLM_ROUTER_TOKEN_FILE`, or `LITELLM_LOCAL_BASE_URL`. Agent spawns marked
-`[class: text]` go to the local rung instead. Supply all required text in the
+`[class: text]` go to the local rung, and `[class: simple]` starts trusted local coding.
+Supply all required text in the
 prompt. Work requiring repository access, edits, tests or other tools continues
 to a tool-capable executor. Coding tags, custom agents, `Explore`, `Plan` and
 isolated tasks never take the local rung. An untagged spawn is classified by
@@ -201,8 +204,9 @@ the hook itself on the on-host `small` alias; every `route` line names the
 outcome under `kind` (`value` `text`, `code` or `other` with `source` `tag`,
 `classifier` or `none`).
 
-Run `agent-route <code|private|other>` from the plugin root to inspect a
-route. `code` means public coding; use `other` for read-only
+Run `agent-route <code|private|simple|other>` from the plugin root to inspect a
+route. `code` means public coding, `private` means trusted coding, and `simple`
+means well-defined coding; use `other` for read-only
 work even in public repos. The helper reports a route; it does not dispatch or
 verify the repository. `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
 `AGENT_ROUTE_SANDBOX_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no` are test overrides.
