@@ -354,7 +354,6 @@ export function rowOffers(row: ExecutorRow): Need[] {
 // Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
 export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
   { id: 'qwen', transport: 'sandbox', tool: 'opencode-qwen', trust: 'sandbox-public', private_ok: false, price: 0.5 },
-  { id: 'zcode', transport: 'sandbox', tool: 'zcode', trust: 'sandbox-public', private_ok: false, price: 1, peak: [{ days: [1, 2, 3, 4, 5], start_utc: 6, end_utc: 10, multiplier: 2 }] },
   { id: 'opencode-go', transport: 'sandbox', tool: 'opencode', trust: 'sandbox-public', private_ok: false, price: 1 },
   { id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 },
   { id: 'cursor', transport: 'sandbox', tool: 'cursor-agent', trust: 'sandbox-public', private_ok: false, quota: 'cursor', price: 1 },
@@ -451,7 +450,7 @@ export function jobState(status: unknown): JobState | undefined {
   if (ended === undefined) return undefined
   return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: ended, duration_ms: duration * 1000 } : { end: ended }
 }
-// `started_ms` is the hook's clock just before `zcode-job start`, so it is at or before the job's real start.
+// `started_ms` is the hook's clock just before `untrusted-job start`, so it is at or before the job's real start.
 export type JobRecord = { job: string; repo: string; executor: Executor; started_ms: number }
 // `ended_ms` anchors the recent-failure window; `ts_ms` is when the hook observed the end.
 export type JobOutcome = Omit<JobRecord, 'started_ms'> & { end: JobEnd; ts_ms: number; ended_ms: number }

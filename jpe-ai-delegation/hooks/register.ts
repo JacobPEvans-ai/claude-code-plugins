@@ -102,7 +102,7 @@ const LOG_TIMEOUT_MS = 5_000
 const ZCODE_SLOT_STATE = '.claude/state/zcode-slots'
 const ZCODE_RATE_LIMITED = /\b1302\b/
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to eligible executors ranked by usage pace. Qwen, ZCode, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network access [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox. No Agent spawn ever runs on a Claude model; if no eligible non-Claude executor answers, the spawn is refused. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text work [class: text] and put all of its text in the prompt; the hook sends it to an on-host local model first. An untagged spawn is classified by the hook itself, and an explicit tag always remains the override. Every other spawn, and any local answer that fails its check, goes to eligible executors ranked by usage pace. Qwen, OpenCode Go and Cursor take only non-sensitive coding tagged [task: code] [repo: owner/repository] in a public repository; their output is a ready PR; leak-scan it before merge; never auto-merge. Codex runs Luna at xhigh, the only Codex model and effort (AGENTS.md, \'Delegation routing\'). Antigravity (agy) runs Hydrogen at medium effort, ranked below Codex and all other subscriptions wherever Codex is eligible. Tag work that needs network access [needs: network]; work that must push or open a pull request also names [repo: owner/repository] and runs on Codex or, for a public repository, a public sandbox. No Agent spawn ever runs on a Claude model; if no eligible non-Claude executor answers, the spawn is refused. Never Sonnet, Opus or Fable subagents. Never send secrets, credentials, inventory or incident content to any executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -929,7 +929,7 @@ async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promi
   }
 }
 
-const SANDBOX_NAMES: Record<string, string> = { zcode: 'zcode-job sandbox', opencode: 'OpenCode Go sandbox', 'opencode-qwen': 'Qwen sandbox', 'cursor-agent': 'Cursor sandbox' }
+const SANDBOX_NAMES: Record<string, string> = { zcode: 'ZCode sandbox', opencode: 'OpenCode Go sandbox', 'opencode-qwen': 'Qwen sandbox', 'cursor-agent': 'Cursor sandbox' }
 
 // Sandbox tools the operator enables; undefined (unset) enables every table row's tool.
 async function sandboxTools($: Engine): Promise<string[] | undefined> {
@@ -939,7 +939,7 @@ async function sandboxTools($: Engine): Promise<string[] | undefined> {
 // The job's dispatcher state, or undefined while it runs or when status cannot be read within timeoutMs.
 async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<JobState | undefined> {
   try {
-    const status = await withTimeout($, $.process.run(['zcode-job', 'status', job], { timeoutMs }), timeoutMs)
+    const status = await withTimeout($, $.process.run(['untrusted-job', 'status', job], { timeoutMs }), timeoutMs)
     return status.exitCode === 0 && status.isStdoutTruncated !== true ? jobState(JSON.parse(status.stdout)) : undefined
   } catch {
     return undefined
@@ -1209,7 +1209,7 @@ async function claimZcodeSlot($: Engine, cap: number): Promise<SlotClaim> {
   return { claimed: false, summary: slotSummary([...records.values()], cap) }
 }
 
-// No result only before dispatch (zcode-job not installed); after dispatch it returns the PR or a FAIL result. `accepted`
+// No result only before dispatch (untrusted-job not installed); after dispatch it returns the PR or a FAIL result. `accepted`
 // is true once the dispatcher's answer names a job, so a FAIL without it means receipt is unverified.
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
@@ -1220,7 +1220,7 @@ type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; acce
 async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string): Promise<SandboxRun> {
   const started = await clockNow($)
   try {
-    const available = await $.process.run(['which', 'zcode-job'], { timeoutMs: 5_000 })
+    const available = await $.process.run(['which', 'untrusted-job'], { timeoutMs: 5_000 })
     if (available.exitCode !== 0) return { accepted: false, reason: 'not installed' }
   } catch {
     return { accepted: false, reason: 'not installed' }
@@ -1245,7 +1245,7 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
   let answered = false
   try {
     const prompt = `${e.prompt}\n\nReturn a ready PR. Never auto-merge. The trusted lead must leak-scan the PR before merge.`
-    const argv = tool === 'zcode' ? ['zcode-job', 'start', repo, prompt] : ['zcode-job', 'start', '--tool', tool, repo, prompt]
+    const argv = ['untrusted-job', 'start', '--tool', tool, repo, prompt]
     // The dispatcher refuses a job without this marker; the repository was verified public before this call.
     const response = await $.process.run(argv, { timeoutMs: 300_000, env: { UNTRUSTED_OK: 'public' } })
     answered = true
@@ -1278,7 +1278,7 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
       if (state?.end === 'cancelled') return { accepted, record, state, slots: claim?.summary, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, slots: claim?.summary, reason: boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
-      if (record && !state) return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: zcode-job status ${record.job}`) }
+      if (record && !state) return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: untrusted-job status ${record.job}`) }
       return { accepted, record, slots: claim?.summary, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
     const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
@@ -1687,6 +1687,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         reason = repo ? 'not installed' : 'not eligible'
       } else if (recentFailures(outcomes ??= await jobOutcomes($, now), executor, repo, (await clockNow($)) ?? now)) {
         skipped[executor] = 'recent_failures'
+        reason = 'recent failures'
       } else {
         const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor))
         if (run.record) event.jobs.push(run.record)

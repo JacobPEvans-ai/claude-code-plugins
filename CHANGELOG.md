@@ -1,5 +1,26 @@
 # Changelog
 
+## [6.96.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.1...v6.96.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cribl:** keep the pack_type setting and required test legs ([#1043](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1043)) ([4ab427a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4ab427ae27e8df055be7b8d886194831b10402f5))
+
+## [6.96.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.96.0...v6.96.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cribl:** trim cribl-pack-conventions to generic pack repo mechanics ([#1042](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1042)) ([57deeaa](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/57deeaaac8750f8838cff42efcb78a07c275ab3e))
+
+## [6.96.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.1...v6.96.0) (2026-12-12)
+
+
+### Features
+
+* **ask-clerk:** reach A2A-served clerks through their MCP tool ([#1040](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1040)) ([54ea1fe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/54ea1fe27d9ce45e75de8c25779899e0a8b17976))
+
 ## [6.95.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.95.0...v6.95.1) (2026-12-12)
 
 

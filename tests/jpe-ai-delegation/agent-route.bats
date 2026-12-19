@@ -6,7 +6,7 @@ setup() {
   export PATH
   unset AGENT_ROUTE_CODEX_QUOTA AGENT_ROUTE_GLM_MODEL AGENT_ROUTE_OPENCODE_GO_MODEL
   unset LLM_ROUTER_URL LLM_ROUTER_TOKEN_FILE LITELLM_LOCAL_BASE_URL
-  export AGENT_ROUTE_ZCODE_AVAILABLE=no
+  export AGENT_ROUTE_SANDBOX_AVAILABLE=no
   export AGENT_ROUTE_AGY_AVAILABLE=no
 }
 
@@ -22,26 +22,26 @@ assert_route() {
 
 @test "quota-available Codex takes private and other work" {
   for kind in private other; do
-    assert_route Codex available "$kind" AGENT_ROUTE_ZCODE_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost
+    assert_route Codex available "$kind" AGENT_ROUTE_SANDBOX_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost
   done
 }
 
 @test "eligible public coding selects the sandbox before Codex and GLM" {
-  assert_route 'Qwen sandbox' available code AGENT_ROUTE_ZCODE_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm LITELLM_LOCAL_BASE_URL=http://localhost
-  assert_route 'Qwen sandbox' exhausted code AGENT_ROUTE_ZCODE_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm LITELLM_LOCAL_BASE_URL=http://localhost
+  assert_route 'Qwen sandbox' available code AGENT_ROUTE_SANDBOX_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm LITELLM_LOCAL_BASE_URL=http://localhost
+  assert_route 'Qwen sandbox' exhausted code AGENT_ROUTE_SANDBOX_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm LITELLM_LOCAL_BASE_URL=http://localhost
 }
 
-@test "private work never selects zcode or the public-only gateways" {
-  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_ZCODE_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost agent-route private
+@test "private work never selects a sandbox or the public-only gateways" {
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_SANDBOX_AVAILABLE=yes AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go LITELLM_LOCAL_BASE_URL=http://localhost agent-route private
   [ "$status" -eq 1 ]
   [ "$output" = 'agent-route: no eligible executor' ]
   run jq -e '.kinds.private.rungs | any(.gate == "sandbox" or .gate == "glm" or .gate == "opencode-go")' "$REPO_ROOT/jpe-ai-delegation/skills/delegation-ladder/ladder.json"
   [ "$status" -eq 1 ]
 }
 
-@test "read-only and other work never selects zcode" {
-  assert_route Codex available other AGENT_ROUTE_ZCODE_AVAILABLE=yes
-  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_ZCODE_AVAILABLE=yes agent-route other
+@test "read-only and other work never selects a sandbox" {
+  assert_route Codex available other AGENT_ROUTE_SANDBOX_AVAILABLE=yes
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_SANDBOX_AVAILABLE=yes agent-route other
   [ "$status" -eq 1 ]
   [ "$output" = 'agent-route: no eligible executor' ]
   run jq -e '[.kinds.other.rungs[].name] | any(test("sandbox"))' "$REPO_ROOT/jpe-ai-delegation/skills/delegation-ladder/ladder.json"
@@ -60,7 +60,7 @@ assert_route() {
     run env AGENT_ROUTE_CODEX_QUOTA=exhausted agent-route "$kind"
     [ "$status" -eq 1 ]
     [ "$output" = 'agent-route: no eligible executor' ]
-    run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_ZCODE_AVAILABLE=no AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go agent-route "$kind"
+    run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_SANDBOX_AVAILABLE=no AGENT_ROUTE_GLM_MODEL=glm AGENT_ROUTE_OPENCODE_GO_MODEL=go agent-route "$kind"
     [ "$status" -eq 1 ]
     [ "$output" = 'agent-route: no eligible executor' ]
   done
@@ -68,9 +68,9 @@ assert_route() {
 
 @test "sandbox availability is detected natively when not overridden" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/zcode-job"
-  chmod +x "$BATS_TEST_TMPDIR/bin/zcode-job"
-  run env -u AGENT_ROUTE_ZCODE_AVAILABLE AGENT_ROUTE_CODEX_QUOTA=exhausted PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/untrusted-job"
+  chmod +x "$BATS_TEST_TMPDIR/bin/untrusted-job"
+  run env -u AGENT_ROUTE_SANDBOX_AVAILABLE AGENT_ROUTE_CODEX_QUOTA=exhausted PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
   [ "$status" -eq 0 ]
   [ "$output" = 'Qwen sandbox' ]
 }
@@ -82,13 +82,13 @@ assert_route() {
 exit "$CODEX_QUOTA_EXIT"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/codex-quota"
-  run env -u AGENT_ROUTE_ZCODE_AVAILABLE -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=0 PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route private
+  run env -u AGENT_ROUTE_SANDBOX_AVAILABLE -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=0 PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route private
   [ "$status" -eq 0 ]
   [ "$output" = Codex ]
-  run env -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=1 AGENT_ROUTE_ZCODE_AVAILABLE=yes PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
+  run env -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=1 AGENT_ROUTE_SANDBOX_AVAILABLE=yes PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
   [ "$status" -eq 0 ]
   [ "$output" = 'Qwen sandbox' ]
-  run env -u AGENT_ROUTE_ZCODE_AVAILABLE -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=127 PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
+  run env -u AGENT_ROUTE_SANDBOX_AVAILABLE -u AGENT_ROUTE_CODEX_QUOTA CODEX_QUOTA_EXIT=127 PATH="$BATS_TEST_TMPDIR/bin:$PATH" agent-route code
   [ "$status" -eq 1 ]
   [ "$output" = 'agent-route: Codex quota status unavailable' ]
 }
@@ -117,10 +117,10 @@ STUB
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = 'Codex' ]
   [ "${lines[1]}" = "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -" ]
-  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_ZCODE_AVAILABLE=yes agent-route code --command
+  run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_SANDBOX_AVAILABLE=yes agent-route code --command
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = 'Qwen sandbox' ]
-  [ "${lines[1]}" = "zcode-job start --tool opencode-qwen '<owner/repo>' '<prompt>'" ]
+  [ "${lines[1]}" = "untrusted-job start --tool opencode-qwen '<owner/repo>' '<prompt>'" ]
   run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_AGY_AVAILABLE=yes agent-route private --command
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = 'Antigravity' ]
