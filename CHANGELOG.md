@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.99.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.3...v6.99.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** run local CLIs through the host key command ([#1066](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1066)) ([aca34ef](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aca34ef9590ec7382df4d30ee086501b252671b2))
+
 ## [6.99.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.2...v6.99.3) (2026-12-20)
 
 
