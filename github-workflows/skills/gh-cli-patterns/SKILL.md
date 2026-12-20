@@ -92,6 +92,11 @@ with `-f`/`-F` instead.
 
 ## Canonical PR-Readiness Gate
 
+For waiting, gate-identity approval, classification, and exact-head merge,
+execute the canonical [PR pipeline](references/pr-pipeline.md). Draft/human
+holds, missing gate attestations, unresolved threads, and manual classes block
+auto-merge; public-sandbox output requires independent agy review and leak scan.
+
 Use `first: 100` (never `first: 25` or `last: 100`). Always include `pageInfo`.
 
 Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` before running (see Placeholder Convention above).
@@ -101,7 +106,7 @@ gh api graphql -f query='
   query($owner:String!,$repo:String!,$prNumber:Int!){
     repository(owner:$owner,name:$repo){
       pullRequest(number:$prNumber){
-        state mergeable mergeStateStatus isDraft reviewDecision
+        headRefOid baseRefName state mergeable mergeStateStatus isDraft reviewDecision
         commits(last:1){nodes{commit{statusCheckRollup{
           state
           contexts(first:100){nodes{... on CheckRun{name} ... on StatusContext{context}} pageInfo{hasNextPage}}
@@ -122,10 +127,10 @@ Required values — abort if any fail:
 |---|---|---|
 | `state` | `OPEN` | "PR is not open" |
 | `mergeable` | `MERGEABLE` | "PR has git conflicts" |
-| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS` | "PR blocked: {value}" |
+| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS`; see cancelled-advisory exception below | "PR blocked: {value}" |
 | `isDraft` | `false` | "PR is a draft" |
 | `reviewDecision` | `APPROVED` or `null` | "Review decision: {value}" |
-| `statusCheckRollup.state` | `SUCCESS` | "CI: {state}" |
+| Required check conclusions | All satisfy live branch rules; compare individual results, not aggregate rollup | "Required CI is not passing" |
 | Required status-check contexts | Every required `context` exactly matches a CheckRun `name` or StatusContext `context` in `statusCheckRollup.contexts` | For each absent context, report `required check never reported: <context>` and follow [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md) |
 | `statusCheckRollup.contexts.pageInfo.hasNextPage` | `false` | "Status-check rollup is paginated — list every context with `gh pr checks <PR_NUMBER> --json name --jq '.[].name'` before comparing" |
 | PR feedback ledger | Zero unaddressed items | "Unaddressed PR feedback — run `/resolve-pr-threads`" |
@@ -154,7 +159,10 @@ Fetch and evaluate the complete [PR feedback ledger](references/pr-feedback-ledg
 An absent required context is reported by name as `required check never reported`,
 never as a bare `BLOCKED` result.
 
-> NOT-ready `mergeStateStatus` values: `BEHIND`, `BLOCKED`, `DIRTY`, `DRAFT`, `UNKNOWN`, `UNSTABLE`.
+> NOT-ready `mergeStateStatus` values: `BEHIND`, `BLOCKED`, `DIRTY`, `DRAFT`, `UNKNOWN`.
+> `UNSTABLE` is blocked unless caused solely by a cancelled advisory check,
+> with every required check and all other gates passing. A cancelled advisory
+> is not red CI. Use the per-check comparison in the [PR pipeline](references/pr-pipeline.md).
 
 ## Canonical Code-Scanning Alert Count
 

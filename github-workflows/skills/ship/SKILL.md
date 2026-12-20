@@ -3,13 +3,15 @@ name: ship
 description: >-
   Commit, push, create PR(s), and auto-finalize — full automation pipeline.
   Handles uncommitted changes and recently created PRs.
-allowed-tools: Bash(git *), Bash(gh *), Bash(pre-commit *), Bash(npm run lint*), Bash(make lint*), Agent, Read, Grep, Glob, Skill
+allowed-tools: Bash(git:*) Bash(gh:*) Bash(pre-commit:*) Agent Read Grep Glob Skill
 ---
 
 # Ship
 
 **Single command to commit, push, create PR(s), and auto-finalize everything.**
 Handles commit, push, PR creation, and `/finalize-pr` in one pipeline.
+Project lint commands such as `npm run lint` and `make lint` remain callable
+under ordinary tool authorization; this skill does not preauthorize them.
 
 > ⛔ **NOT RESUMABLE — run from Step 0 on every `/ship` invocation.**
 > Do not refer to "the PR I just finalized" or "already verified" from
@@ -80,9 +82,10 @@ git status --porcelain
 6. Push: `git push -u origin HEAD`
 7. Create a PR: `gh pr create --fill` (or with title/body derived from the commit).
    Use a draft if it must wait for a person. Include the
-   session id (`<runtime>-<host>-<8hex>`) in the PR body. The org `pr-automerge`
-   workflow arms non-draft PRs; agents never arm auto-merge.
-   It uses a merge commit for PRs into `main` on git-flow repos and squash otherwise.
+   session id (`<runtime>-<host>-<8hex>`) in the PR body. Do not arm auto-merge
+   at creation. After finalization, the canonical
+   [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) owns required-check
+   waiting, gate-identity approval, and exact-head merge disposition.
    Never assume the PR merged;
    verify its state before reporting.
 8. **Pacing**: Run `sleep 2` after `gh pr create` to allow GitHub to index the PR
@@ -180,6 +183,8 @@ local fan-out; see [the claude-projects rule](https://github.com/jpe-ai-agents/a
 - CI failure fixes
 - Code simplification (via `/simplify`)
 - PR metadata updates
+- The canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md),
+  including draft/manual holds and public-sandbox review requirements
 
 **Do NOT run `/resolve-pr-threads` separately** — `/finalize-pr` already invokes it
 internally. Running both causes race conditions on GraphQL mutations and git pushes.
@@ -199,11 +204,15 @@ If a context is absent, report `required check never reported: <context>` and
 follow [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md).
 Run gate 2 separately because CodeQL is not included in `statusCheckRollup`.
 
-- **Gate 1**: Canonical PR-readiness gate (`mergeStateStatus` MUST be `CLEAN` or `HAS_HOOKS`)
+- **Gate 1**: Canonical PR-readiness gate (including the narrow cancelled-advisory exception)
 - **Gate 2**: Canonical code-scanning alert count (must be `0` — NOT included in `statusCheckRollup`)
 
-If either gate fails, re-invoke `/finalize-pr <PR_NUMBER>`, wait for completion,
+If the pipeline already merged the PR, verify `MERGED` and the merged head;
+do not apply the open-PR gate to it. If either gate fails on an open PR,
+re-invoke `/finalize-pr <PR_NUMBER>`, wait for completion,
 then re-run both gates. Only list a PR as "Ready to merge" after both gates pass.
+Preserve draft/manual holds and report missing gate attestations or authority;
+do not loop on those blockers. Distinguish auto-merge armed from merged.
 
 ### Post validation evidence (agent-validated)
 

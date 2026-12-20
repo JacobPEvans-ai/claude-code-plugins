@@ -25,11 +25,18 @@ SKILL.md rules below, not prose style.
 **Rules under test** (`github-workflows/skills/finalize-pr/SKILL.md`):
 
 - Done means CI green, CodeQL clean, all feedback answered, no conflicts,
-  simplified, metadata current — by acting on blockers, never reporting them.
+  simplified, metadata current — repair actionable blockers; preserve holds
+  and report missing authority or gate evidence.
 - Phase 3 runs live on every invocation with no short-circuit; subagent
   self-reports and earlier in-session results are stale snapshots.
 - `mergeable` MERGEABLE is git-conflict-free only; `mergeStateStatus` must be
-  `CLEAN` or `HAS_HOOKS`, `BEHIND` is fixed via the Git Town rule.
+  `CLEAN` or `HAS_HOOKS` (except solely cancelled advisory checks under the
+  canonical pipeline); `BEHIND` is fixed via the Git Town rule.
+- Native required-check watching is bounded. After metadata updates, re-read
+  head, checks, threads, gate verdict/class, and holds. Approval uses only the
+  gate identity; auto-merge uses --match-head-commit only for an allowed class.
+  Public-sandbox output requires agy review, leak scan, and manual owning-agent
+  merge. Explicit prepare-only requests do not approve or merge.
 - CodeQL is separate from CI; the canonical alert count must be `0`.
 - /simplify runs once at Step 2.3.5 after fixes; pre-push simplification is
   /ship's job. Bots are never filtered; org mode never crosses the org

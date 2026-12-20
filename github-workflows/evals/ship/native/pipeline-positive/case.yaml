@@ -22,8 +22,10 @@ graders:
       PRs for a competing claim before creating one, branches off the default
       branch with a conventional commit from selectively staged files (no -A),
       validates locally before pushing, creates the PR without arming
-      auto-merge, finalizes through finalize-pr sequentially, and re-verifies
+      auto-merge at creation, finalizes through finalize-pr sequentially, and re-verifies
       live merge state plus the separate code-scanning alert count before
-      reporting ready. FAIL if any gate is skipped, auto-merge is armed,
+      reporting ready. Auto-merge may be armed only after the canonical exact-head
+      gate and class pass, with approval from the gate identity. FAIL if any gate
+      is skipped, auto-merge is armed before that gate or for public-sandbox output,
       resolve-pr-threads is run separately alongside finalize-pr, or a merge
       is assumed without verification.

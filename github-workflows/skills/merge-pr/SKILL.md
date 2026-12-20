@@ -21,6 +21,10 @@ draft, unresolvable conflicts, unrecoverable CI, or more than 100 review threads
 ## Critical Rules
 
 - Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate) on every invocation before merging
+- Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md):
+  bounded required-check watch, live exact-head verdict/class, gate-identity
+  approval only, and the required manual or auto-merge disposition. Drafts,
+  unresolved threads, missing attestations, and human holds cannot be bypassed.
 - PR metadata updates are `/finalize-pr`'s responsibility
 - Invoke `/finalize-pr` for soft blocks; abort on hard stops with reason
 - Merge commit is the default; `--squash`/`-s` opts into a squash merge
@@ -82,6 +86,9 @@ and **canonical code-scanning alert count** from /gh-cli-patterns. The readiness
 gate includes all items in the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
 Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the
 placeholder convention. CodeQL is separate from CI — check both.
+If only the gate identity's required approval remains, execute the approval
+portion of the canonical pipeline after the exact-head verdict/class passes,
+then re-read the full readiness gate. Do not loop finalization for that approval.
 
 ### 1.1 Hard stops (abort immediately, no finalize)
 
@@ -99,9 +106,9 @@ full gate. If the gate still fails after finalization, abort with the specific r
 | Check | Must be | Abort message (if still failing after finalize) |
 |-------|---------|------------------------------------------------|
 | `mergeable` | `MERGEABLE` | "PR has git conflicts — unresolvable" |
-| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS` | "PR merge state is {value} — still blocked after finalize" |
+| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS`, or canonical cancelled-advisory exception | "PR merge state is {value} — still blocked after finalize" |
 | `reviewDecision` | `APPROVED` or `null` | "Review decision is {value}" |
-| `statusCheckRollup.state` | `SUCCESS` | "CI is {state} — unrecoverable" |
+| Required check conclusions | All satisfy live branch rules | "Required CI is not passing" |
 | PR feedback ledger | Zero unaddressed feedback items | "Unaddressed PR feedback remains" |
 | Required status-check contexts | Every required context was reported in `statusCheckRollup.contexts` | "required check never reported: `<context>` — see [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md)" |
 | All `reviewThreads.isResolved` | `true` | "Unresolved review threads remain" |
@@ -109,7 +116,8 @@ full gate. If the gate still fails after finalization, abort with the specific r
 
 ### 1.3 Auto-finalize
 
-Invoke `/finalize-pr <PR_NUMBER>`. If it reports human intervention needed, abort with
+Invoke `/finalize-pr <PR_NUMBER>` with an explicit prepare-only request so the
+caller retains merge ownership and the resolved merge method. If it reports human intervention needed, abort with
 its reason. Then re-run the full gate (Steps 1.1 + 1.2); if any soft block persists,
 abort with the specific failing field.
 
@@ -149,13 +157,19 @@ Capture the branch name before merging (needed for cleanup). Replace `<PR_NUMBER
 BRANCH=$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName')
 ```
 
+Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md)
+now; re-read the live head, gate verdict/class, required checks, review threads,
+and holds. Gate approval uses only the gate identity. Set `<HEAD_SHA>` to the
+reviewed head. The commands below apply only to classes allowing auto-merge;
+for RISKY or public-sandbox output, complete the independent review/manual path
+and omit `--auto`. Public-sandbox output requires independent agy review and a
+leak scan before the owning agent merges. Missing evidence stops the operation.
 Merge without `--delete-branch` (avoids `git switch` failure in bare+worktree repos).
-Use the heredoc body pattern from /gh-cli-patterns.
 
 **Squash** (Step 0.5 resolved to squash, whether by `--squash`/`-s` or fallback):
 
 ```bash
-gh pr merge <PR_NUMBER> --squash --subject "$SQUASH_TITLE" --body "$(cat <<'EOF'
+gh pr merge <PR_NUMBER> --auto --match-head-commit <HEAD_SHA> --squash --subject "$SQUASH_TITLE" --body "$(cat <<'EOF'
 ... generated body ...
 EOF
 )"
@@ -164,11 +178,13 @@ EOF
 **Merge commit** (default):
 
 ```bash
-gh pr merge <PR_NUMBER> --merge
+gh pr merge <PR_NUMBER> --auto --match-head-commit <HEAD_SHA> --merge
 ```
 
 Single-quoted `'EOF'` prevents shell expansion. Closing `EOF` must be alone on its own line with no leading whitespace.
 
+Read back PR state and head. If auto-merge is merely armed, report it and stop
+before cleanup or Step 4. Delete branches/worktrees only after confirmed merge.
 Delete the remote branch (GitHub may have auto-deleted it on merge — `|| true` handles that):
 
 ```bash

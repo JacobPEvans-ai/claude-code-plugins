@@ -32,7 +32,11 @@ SKILL.md rules below, not prose style.
   attempt; a failed merge command is never retried; fallbacks are reported.
 - The canonical readiness gate and the separate code-scanning alert count run
   on every invocation; hard stops abort with no finalize, soft blocks invoke
-  /finalize-pr and re-verify.
+  /finalize-pr with prepare-only intent and re-verify.
+- The canonical PR pipeline requires a bounded native required-check watch,
+  fresh gate verdict and classification, gate-identity approval, and
+  `--match-head-commit`. Public-sandbox output requires independent agy review,
+  leak scan, and manual owning-agent merge. Cleanup waits for confirmed merge.
 - Squash merges generate a conventional title under 70 characters and a short
   body; merge commits skip message generation.
 - Cleanup deletes the remote branch tolerantly, removes the local worktree and

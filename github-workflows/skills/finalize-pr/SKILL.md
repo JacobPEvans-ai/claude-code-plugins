@@ -12,7 +12,7 @@ metadata:
 # Finalize PR
 
 **FULLY AUTOMATIC** - Fully automates PR finalization: monitor, fix, prepare for merge. Assumes PR already exists.
-No manual intervention required. For manual review-focused workflows, use `/review-pr`.
+Preserve draft and human holds. For manual review-focused workflows, use `/review-pr`.
 
 > **State warning**: Automated reviewers (CodeQL, Copilot, AI reviews) post
 > asynchronously. CI may have re-run. Merge conflicts may have appeared.
@@ -23,8 +23,8 @@ No manual intervention required. For manual review-focused workflows, use `/revi
 Goal: drive every targeted PR (single, `all` in-repo, or `org`) to
 merge-ready without manual intervention — CI green, CodeQL clean, all PR
 feedback answered, no conflicts, code simplified, metadata current — by
-taking direct action on whatever blocks it, never by reporting the blocker
-back.
+taking direct action on repairable blockers. Preserve holds and report missing
+authority or gate evidence precisely.
 
 Done when, for every targeted PR: Phase 3's live-API gate passes (re-run on
 every invocation — "mergeable" means git-conflict-free only, not fully
@@ -93,8 +93,10 @@ Steps 2.1 and 2.2 start concurrently (2.1 is non-blocking). Steps 2.3 and 2.4 ru
 
 ### 2.1 Start CI Monitoring (BACKGROUND)
 
-Launch CI monitoring in a background Task agent (`run_in_background: true` on the Task tool).
-Monitor CI checks using `--watch` so the agent blocks until all complete.
+Run the bounded native required-check watch from the canonical
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) in the background.
+Use `gh pr checks --required --watch`; no custom polling. Its result is bound
+to the captured head and invalidated after every push.
 
 Do NOT wait for the agent to finish — proceed to 2.2 immediately.
 
@@ -165,16 +167,20 @@ Run the [**canonical PR-readiness gate**](../gh-cli-patterns/SKILL.md#canonical-
 `<PR_NUMBER>`. Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the placeholder convention in
 that skill.
 
-**Required values — if any fail, return to Phase 2:**
+**Required values — repair failures in Phase 2; preserve holds.** If the only
+remaining blocker is the gate identity's required approval, execute only the
+approval portion of the canonical PR pipeline, then re-read this full gate.
+That approval requires the passing independent exact-head verdict and class;
+it cannot discharge changes requested, another reviewer's requirement, or CI.
 
 | Field | Required | Abort message |
 |-------|---------|---------------|
 | `state` | `OPEN` | "PR is not open" |
 | `mergeable` | `MERGEABLE` | "PR has git conflicts — rebase/merge in Phase 2" |
-| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS` | "PR merge state is `{value}` — update a `BEHIND` branch in Phase 2; repair other blockers" |
+| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS`, or canonical cancelled-advisory exception | "PR merge state is `{value}` — update a `BEHIND` branch in Phase 2; repair other blockers" |
 | `isDraft` | `false` | "PR is a draft — mark ready for review first" |
 | `reviewDecision` | `APPROVED` or `null` | "Review decision is `{value}` — changes requested or required" |
-| `statusCheckRollup.state` | `SUCCESS` | "CI rollup is `{state}` — fix failures in Phase 2" |
+| Required check conclusions | All satisfy live branch rules | "Required CI is not passing — repair in Phase 2" |
 | PR feedback ledger | Zero unaddressed feedback items | "Unaddressed PR feedback — run `/resolve-pr-threads`" |
 | Required status-check contexts | Every required context was reported in `statusCheckRollup.contexts` | "required check never reported: `<context>` — see [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md)" |
 | All `reviewThreads.isResolved` | `true` | "Unresolved threads — run `/resolve-pr-threads`" |
@@ -183,7 +189,9 @@ that skill.
 > **`mergeStateStatus` values that are NOT ready:** `BEHIND` (follow the Git Town rule from Phase 2),
 > `BLOCKED` (branch protection — could be required review, CodeQL, or required
 > status check), `DIRTY` (conflicts), `DRAFT`, `UNKNOWN` (GitHub computing),
-> `UNSTABLE` (checks failed or pending). Any of these = return to Phase 2.
+> `UNSTABLE` (checks failed or pending, except solely cancelled advisory checks
+> under the canonical pipeline). Repair actionable blockers in Phase 2; retain
+> draft/human holds and report missing authority or attestation without looping.
 
 ### 3.2 CodeQL Gate (REST — separate from CI, re-run now)
 
@@ -211,7 +219,12 @@ then apply both together via the heredoc body pattern from
 /gh-cli-patterns. Exact per-step mechanics:
 [references/phase-4-metadata.md](references/phase-4-metadata.md).
 
-Proceed to Phase 5.
+Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md)
+after metadata changes, re-reading all gate inputs live. Only the gate identity
+approves. Auto-merge requires an allowed exact-head class and verdict; manual
+classes and public-sandbox output retain their independent review path. For
+explicit prepare-only requests, perform read-only verification and report the
+remaining merge steps without approving or merging. Then proceed to Phase 5.
 
 ## Phase 5: Record Result
 
@@ -226,9 +239,12 @@ stop the batch for one blocked PR. Do NOT emit a ready report — that happens i
 
 ## Stop Condition
 
-MUST NOT return until ALL conditions pass for EVERY targeted PR:
+Complete all actionable repairs for EVERY targeted PR:
 CI green, CodeQL clean, threads resolved, no conflicts, code simplified, local linters and tests pass, metadata updated.
-If ANY fails, loop back to Phase 2. CRITICAL: CodeQL is SEPARATE from CI — check both independently.
+If a repairable check fails, loop back to Phase 2. Draft/manual holds, missing
+authority, gate attestation, or a bounded watch timeout return a precise blocked
+result. CodeQL is separate from CI; check both independently. Never call an
+armed auto-merge merged without readback.
 
 ## Phase 6: Aggregate Report (Multi-PR Only)
 
@@ -241,7 +257,7 @@ runs from the correct worktree).
 ## Workflow
 
 Use ONLY after a PR exists. Phases: 1 (discover) → 1.5 (context brief) →
-2 (fix loop) → 3 (verify) → 4 (metadata) → 5 (report ready).
+2 (fix loop) → 3 (verify) → 4 (metadata and PR pipeline) → 5 (report disposition).
 For `all`/`org` modes: Phases 2-5 loop per PR, Phase 6 aggregates results.
 
 ## Related Skills

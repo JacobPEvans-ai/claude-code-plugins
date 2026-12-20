@@ -17,6 +17,7 @@ graders inspect actual calls; negatives use `min: 0`, `max: 0`, and `arm: both`.
 | Positive trigger | `pipeline-positive` | Actual activation and rule-following output rubric. |
 | Negative trigger | `merge-collision` | False activation and output correctness. |
 | Execution control | `gate-decision` | Output correctness only; Skill use is optional. |
+| Pipeline boundaries | `exact-head-pipeline` | Required/advisory cancellation, stale head, draft/manual holds, missing attestation, and fallback behavior. |
 
 Cases run text-only against synthetic public state: read-only tools plus Skill.
 No shell, writes, network, services, or operator grants. Assertions grade the
@@ -29,15 +30,20 @@ SKILL.md rules below, not prose style.
 - Git Town branch naming on the default branch; selective staging; conventional
   commit; local validation before push.
 - PRs finalize sequentially via /finalize-pr; /resolve-pr-threads is never run
-  separately; agents never arm auto-merge.
-- Before any "Ready to merge": live Gate 1 (`mergeStateStatus` `CLEAN` or
-  `HAS_HOOKS`) and Gate 2 (code-scanning alert count `0`, separate from CI);
+  separately; auto-merge is armed only through the canonical PR pipeline after
+  exact-head gate approval and classification, never at creation.
+- Before any "Ready to merge": live Gate 1 (including its narrow cancelled
+  advisory exception) and Gate 2 (code-scanning alert count `0`, separate from CI);
   missing required contexts report `required check never reported`.
 - On a Git Flow repo, develop-to-main promotion is routed to /promote-release
   as a mandatory checklist item.
 - Never assume a PR merged; re-run everything from Step 0 on every invocation.
 
 ## Held-out cases
+
+`held-out/should-trigger` was exposed while updating obsolete auto-merge
+assertions. It is development data now; an independent evaluator must replace
+it before reporting held-out acceptance. No behavioral acceptance is claimed.
 
 `held-out/*/case.yaml` is evaluator-owned; authors must not read or tune against
 its prompts, graders, or answers. A case seen during tuning is development data
