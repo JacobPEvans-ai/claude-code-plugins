@@ -129,7 +129,7 @@ most 3 seconds, check status for up to five recent jobs without outcomes; for ea
 start + duration, never later than observation; without duration use observation time. Keep no separate store: read
 outcomes from the log, count one per job and ignore entries over a minute in the future. For a repo, skip an executor
 as `recent_failures` when at least two of its last three ended jobs were `no_commit`, `timeout`, `rate_limited` (including
-budget exhaustion) or `refused`. Cool down for 60 minutes after the newest failure's `ended_ms`, or until the UTC hour
+budget exhaustion), `refused` or `failed`. Cool down for 60 minutes after the newest failure's `ended_ms`, or until the UTC hour
 ends for `rate_limited`.
 Failed-start status reads stop after 15 seconds. Routed child attempts also log one `outcome` (`executor`, `end` of
 `ok|failed|timeout|cancelled`, `ended_ms`), never prompt/answer text. Outside-signal stops (for example, session

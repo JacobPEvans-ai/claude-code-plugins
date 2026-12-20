@@ -3589,6 +3589,10 @@ describe('sandbox job outcomes', () => {
     expect(recentFailures(outcomes, 'qwen-code-qwencloud', 'owner/other', NOW)).toBe(false)
     expect(recentFailures(outcomes, 'opencode-go', 'owner/project', NOW)).toBe(false)
   })
+  test('failed jobs count toward the repository cooldown', () => {
+    const outcomes = jobHistory(lines([ended(1, 'failed', NOW - 20 * MIN), ended(2, 'failed', NOW - 10 * MIN)]), NOW).outcomes
+    expect(recentFailures(outcomes, 'qwen-code-qwencloud', 'owner/project', NOW)).toBe(true)
+  })
   test('failures observed late but ended long ago do not start a fresh skip', () => {
     const outcomes = jobHistory(lines([ended(1, 'no_commit', NOW - MIN, 'owner/project', 'qwen-code-qwencloud', NOW - 75 * MIN), ended(2, 'no_commit', NOW - MIN, 'owner/project', 'qwen-code-qwencloud', NOW - 70 * MIN)]), NOW).outcomes
     expect(recentFailures(outcomes, 'qwen-code-qwencloud', 'owner/project', NOW)).toBe(false)
