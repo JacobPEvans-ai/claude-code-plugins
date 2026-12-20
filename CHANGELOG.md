@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.99.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.4...v6.99.5) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** count a spent router key budget as quota exhaustion ([#1068](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1068)) ([44699c4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/44699c46d3a4472d47c80c7fe178dd69a42c52ec))
+
 ## [6.99.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.3...v6.99.4) (2026-12-20)
 
 
