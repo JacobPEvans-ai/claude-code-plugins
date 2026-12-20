@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.7...jpe-ai-delegation-v1.50.0) (2026-12-20)
+
+
+### Features
+
+* **jpe-ai-delegation:** route public coding to the ZCode sandbox ([#1072](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1072)) ([bc8338e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bc8338e8023ca99d29db6f866b3af4e0786eb43d))
+
 ## [1.49.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.6...jpe-ai-delegation-v1.49.7) (2026-12-20)
 
 
