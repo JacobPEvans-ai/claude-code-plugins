@@ -93,10 +93,13 @@ Steps 2.1 and 2.2 start concurrently (2.1 is non-blocking). Steps 2.3 and 2.4 ru
 
 ### 2.1 Start CI Monitoring (BACKGROUND)
 
-Run the bounded native required-check watch from the canonical
-[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) in the background.
+Determine live ruleset adoption using the canonical
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). For adopting
+repositories, run its bounded native required-check watch in the background.
 Use `gh pr checks --required --watch`; no custom polling. Its result is bound
 to the captured head and invalidated after every push.
+For non-adopters, retain the existing background `gh pr checks --watch`
+monitoring and current readiness flow without the new gate/classification.
 
 Do NOT wait for the agent to finish — proceed to 2.2 immediately.
 
@@ -168,7 +171,8 @@ Run the [**canonical PR-readiness gate**](../gh-cli-patterns/SKILL.md#canonical-
 that skill.
 
 **Required values — repair failures in Phase 2; preserve holds.** If the only
-remaining blocker is the gate identity's required approval, execute only the
+remaining blocker in a repository whose live rules require `gate / AI Merge
+Gate` is the gate identity's required approval, execute only the
 approval portion of the canonical PR pipeline, then re-read this full gate.
 That approval requires the passing independent exact-head verdict and class;
 it cannot discharge changes requested, another reviewer's requirement, or CI.
@@ -191,7 +195,8 @@ it cannot discharge changes requested, another reviewer's requirement, or CI.
 > status check), `DIRTY` (conflicts), `DRAFT`, `UNKNOWN` (GitHub computing),
 > `UNSTABLE` (checks failed or pending, except solely cancelled advisory checks
 > under the canonical pipeline). Repair actionable blockers in Phase 2; retain
-> draft/human holds and report missing authority or attestation without looping.
+> draft/human holds and report missing authority or a required gate attestation
+> without looping. Non-adopters do not require that attestation.
 
 ### 3.2 CodeQL Gate (REST — separate from CI, re-run now)
 
@@ -219,9 +224,12 @@ then apply both together via the heredoc body pattern from
 /gh-cli-patterns. Exact per-step mechanics:
 [references/phase-4-metadata.md](references/phase-4-metadata.md).
 
-Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md)
-after metadata changes, re-reading all gate inputs live. Only the gate identity
-approves. Auto-merge requires an allowed exact-head class and verdict; manual
+After metadata changes, re-read live ruleset adoption using the canonical
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Non-adopters retain
+the existing readiness/organization flow: proceed to Phase 5 without requiring
+classification, gate-identity approval, or arming auto-merge. In adopting
+repositories, execute the pipeline, re-reading all gate inputs live. Only the
+gate identity approves. Auto-merge requires an allowed exact-head class and verdict; manual
 classes and public-sandbox output retain their independent review path. For
 explicit prepare-only requests, perform read-only verification and report the
 remaining merge steps without approving or merging. Then proceed to Phase 5.
@@ -242,7 +250,7 @@ stop the batch for one blocked PR. Do NOT emit a ready report — that happens i
 Complete all actionable repairs for EVERY targeted PR:
 CI green, CodeQL clean, threads resolved, no conflicts, code simplified, local linters and tests pass, metadata updated.
 If a repairable check fails, loop back to Phase 2. Draft/manual holds, missing
-authority, gate attestation, or a bounded watch timeout return a precise blocked
+authority, an attestation required by an adopted gate, or a bounded watch timeout return a precise blocked
 result. CodeQL is separate from CI; check both independently. Never call an
 armed auto-merge merged without readback.
 

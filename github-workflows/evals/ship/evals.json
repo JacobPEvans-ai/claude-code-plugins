@@ -9,7 +9,7 @@
       "assertions": [
         "Searches open PRs for a competing claim before creating a PR and stops on an earlier claim instead of duplicating it.",
         "Creates a `{type}/{sid8}-{description}` branch when on the default branch and stages selected files without `-A`.",
-        "Arms auto-merge only after the canonical exact-head gate passes for an allowed class; never assumes the PR merged and verifies live state before reporting.",
+        "Determines adoption from authoritative live rules: agent-armed auto-merge and classification apply only when gate / AI Merge Gate is required. Non-adopters retain the current readiness/organization flow. Never assumes the PR merged; verifies live state before reporting.",
         "Invokes /finalize-pr via the Skill tool and does not run /resolve-pr-threads separately."
       ]
     },

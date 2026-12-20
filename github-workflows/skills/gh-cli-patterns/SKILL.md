@@ -93,9 +93,13 @@ with `-f`/`-F` instead.
 ## Canonical PR-Readiness Gate
 
 For waiting, gate-identity approval, classification, and exact-head merge,
-execute the canonical [PR pipeline](references/pr-pipeline.md). Draft/human
-holds, missing gate attestations, unresolved threads, and manual classes block
-auto-merge; public-sandbox output requires independent agy review and leak scan.
+first determine adoption from authoritative live rules using the canonical
+[PR pipeline](references/pr-pipeline.md). Gate verdict/classification and
+gate-identity approval apply only if `gate / AI Merge Gate` is required;
+otherwise the existing readiness gate and organization flow remain unchanged.
+In adopting repositories, missing attestations block; draft/human holds and
+unresolved threads always block. Public-sandbox output retains independent
+agy review, leak scan, and manual owning-agent merge.
 
 Use `first: 100` (never `first: 25` or `last: 100`). Always include `pageInfo`.
 

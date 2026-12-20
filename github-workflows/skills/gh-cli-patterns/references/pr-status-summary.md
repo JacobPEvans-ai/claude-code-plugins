@@ -3,9 +3,12 @@
 Reference detail for `gh-cli-patterns`, used by /ship and /finalize-pr for their status output. Loaded on demand.
 Every `Ready to merge` entry must pass the [canonical PR-readiness gate](../SKILL.md#canonical-pr-readiness-gate), including the
 [PR feedback ledger](pr-feedback-ledger.md) and required status-check reporting.
-Use the [PR pipeline](pr-pipeline.md) for exact-head verdict/class and gate
-identity checks. Report `Auto-merge armed` separately from `Merged`; only live
-readback proves either state. Missing gate evidence is blocked, not ready.
+Use the [PR pipeline](pr-pipeline.md) to determine adoption from live rules;
+exact-head verdict/class and gate identity checks apply only where
+`gate / AI Merge Gate` is required. Other repositories retain existing readiness
+reporting without an attestation requirement. Report `Auto-merge armed`
+separately from `Merged`; only live readback proves either state. Missing
+required gate evidence is blocked, not ready.
 
 Single authoritative format for all PR status output. Reference this section from any
 skill that emits a summary — do NOT define local output formats in individual skills.
@@ -46,7 +49,7 @@ Blocked — needs human (2):
 
 | Emoji | Condition |
 |-------|-----------|
-| ✅ | Full canonical readiness and exact-head gate pass, including the narrow cancelled-advisory exception |
+| ✅ | Full canonical readiness and any adopted exact-head gate pass, including the narrow cancelled-advisory exception |
 | 🟡 | `mergeStateStatus == BEHIND`/`UNKNOWN`, required checks pending, review/manual path required, or `mergeable == UNKNOWN` (GitHub computing) |
 | 🔴 | `mergeable == CONFLICTING`, `mergeStateStatus == BLOCKED`/`DIRTY`/`DRAFT`, `reviewDecision == CHANGES_REQUESTED`, unresolved threads, unaddressed feedback, a required check never reported, `isDraft == true`, or CI failed |
 

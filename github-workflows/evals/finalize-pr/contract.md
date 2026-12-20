@@ -32,7 +32,10 @@ SKILL.md rules below, not prose style.
 - `mergeable` MERGEABLE is git-conflict-free only; `mergeStateStatus` must be
   `CLEAN` or `HAS_HOOKS` (except solely cancelled advisory checks under the
   canonical pipeline); `BEHIND` is fixed via the Git Town rule.
-- Native required-check watching is bounded. After metadata updates, re-read
+- Determine adoption from authoritative live rules. Non-adopters retain existing
+  readiness/organization flow without classification or gate-identity approval.
+  Only rules requiring `gate / AI Merge Gate` activate the new pipeline.
+- For adopters, native required-check watching is bounded. After metadata updates, re-read
   head, checks, threads, gate verdict/class, and holds. Approval uses only the
   gate identity; auto-merge uses --match-head-commit only for an allowed class.
   Public-sandbox output requires agy review, leak scan, and manual owning-agent

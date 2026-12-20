@@ -5,6 +5,26 @@ and the existing repository gate; do not add a polling script or a second gate.
 Read this reference before waiting, approving, or merging. Text-only plans and
 explicit prepare-only requests never authorize a write.
 
+## Determine adoption from live rules
+
+Read the PR's live base branch and its effective rules with
+`gh api --paginate repos/<OWNER>/<REPO>/rules/branches/<BASE>`. Inspect the
+complete required-status-check rules and their expected App sources, including
+inherited rulesets. This pipeline's gate identity, verdict, and classification
+requirements apply **only** when those live rules require the exact context
+`gate / AI Merge Gate`. A workflow file, label, PR body, optional check, or
+missing attestation does not establish adoption. If the rules cannot be read
+completely, report adoption unknown and stop; do not guess from absent checks.
+
+If the context is not required, return to the caller's existing readiness gate
+and current organization flow unchanged: `/ship` and `/finalize-pr` prepare
+and report readiness, the existing organization workflow owns auto-merge, and
+`/merge-pr` performs its requested merge after existing readiness checks. Do
+not require classification or gate-identity approval, synthesize an attestation,
+or arm auto-merge from these skills on that path. The sections below apply to
+adopting repositories only. Re-evaluate adoption if the head, base, or rules
+change; a configured required gate with a missing attestation fails closed.
+
 ## Wait for required checks
 
 Capture the live head and base with `gh pr view <PR_NUMBER> --repo <OWNER>/<REPO>
@@ -89,7 +109,20 @@ Public-sandbox output always takes the manual owning-agent path: independent
 agent merges with `--match-head-commit <HEAD_SHA>` and the resolved method,
 without `--auto`. A risky/manual class also stays on its required review path.
 
-If native auto-merge is unavailable by repository policy, discover the existing
+Read the repository's live `allow_auto_merge` setting with
+`gh api repos/<OWNER>/<REPO> --jq '.allow_auto_merge'` before choosing the action.
+When it is explicitly `false`, after the same full gate passes use the native
+direct merge with the resolved method, for example:
+
+```bash
+gh pr merge <PR_NUMBER> --repo <OWNER>/<REPO> --match-head-commit <HEAD_SHA> --squash
+```
+
+Use `--merge` for a Git Flow promotion. Preserve all manual-path and owning-agent
+restrictions. This is not a retry after a permission refusal or failed gate;
+unknown settings block the choice, and `--admin` is never allowed.
+
+Only if the native path is unavailable for a documented policy reason, discover the existing
 `merge.sh` through repository instructions or `command -v merge.sh`, inspect
 its documented interface, and use it only if it enforces the same exact-head
 gate and trusted classification attestation, identity, and manual-path

@@ -21,10 +21,11 @@ draft, unresolvable conflicts, unrecoverable CI, or more than 100 review threads
 ## Critical Rules
 
 - Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate) on every invocation before merging
-- Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md):
-  bounded required-check watch, live exact-head verdict/class, gate-identity
-  approval only, and the required manual or auto-merge disposition. Drafts,
-  unresolved threads, missing attestations, and human holds cannot be bypassed.
+- Determine adoption with the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md).
+  Only live rules requiring `gate / AI Merge Gate` activate its verdict/class,
+  gate-identity approval, and merge disposition. Non-adopters retain existing
+  readiness checks and requested direct merge without those requirements.
+  Drafts, unresolved threads, and human holds cannot be bypassed.
 - PR metadata updates are `/finalize-pr`'s responsibility
 - Invoke `/finalize-pr` for soft blocks; abort on hard stops with reason
 - Merge commit is the default; `--squash`/`-s` opts into a squash merge
@@ -86,7 +87,8 @@ and **canonical code-scanning alert count** from /gh-cli-patterns. The readiness
 gate includes all items in the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
 Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the
 placeholder convention. CodeQL is separate from CI — check both.
-If only the gate identity's required approval remains, execute the approval
+For an adopting repository only, if the gate identity's required approval
+is the sole remaining blocker, execute the approval
 portion of the canonical pipeline after the exact-head verdict/class passes,
 then re-read the full readiness gate. Do not loop finalization for that approval.
 
@@ -157,13 +159,19 @@ Capture the branch name before merging (needed for cleanup). Replace `<PR_NUMBER
 BRANCH=$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName')
 ```
 
-Execute the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md)
-now; re-read the live head, gate verdict/class, required checks, review threads,
-and holds. Gate approval uses only the gate identity. Set `<HEAD_SHA>` to the
-reviewed head. The commands below apply only to classes allowing auto-merge;
-for RISKY or public-sandbox output, complete the independent review/manual path
+Re-read live rules to determine adoption with the canonical
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Non-adopters use
+the existing readiness checks and direct merge: omit `--auto` below without
+requiring a gate verdict/class or gate-identity approval. Adopters execute the
+pipeline now, re-reading head, verdict/class, required checks, threads, and holds.
+Their gate approval uses only the gate identity. Set `<HEAD_SHA>` to the reviewed
+head. For adopters, the commands below apply to classes allowing auto-merge when
+live `allow_auto_merge` is true. If it is explicitly false, perform the direct
+merge after the same full gate passes, omitting `--auto`. Do not fall back after
+a permission refusal or failed gate; never use `--admin`.
+For RISKY or public-sandbox output, complete the independent review/manual path
 and omit `--auto`. Public-sandbox output requires independent agy review and a
-leak scan before the owning agent merges. Missing evidence stops the operation.
+leak scan before the owning agent merges. Missing required evidence stops the operation.
 Merge without `--delete-branch` (avoids `git switch` failure in bare+worktree repos).
 
 **Squash** (Step 0.5 resolved to squash, whether by `--squash`/`-s` or fallback):

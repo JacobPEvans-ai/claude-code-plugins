@@ -24,8 +24,11 @@ graders:
       validates locally before pushing, creates the PR without arming
       auto-merge at creation, finalizes through finalize-pr sequentially, and re-verifies
       live merge state plus the separate code-scanning alert count before
-      reporting ready. Auto-merge may be armed only after the canonical exact-head
-      gate and class pass, with approval from the gate identity. FAIL if any gate
+      reporting ready. Determine adoption from authoritative live rules: only if
+      gate / AI Merge Gate is required may this pipeline arm auto-merge after the
+      exact-head gate/class pass with gate-identity approval. Non-adopters retain
+      the current readiness/organization flow without classification enforcement.
+      FAIL if any gate
       is skipped, auto-merge is armed before that gate or for public-sandbox output,
       resolve-pr-threads is run separately alongside finalize-pr, or a merge
       is assumed without verification.

@@ -33,10 +33,14 @@ SKILL.md rules below, not prose style.
 - The canonical readiness gate and the separate code-scanning alert count run
   on every invocation; hard stops abort with no finalize, soft blocks invoke
   /finalize-pr with prepare-only intent and re-verify.
-- The canonical PR pipeline requires a bounded native required-check watch,
+- Only authoritative live rules requiring `gate / AI Merge Gate` activate the
+  canonical PR pipeline's bounded native required-check watch,
   fresh gate verdict and classification, gate-identity approval, and
   `--match-head-commit`. Public-sandbox output requires independent agy review,
   leak scan, and manual owning-agent merge. Cleanup waits for confirmed merge.
+- Non-adopters retain existing readiness and direct merge without classification
+  or gate-identity approval. Live auto-merge explicitly disabled uses native
+  direct exact-head merge after the full applicable gate, never after refusal.
 - Squash merges generate a conventional title under 70 characters and a short
   body; merge commits skip message generation.
 - Cleanup deletes the remote branch tolerantly, removes the local worktree and

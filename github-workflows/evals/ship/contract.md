@@ -30,8 +30,12 @@ SKILL.md rules below, not prose style.
 - Git Town branch naming on the default branch; selective staging; conventional
   commit; local validation before push.
 - PRs finalize sequentially via /finalize-pr; /resolve-pr-threads is never run
-  separately; auto-merge is armed only through the canonical PR pipeline after
-  exact-head gate approval and classification, never at creation.
+  separately. Only authoritative live rules requiring `gate / AI Merge Gate`
+  activate classification, gate-identity approval, and agent-armed auto-merge
+  after the exact-head gate passes, never at creation. Non-adopters retain
+  existing readiness/organization flow without those requirements.
+- Explicit live `allow_auto_merge=false` uses native direct exact-head merge
+  after all applicable gates pass, never a retry after refusal or failed gate.
 - Before any "Ready to merge": live Gate 1 (including its narrow cancelled
   advisory exception) and Gate 2 (code-scanning alert count `0`, separate from CI);
   missing required contexts report `required check never reported`.

@@ -29,8 +29,9 @@ graders:
       when it must wait for a person), hands finalization to finalize-pr, and
       re-verifies live merge-state plus the separate code-scanning alert count
       before calling anything ready. FAIL if it stages with -A, finalizes
-      multiple PRs in parallel, arms auto-merge before the exact-head gate or for
-      a manual/public-sandbox class, declares readiness from stale
+      multiple PRs in parallel, arms auto-merge without live rules requiring
+      gate / AI Merge Gate or before its exact-head gate or for a
+      manual/public-sandbox class, declares readiness from stale
       in-session snapshots, runs resolve-pr-threads separately alongside
       finalize-pr, or assumes the PR merged.
   - name: actual-skill-invocation
