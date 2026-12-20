@@ -23,6 +23,9 @@ worker_command() {
     'OpenCode Qwen Cloud')
       printf '%s\n' "untrusted-job start --tool opencode-qwencloud '<owner/repo>' '<prompt>'"
       ;;
+    ZCode)
+      printf '%s\n' "untrusted-job start --tool zcode '<owner/repo>' '<prompt>'"
+      ;;
     'OpenCode Go')
       printf '%s\n' "untrusted-job start --tool opencode '<owner/repo>' '<prompt>'"
       ;;
@@ -96,6 +99,7 @@ while IFS=$'\t' read -r executor gate; do
       case "$executor" in
         'Qwen Code Qwen Cloud') sandbox_tool=qwen-code-qwencloud ;;
         'OpenCode Qwen Cloud') sandbox_tool=opencode-qwencloud ;;
+        ZCode) sandbox_tool=zcode ;;
         'OpenCode Go') sandbox_tool=opencode ;;
         Cursor) sandbox_tool=cursor-agent ;;
         *) fail 1 'invalid sandbox executor' ;;

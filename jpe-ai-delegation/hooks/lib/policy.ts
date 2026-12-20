@@ -357,8 +357,9 @@ export function rowOffers(row: ExecutorRow): Need[] {
 }
 // Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
 export const EXECUTOR_TABLE: readonly ExecutorRow[] = [
-  { id: 'qwen-code-qwencloud', transport: 'sandbox', tool: 'qwen-code-qwencloud', trust: 'sandbox-public', private_ok: false, price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
-  { id: 'opencode-qwencloud', transport: 'sandbox', tool: 'opencode-qwencloud', trust: 'sandbox-public', private_ok: false, price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
+  { id: 'qwen-code-qwencloud', transport: 'sandbox', tool: 'qwen-code-qwencloud', trust: 'sandbox-public', private_ok: false, quota: 'qwencloud', price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
+  { id: 'opencode-qwencloud', transport: 'sandbox', tool: 'opencode-qwencloud', trust: 'sandbox-public', private_ok: false, quota: 'qwencloud', price: 0.5, peak: [{ days: [0, 1, 2, 3, 4, 5, 6], start_utc: 0, end_utc: 14, multiplier: 2 }] },
+  { id: 'zcode', transport: 'sandbox', tool: 'zcode', trust: 'sandbox-public', private_ok: false, quota: 'zcode', price: 0.5 },
   { id: 'opencode-go', transport: 'sandbox', tool: 'opencode', trust: 'sandbox-public', private_ok: false, price: 1 },
   { id: 'codex', transport: 'codex', trust: 'subscription-trusted', private_ok: true, quota: 'codex', price: 1 },
   { id: 'cursor', transport: 'sandbox', tool: 'cursor-agent', trust: 'sandbox-public', private_ok: false, quota: 'cursor', price: 1 },

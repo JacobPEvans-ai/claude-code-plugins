@@ -16,8 +16,8 @@ setup() {
 
 @test "ladder contains the exact binding order, eligibility gates and no prohibited models" {
   [ "$(jq -r '.kinds | keys | sort | join("|")' "$LADDER")" = 'code|other|private|simple' ]
-  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen Code Qwen Cloud|OpenCode Qwen Cloud|OpenCode Go|Codex|Cursor|Antigravity|Qwen Code local' ]
-  [ "$(jq -r '.kinds.code.rungs | map(.gate) | join("|")' "$LADDER")" = 'sandbox|sandbox|sandbox|codex|sandbox|agy|local' ]
+  [ "$(jq -r '.kinds.code.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen Code Qwen Cloud|OpenCode Qwen Cloud|ZCode|OpenCode Go|Codex|Cursor|Antigravity|Qwen Code local' ]
+  [ "$(jq -r '.kinds.code.rungs | map(.gate) | join("|")' "$LADDER")" = 'sandbox|sandbox|sandbox|sandbox|codex|sandbox|agy|local' ]
   [ "$(jq -r '.kinds.private.rungs | map(.name) | join("|")' "$LADDER")" = 'Codex|Antigravity|Qwen Code local' ]
   [ "$(jq -r '.kinds.private.rungs | map(.gate) | join("|")' "$LADDER")" = 'codex|agy|local' ]
   [ "$(jq -r '.kinds.simple.rungs | map(.name) | join("|")' "$LADDER")" = 'Qwen Code local|OpenCode local|Codex|Antigravity|Qwen Code Qwen Cloud' ]

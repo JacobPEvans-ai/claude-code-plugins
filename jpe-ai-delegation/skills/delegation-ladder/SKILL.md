@@ -46,15 +46,17 @@ decision to `~/.claude/ai-delegation.log`. It also appends one JSON
 when routing stops:
 
 1. **Eligibility.** On-host aliases, Codex, agy and trusted local rows may see private work. Qwen Code Qwen Cloud
-   (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), OpenCode Go
-   (`--tool opencode`) and Cursor (`--tool cursor-agent`) accept only non-sensitive `[task: code]` in a verified public
-   repo. Repository visibility verdicts, public or private, cache for one hour; API errors are never cached. Cache data
+   (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), ZCode
+   (`untrusted-job --tool zcode`), OpenCode Go (`--tool opencode`) and Cursor (`--tool cursor-agent`) accept only
+   non-sensitive `[task: code]` in a verified public repo. Repository visibility verdicts, public or private, cache for
+   one hour; API errors are never cached. Cache data
    is in plugin data or `~/.claude/ai-delegation-visibility.json`.
    The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
    name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
-   Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy, then local
-   Qwen Code. Private coding tries Codex, agy, then local Qwen Code. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for
-   `[class: simple]`, `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
+   Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, ZCode, OpenCode Go, Codex, Cursor, agy, then
+   local Qwen Code. Private coding tries Codex, agy, then local Qwen Code. ZCode and Qwen Cloud rows use the `zcode` and
+   `qwencloud` quota series for ranking when present. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for `[class: simple]`,
+   `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
    Clean, pushed repos use the homelab job with `--profile trusted-local`; dirty or unpushed Mac paths run `qwen` or
    `opencode` locally with `AI_LOCAL_CLI_ROUTER_KEY`, or through the host's `AI_LOCAL_CLI_KEY_COMMAND` when the key is unset.
 
