@@ -4315,13 +4315,13 @@ describe('Antigravity (agy) rung', () => {
           'read_file(/workspace/brief.md)',
           'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
           'command(git status)', 'command(git diff)',
-          'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
         ] } }),
         '--print=Fix bug in /workspace/brief.md',
       ])
       expect(withWriteCwd).toContain('--settings')
       const withoutValidCwd = agyArgv('workspace-write', route, 'Fix bug', '/')
       expect(withoutValidCwd).not.toContain('--settings')
+      expect([withCwd, withWriteCwd, withoutValidCwd].flat().some((arg) => arg.includes('command(git commit)'))).toBe(false)
       expect([withCwd, withWriteCwd, withoutValidCwd].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
       expect(withCwd).not.toContain('--dangerously-skip-permissions')
     }
@@ -4355,7 +4355,6 @@ describe('Antigravity (agy) rung', () => {
         'read_file(/workspace/**)',
         'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
         'command(git status)', 'command(git diff)',
-        'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
       ] } }),
       '--print=Implement the change.',
     ])

@@ -326,14 +326,12 @@ export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?:
     const absolute = path.startsWith('/') ? path : `${workDir}/${path}`
     return absolute.startsWith('/') ? [`read_file(${absolute})`] : []
   }) : []
+  // Grant agy workspace reads and inspection commands; agy never commits.
   const allowList = workDir ? [...new Set([
       `read_file(${workDir}/**)`,
       ...namedReadPaths,
       'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
       'command(git status)', 'command(git diff)',
-      ...(sandbox === 'workspace-write' ? [
-        'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
-      ] : []),
     ])] : []
   const settings = workDir ? ['--settings', JSON.stringify({ permissions: { allow: allowList } })] : []
   return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
