@@ -4287,7 +4287,7 @@ describe('Antigravity (agy) rung', () => {
     expect(w.signals.filter((entry) => entry.program === 'agy').map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL'])
   })
 
-  test('agyArgv enforces Hydrogen model and medium effort, and chooses plan vs auto mode', () => {
+  test('agyArgv enforces Hydrogen model and medium effort, and chooses plan vs accept-edits mode', () => {
     expect(AGY_MODEL).toBe('gemini-4-hydrogen-medium')
     expect(AGY_EFFORTS).toEqual({ hydrogen: ['medium'] })
     for (const route of Object.values(AGY)) {
@@ -4307,10 +4307,22 @@ describe('Antigravity (agy) rung', () => {
         'command(git status)', 'command(git diff)',
       ] } })
       expect(withCwd).toContain('--print=Review diff in /workspace/brief.md')
-      expect(agyArgv('workspace-write', route, 'Fix bug', '/workspace')).toEqual([
-        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'auto', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Fix bug',
+      const withWriteCwd = agyArgv('workspace-write', route, 'Fix bug in /workspace/brief.md', '/workspace')
+      expect(withWriteCwd).toEqual([
+        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace',
+        '--settings', JSON.stringify({ permissions: { allow: [
+          'read_file(/workspace/**)',
+          'read_file(/workspace/brief.md)',
+          'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
+          'command(git status)', 'command(git diff)',
+          'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
+        ] } }),
+        '--print=Fix bug in /workspace/brief.md',
       ])
-      expect(agyArgv('workspace-write', route, 'Fix bug', '/workspace')).not.toContain('--settings')
+      expect(withWriteCwd).toContain('--settings')
+      const withoutValidCwd = agyArgv('workspace-write', route, 'Fix bug', '/')
+      expect(withoutValidCwd).not.toContain('--settings')
+      expect([withCwd, withWriteCwd, withoutValidCwd].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
       expect(withCwd).not.toContain('--dangerously-skip-permissions')
     }
     expect(() => agyArgv('read-only', { family: 'neon' as any, effort: 'medium' }, 'x')).toThrow('hydrogen')
@@ -4338,7 +4350,14 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy hydrogen medium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'auto', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Implement the change.',
+      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace',
+      '--settings', JSON.stringify({ permissions: { allow: [
+        'read_file(/workspace/**)',
+        'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
+        'command(git status)', 'command(git diff)',
+        'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
+      ] } }),
+      '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 

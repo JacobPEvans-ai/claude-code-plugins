@@ -319,20 +319,23 @@ export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?:
   if (!allowed.includes(effort)) throw new Error(`agy ${family} effort must be one of ${allowed.join(', ')}, got ${effort}`)
   if (forbiddenModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
-  const mode = sandbox === 'read-only' ? 'plan' : 'auto'
+  const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
   const workDir = cwd?.startsWith('/') && cwd !== '/' && !cwd.split('/').includes('..') ? cwd.replace(/\/+$/, '') : undefined
-  // Headless plan mode can read the workspace and exact paths named in its brief, with only read-oriented commands.
   const namedReadPaths = workDir ? promptPaths(prompt).flatMap((path) => {
     if (path.startsWith('~') || path.split(/[\\/]/).includes('..') || /[()*?\[\]\n\r\0]/.test(path)) return []
     const absolute = path.startsWith('/') ? path : `${workDir}/${path}`
     return absolute.startsWith('/') ? [`read_file(${absolute})`] : []
   }) : []
-  const settings = sandbox === 'read-only' && workDir ? ['--settings', JSON.stringify({ permissions: { allow: [...new Set([
+  const allowList = workDir ? [...new Set([
       `read_file(${workDir}/**)`,
       ...namedReadPaths,
       'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
       'command(git status)', 'command(git diff)',
-    ])] } })] : []
+      ...(sandbox === 'workspace-write' ? [
+        'command(git add)', 'command(git commit)', 'command(git log)', 'command(git show)', 'command(git restore)',
+      ] : []),
+    ])] : []
+  const settings = workDir ? ['--settings', JSON.stringify({ permissions: { allow: allowList } })] : []
   return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
 }
 
