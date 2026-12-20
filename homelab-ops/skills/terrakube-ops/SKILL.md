@@ -14,12 +14,17 @@ inventory.
 ## Canonical workflow
 
 ```bash
-tofu login <terrakube-hostname>   # once per machine — opens a browser SSO flow
 tofu plan                         # runs remotely; CLI streams the live plan log
 tofu apply                        # same remote workspace, same run
-tofu state list                   # inspect state / outputs afterward
-tofu output
+tofu state pull                   # inspect state and its .outputs afterward
 ```
+
+Authentication:
+
+- **Agents** never run or request a browser `tofu login`. They read a team token from the secret store at call time
+  and export it as `TF_TOKEN_<host>` (dots become `_`, hyphens become `__`); every plan, apply and state read then
+  runs through Terrakube. `tofu output` may not be supported on this route: read outputs from `tofu state pull`.
+- **Human-only**: `tofu login <terrakube-hostname>` once per machine opens a browser SSO flow.
 
 `tofu plan`/`apply` from the CLI and starting a run from the Terrakube web UI
 both drive the same remote executor and the same job log — pick whichever is
@@ -74,8 +79,9 @@ you need it not to.
 
 Rotating whatever secret Terrakube uses to sign its own issued tokens (a
 `PAT_SECRET`/`INTERNAL_SECRET`-style value) invalidates **every** previously
-issued personal access token at once. Plan for a `tofu login` re-auth on
-every machine that touches the platform right after that rotation — it isn't
+issued personal access token at once. Plan for a human `tofu login` re-auth
+(and a fresh agent team token) on every machine that touches the platform
+right after that rotation — it isn't
 a sign anything else is broken.
 
 ## Never judge an apply by its exit code alone
