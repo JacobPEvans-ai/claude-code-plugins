@@ -3,16 +3,9 @@ name: track-followups
 description: "Record triaged follow-up work where it'll be seen: create the item in Vikunja or Zammad (incidents), deduplicating first and reporting the id. Use when session work outlives it or items were triaged elsewhere. Never opens a GitHub issue."
 license: Apache-2.0
 metadata:
-  version: 1.2.0
-  author: dryvist homelab
-  hermes:
-    category: workflow
-    tags:
-      - tracking
-      - followups
-      - triage
-    related_skills:
-      - wrap-up
+  version: "1.2.0"
+  author: "dryvist homelab"
+  hermes: '{"category":"workflow","related_skills":["wrap-up"],"tags":["tracking","followups","triage"]}'
 ---
 
 # Track Follow-Ups
