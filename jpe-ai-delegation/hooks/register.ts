@@ -1008,8 +1008,7 @@ async function retryAfterMs($: Engine, event: RouteEvent): Promise<number | unde
 // A ladder with no answer is refused, never handed to the session. When an executor was cut off at its time limit,
 // the refusal names it and its partial work instead of "nothing ran", so the lead checks that work before re-sending
 // the job; the note above the footer names every executor that was tried, with its reason. When an eligible executor
-// sat out earlier failures, the refusal also names when a retry can work. The route line's reason keeps its existing
-// values.
+// sat out earlier failures, the refusal also names when a retry can work. The route line records the refusal reason.
 async function refuse($: Engine, e: AgentCall, event: RouteEvent, text: string, reason: string): Promise<unknown> {
   const timedOutPrefixes = ['timeout after ', 'no progress for ', 'backstop after ']
   const timedOut = event.fell_through_from.filter((id) => timedOutPrefixes.some((prefix) => event.reasons[id]?.startsWith(prefix)))
@@ -1473,7 +1472,7 @@ async function customAgentDefinition($: Engine, type: string): Promise<AgentDefi
 }
 
 type RouteEvent = {
-  agent_type: string; kind: { value: Kind; source: 'tag' | 'classifier' | 'none' }; local: { alias: string | null; est_tokens: number } | null; eligible: string[]
+  agent_type: string; kind: { value: Kind; source: 'tag' | 'classifier' | 'none' }; needs: Need[]; local: { alias: string | null; est_tokens: number } | null; eligible: string[]
   scores: Record<string, { score: number | null; exhausted: boolean; effective: number | null; used: number | null; line: number | null } | null>; fell_through_from: string[]
   reasons: Record<string, string>
   skipped: Record<string, SkipReason>; jobs: JobRecord[]
@@ -1593,7 +1592,7 @@ const agentType = (e: AgentCall, verified: boolean): string => {
   const type = e.subagent_type ?? 'general-purpose'
   return (verified || isGenericType(e)) && /^[\w:.-]{1,80}$/.test(type) && safePayload(type) ? type : 'unrecognized'
 }
-const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {} })
+const newEvent = (e: AgentCall): RouteEvent => ({ agent_type: agentType(e, false), kind: { value: 'other', source: 'none' }, needs: jobNeeds({ description: e.description, prompt: e.prompt, isolation: e.isolation }).sort(), local: null, eligible: [], scores: {}, fell_through_from: [], reasons: {}, skipped: {}, jobs: [], quota_unknown: {}, quota_source: {} })
 
 // Every exit that stops routing writes its route line too.
 async function stopRoute($: Engine, e: AgentCall, event: RouteEvent, reason: string): Promise<unknown> {
@@ -1626,6 +1625,7 @@ async function routeGuards($: Engine, e: AgentCall, event: RouteEvent): Promise<
   if (call.subagent_type && !isGenericType(call)) {
     try {
       definition = await customAgentDefinition($, call.subagent_type)
+      event.needs = jobNeeds({ description: e.description, prompt: e.prompt, egress: definition?.egress, isolation: e.isolation }).sort()
     } catch (error) {
       const reason = error instanceof Error && error.message === 'invalid MCP server configuration'
         ? 'custom agent MCP server configuration is invalid'
@@ -1750,8 +1750,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
   // Every quota executor in the table is reported, so the event shows why an ineligible row's quota is unknown too.
   const quota = await currentQuota($, table)
-  const needs = jobNeeds({ description: original.description, prompt: original.prompt, egress: definition?.egress, isolation: original.isolation })
+  const needs = event.needs
+  const withoutNeeds = eligibleRows(table, Boolean(repo), now, quota.budgets)
   const eligible = eligibleRows(table, Boolean(repo), now, quota.budgets, needs)
+  // Needs cause the refusal only when rows pass every other eligibility check and the needs filter removes all of them.
+  const needsUnavailable = needs.length > 0 && withoutNeeds.rows.length > 0 && eligible.rows.length === 0
   const { skipped } = eligible
   const simple = simpleTask(e.description, e.prompt)
   const needsMcp = Boolean(definition?.mcpServers || definition?.tools?.some((tool) => tool.startsWith('mcp__')))
@@ -1923,6 +1926,10 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   }
   if (answer !== undefined) return answer
   // No executor took the task and no Claude rung remains: refuse instead of handing the spawn to the session.
+  if (needsUnavailable) {
+    const reason = `no executor offers needs: ${needs.join(', ')}`
+    return refuse($, e, event, reason, reason)
+  }
   if (needsMcp) return refuse($, e, event, MCP_NO_EXECUTOR, MCP_NO_EXECUTOR)
   return refuse($, e, event, NO_EXECUTOR, NO_EXECUTOR_REASON)
 }
