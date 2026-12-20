@@ -5,15 +5,7 @@ license: Apache-2.0
 metadata:
   version: 1.0.0
   author: dryvist homelab
-  hermes:
-    category: research
-    tags:
-      - search
-      - github
-      - prior-art
-      - code-reuse
-    related_skills:
-      - native-first
+  hermes: '{"category":"research","related_skills":["native-first"],"tags":["search","github","prior-art","code-reuse"]}'
 ---
 
 # GitHub Code Search (grep.app)
