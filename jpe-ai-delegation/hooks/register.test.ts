@@ -1835,16 +1835,21 @@ describe('network work', () => {
   const call = { description: '[class: standard] [needs: network]', prompt: 'Merge the green PRs.' }
   test('a network spawn is refused when no executor offers open-web access', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent(call))).toBe(`FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`)
+    expect(text(await w.agent(call))).toBe('FAIL | router | no executor offers needs: web\n\n[routing stopped]')
     expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: [] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'no executor offers needs: web', needs: ['web'], eligible: [] })
     expect([...w.calls.map((item) => item.argv), ...w.spawned].some((argv) => argv[0] === 'claude')).toBe(false)
+  })
+  test('a task without a needs tag records an empty needs list', async () => {
+    const w = world({ quota: 1, sandboxAvailable: false })
+    await w.agent({ description: '[class: standard]', prompt: 'Summarize the change.' })
+    expect(routeEvents(w).at(-1)).toMatchObject({ needs: [] })
   })
   test('a custom agent declaring network egress is refused when no executor offers it', async () => {
     const w = world({ env: gateways, definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
     const spawn = { subagent_type: 'gh-ops', description: '[class: standard]', prompt: 'Merge the green PRs.' }
-    expect(text(await w.agent(spawn))).toBe(`FAIL | router | ${NO_EXECUTOR}\n\n[routing stopped]`)
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, eligible: [] })
+    expect(text(await w.agent(spawn))).toBe('FAIL | router | no executor offers needs: web\n\n[routing stopped]')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'no executor offers needs: web', needs: ['web'], eligible: [] })
     expect(w.nextCalls).toEqual([])
   })
   test('an unknown egress value fails the definition closed', async () => {

@@ -139,8 +139,8 @@ The permission judge uses the on-host `medium` alias through the same local chat
 spend Codex quota. `[class: text]` spawns go to the local rung; `[class: simple]` starts trusted local coding. Supply all
 required text in the prompt. Work needing repository access, edits, tests or other tools continues to a tool-capable
 executor. Coding tags, custom agents, `Explore`, `Plan` and isolated tasks never take the local rung. The hook
-classifies untagged spawns on the on-host `small` alias; each `route` line records `kind` as `text`, `code` or `other`
-and its `source` as `tag`, `classifier` or `none`.
+classifies untagged spawns on the on-host `small` alias; each `route` line records its sorted parsed `needs` list,
+`kind` as `text`, `code` or `other`, and `source` as `tag`, `classifier` or `none`.
 
 Run `agent-route <code|private|simple|other>` from the plugin root to inspect a
 route. `code` means public coding, `private` means trusted coding, and `simple`
