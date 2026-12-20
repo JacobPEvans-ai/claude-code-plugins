@@ -425,8 +425,8 @@ function world(w: World = {}) {
       }
     },
     // The Agent hook's catch handler, called as the engine calls it for a hook it dropped.
-    dropped: (error: { kind: 'throw' | 'timeout'; message?: string }) => handlers.get('tool.call')!.caught!($, { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.' }, Object.assign(async () => ({}), { error })),
-    agent: (e: Record<string, unknown> = {}) => invoke('tool.call', { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.', ...e }),
+    dropped: (error: { kind: 'throw' | 'timeout'; message?: string }) => handlers.get('tool.run')!.caught!($, { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.' }, Object.assign(async () => ({}), { error })),
+    agent: (e: Record<string, unknown> = {}) => invoke('tool.run', { tool: 'Agent', description: '[class: standard]', prompt: 'Implement the change.', ...e }),
   }
 }
 const text = (r: any): string => r.result.content[0].text
@@ -444,6 +444,18 @@ const NO_EXECUTOR_AFTER_ERROR_REASON = 'no executor answered after error (Claude
 const MCP_NO_EXECUTOR = 'agent needs its MCP servers; no executor supports them'
 const TRACKER_MCP_SERVERS = 'mcpServers:\n  - tracker: { type: stdio, command: /usr/bin/tracker }'
 const CLAUDE_SUBAGENT_DENY = 'Claude subagents are disabled by operator order; delegate through a non-Claude executor'
+
+test('registers the Agent router at tool.run, not tool.call', () => {
+  const registrations: { event: string; selector?: unknown }[] = []
+  const on = (event: string, ...args: unknown[]) => {
+    const selector = args[0]
+    registrations.push({ event, ...(typeof selector === 'object' && selector !== null ? { selector } : {}) })
+    return { catch: () => undefined }
+  }
+  register(on as never)
+  expect(registrations).not.toContainEqual({ event: 'tool.call', selector: { tool: 'Agent' } })
+  expect(registrations).toContainEqual({ event: 'tool.run', selector: { tool: 'Agent' } })
+})
 const AGY_LADDER = 'agy: not installed'
 const errorRefusedText = (cause: string) => `FAIL | router | ${NO_EXECUTOR} (error: ${cause})\n\n[routing stopped]`
 const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}]\n\n[routing stopped]`
@@ -3959,7 +3971,7 @@ describe('route telemetry failures', () => {
       },
     }
     const w = world()
-    expect(text(await w.invoke('tool.call', call))).toContain('payload contains prohibited content')
+    expect(text(await w.invoke('tool.run', call))).toContain('payload contains prohibited content')
     expect(w.nextCalls).toHaveLength(0)
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'payload contains prohibited content' })
   })
@@ -3972,7 +3984,7 @@ describe('route telemetry failures', () => {
       },
     }
     const w = world()
-    expect(text(await w.invoke('tool.call', call))).toContain('routing failed closed (error: model read failed)')
+    expect(text(await w.invoke('tool.run', call))).toContain('routing failed closed (error: model read failed)')
     expect(w.nextCalls).toHaveLength(0)
   })
   test('a rejected clock never turns a stop into a rejection, and the route line is still written', async () => {
