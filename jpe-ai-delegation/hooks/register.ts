@@ -1222,11 +1222,23 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
   const binary = row.id === 'opencode-local' ? 'opencode' : 'qwen'
   const path = await childPath($)
   let routerKey: string | undefined
+  let keyCommand: string[] = []
+  const childEnv: Record<string, string> = { PATH: path }
   try {
     const available = await $.process.run(['which', binary], { timeoutMs: 5_000, env: { PATH: path } })
     if (available.exitCode !== 0) return { reason: 'not installed', notInstalled: true }
     routerKey = await $.env.get('AI_LOCAL_CLI_ROUTER_KEY')
-    if (!routerKey) return { reason: 'router key not configured', notInstalled: true }
+    if (routerKey) childEnv.AI_LOCAL_CLI_ROUTER_KEY = routerKey
+    else {
+      keyCommand = ((await $.env.get('AI_LOCAL_CLI_KEY_COMMAND')) ?? '').split(/\s+/).filter(Boolean)
+      if (!keyCommand.length) return { reason: 'router key not configured', notInstalled: true }
+      const keyCommandAvailable = await $.process.run(['which', keyCommand[0]!], { timeoutMs: 5_000, env: { PATH: path } })
+      if (keyCommandAvailable.exitCode !== 0) return { reason: 'key command not installed', notInstalled: true }
+      for (const name of ['HOME', 'USER', 'LOGNAME', 'TMPDIR']) {
+        const value = await $.env.get(name)
+        if (value !== undefined) childEnv[name] = value
+      }
+    }
   } catch {
     return { reason: 'not installed', notInstalled: true }
   }
@@ -1249,7 +1261,8 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
     }
     argv = ['qwen', promptFlag, e.prompt, ...(sandboxFlag ? ['--sandbox'] : []), ...approvalArgs]
   }
-  const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
+  const commandArgv = [...keyCommand, ...argv]
+  const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...commandArgv] : commandArgv
   let startedMs: number | null = null
   let end: AttemptEnd = 'failed'
   let reason: string | undefined
@@ -1258,11 +1271,11 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
   try {
     startedMs = await clockNow($)
     runId = childRunId(row.id, startedMs)
-    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path, AI_LOCAL_CLI_ROUTER_KEY: routerKey }, CHILD_START_MS, { runId, executor: row.id, workDir: cwd ?? await $.session.cwd() },
+    const r = await runChild($, childArgv, '', timeoutMs, childEnv, CHILD_START_MS, { runId, executor: row.id, workDir: cwd ?? await $.session.cwd() },
       (firstEventMs) => logChildStarted($, row.id, firstEventMs, undefined, runId!))
     exitCode = r.exitCode
-    if (r.signal) { reason = signalReason(r.signal, r.stderr); return { reason } }
-    if (r.exitCode !== 0) { reason = exitReason(r.exitCode, r.stderr); return { reason } }
+    if (r.signal) { reason = signalReason(r.signal, keyCommand.length ? '' : r.stderr); return { reason } }
+    if (r.exitCode !== 0) { reason = exitReason(r.exitCode, keyCommand.length ? '' : r.stderr); return { reason } }
     const answer = r.stdout.trim()
     if (!answer) { reason = 'empty response'; return { reason } }
     end = 'ok'
@@ -1272,7 +1285,7 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
     else if (errText(error) === 'stalled') { end = 'stalled'; reason = `no progress for ${CHECKIN_INTERVAL_MS * 3 / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}` }
     else if (errText(error) === 'backstop') { end = 'backstop'; reason = `backstop after ${CHILD_BACKSTOP_MS / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}` }
     else if (isTimeout(error)) { end = 'timeout'; reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd()))); return { reason } }
-    reason ??= boundedReason(errText(error))
+    reason ??= keyCommand.length ? 'local CLI failed' : boundedReason(errText(error))
     return { reason }
   } finally {
     await logExecutorOutcome($, row.id, end, startedMs, { tier: row.model, job_id: e.backgroundJob, reason, exitCode, run_id: runId })

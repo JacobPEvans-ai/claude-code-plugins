@@ -56,7 +56,7 @@ when routing stops:
    Qwen Code. Private coding tries Codex, agy, then local Qwen Code. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for
    `[class: simple]`, `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
    Clean, pushed repos use the homelab job with `--profile trusted-local`; dirty or unpushed Mac paths run `qwen` or
-   `opencode` locally only with `AI_LOCAL_CLI_ROUTER_KEY`.
+   `opencode` locally with `AI_LOCAL_CLI_ROUTER_KEY`, or through the host's `AI_LOCAL_CLI_KEY_COMMAND` when the key is unset.
 
    A row runs only if it meets all job needs. Absolute local paths and worktrees require a local workspace, which public
    sandboxes lack. `[needs: network]` with `[repo: owner/repository]` requires repo egress: a Codex row with an operator
