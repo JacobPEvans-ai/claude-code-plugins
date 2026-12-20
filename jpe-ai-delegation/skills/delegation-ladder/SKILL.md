@@ -18,7 +18,7 @@ does not restate it. It explains hook behavior, task tags and result checks. Sha
 - Codex qualifies only with a usable quota reading below 100% used; `codex-quota` refusals or unknown readings do not qualify.
 - Complicated bulk and mandatory auth, secrets, router, memory and cluster topics use `[class: bulk-complex]`.
 - Public sandboxes accept only obvious, definitely non-sensitive coding in public repos and return a ready PR. Leak-scan before merge. Never auto-merge.
-- Antigravity (`agy`) runs Hydrogen at `medium` (`--model gemini-4-hydrogen-medium --effort medium`), below Codex and all subscriptions wherever Codex qualifies.
+- Antigravity (`agy`) runs `gemini-helium-high` without an effort flag, below Codex and all subscriptions wherever Codex qualifies.
 
 The hook ranks eligible executors at call time. `agent-route` does not read quota; it reports a route from the hook's ladder data.
 
@@ -168,12 +168,12 @@ Non-interactive call, checked with `agy --help`:
 
 ```sh
 agy -p="Read <brief-file> and review the diff it names. Reply with findings only, one per line: SEVERITY | file:line | issue." \
-  --add-dir <dir-holding-brief-and-diff> --model gemini-4-hydrogen-medium --effort medium --mode plan --output-format text
+  --add-dir <dir-holding-brief-and-diff> --model gemini-helium-high --mode plan --output-format text
 ```
 
 - `-p` takes its prompt as a value. It does not read stdin, so put the paths to
   the brief and diff inside the prompt, and pass their directory with `--add-dir`.
-- Pass `--model gemini-4-hydrogen-medium --effort medium` explicitly. `agy models`
+- Pass `--model gemini-helium-high` explicitly and omit an effort flag. `agy models`
   also lists Claude models, which this policy forbids here.
 - `--mode plan` is the flag agy documents for plan mode. Its help does not say it
   blocks writes, so the brief must also say not to edit.

@@ -95,7 +95,7 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh. Antigravity (agy) runs gemini-helium-high without an effort flag. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -644,7 +644,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   return { reason: reason ?? boundedReason(why) }
 }
 
-// One headless Antigravity (`agy`) run on Hydrogen at medium effort.
+// One headless Antigravity (`agy`) run.
 async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: string, timeoutMs: number, cwd?: string, job?: string): Promise<ChildAttempt> {
   const path = await childPath($)
   try {
@@ -921,8 +921,8 @@ async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: Ag
   if (cwd) detail += `, worktree ${cwd}`
   const child = await runAgy($, agyRoute, sandbox, e.prompt, limit, cwd, e.backgroundJob)
   if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.notInstalled ? { notInstalled: true } : {}) }
-  await logDecision($, `route: ${route} -> agy ${agyRoute.family} ${agyRoute.effort} (${sandbox})`)
-  return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family} ${agyRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+  await logDecision($, `route: ${route} -> agy ${agyRoute.family} (${sandbox})`)
+  return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
 
 // The one sandbox decision both subscription rungs share: advisory classes, Explore and Plan types, a read-only custom

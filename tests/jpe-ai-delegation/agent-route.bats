@@ -130,7 +130,7 @@ STUB
   run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_AGY_AVAILABLE=yes agent-route private --command
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = 'Antigravity' ]
-  [ "${lines[1]}" = "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'" ]
+  [ "${lines[1]}" = "agy --model gemini-helium-high --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'" ]
 
   run env AGENT_ROUTE_CODEX_QUOTA=exhausted agent-route private --command
   [ "$status" -eq 0 ]
