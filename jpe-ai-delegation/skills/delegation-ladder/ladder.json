@@ -12,6 +12,10 @@
           "gate": "sandbox"
         },
         {
+          "name": "ZCode",
+          "gate": "sandbox"
+        },
+        {
           "name": "OpenCode Go",
           "gate": "sandbox"
         },

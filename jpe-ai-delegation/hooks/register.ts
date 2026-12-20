@@ -95,7 +95,7 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex runs Luna at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag network work [needs: network] and name [repo: owner/repository] when it must ship. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex runs Luna at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag network work [needs: network] and name [repo: owner/repository] when it must ship. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -1295,6 +1295,7 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
 const SANDBOX_NAMES: Record<string, string> = {
   'qwen-code-qwencloud': 'Qwen Code Qwen Cloud sandbox',
   'opencode-qwencloud': 'OpenCode Qwen Cloud sandbox',
+  zcode: 'ZCode sandbox',
   'opencode-go': 'OpenCode Go sandbox',
   'cursor-agent': 'Cursor sandbox',
   'qwen-code-local': 'trusted local Qwen Code',
