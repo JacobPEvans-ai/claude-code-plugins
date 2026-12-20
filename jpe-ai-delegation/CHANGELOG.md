@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.5...jpe-ai-delegation-v1.49.6) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** record parsed needs on every route line ([#1070](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1070)) ([6746b27](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/6746b272b3d78593c5032c452363c9aa8dc03bda))
+
 ## [1.49.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.4...jpe-ai-delegation-v1.49.5) (2026-12-20)
 
 
