@@ -48,7 +48,9 @@ when routing stops:
 1. **Eligibility.** On-host aliases, Codex, agy and trusted local rows may see private work. Qwen Code Qwen Cloud
    (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), OpenCode Go
    (`--tool opencode`) and Cursor (`--tool cursor-agent`) accept only non-sensitive `[task: code]` in a verified public
-   repo. The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
+   repo. Repository visibility verdicts, public or private, cache for one hour; API errors are never cached. Cache data
+   is in plugin data or `~/.claude/ai-delegation-visibility.json`.
+   The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
    name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
    Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy, then local
    Qwen Code. Private coding tries Codex, agy, then local Qwen Code. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for
@@ -61,8 +63,10 @@ when routing stops:
    ship launcher or a public sandbox for a public repo. `[needs: network]` alone requires open-web access; no executor
    offers it, so the spawn is refused. A shipping Codex worker starts empty, clones the tagged repo, commits through the
    GitHub API (signed), and opens a draft PR; it never sees the caller's checkout, so push a local branch first.
-   Codex and agy use event mode: no event in 60 seconds means `no_start`; 5 quiet minutes means `stalled` and falls
-   through. Each start logs `started`.
+   For an existing PR branch, name an existing worktree or use worktree isolation; sandbox jobs clone the default branch,
+   so their brief must tell them to fetch the PR branch. Routed CLI children use event mode: no first event within 60
+   seconds means `no_start`; check-ins every five minutes track output, Codex session records and worktree state, and
+   three empty checks mean `stalled` before the four-hour backstop. Each start logs `started`.
 2. **Local.** Generic, non-isolated, non-code `[class: text]` work goes to on-host `small`, or `local-only` for a larger
    prompt. Generic spawns lacking a recognized class or `[task: code]` tag are classified once by `small`: `text` takes
    this rung, `code` enables sandboxes, and `other` leaves routing unchanged. Recognized tags override classification;
@@ -96,8 +100,9 @@ when routing stops:
    tools; unset enables every table row's tool. Each `route` lists skipped rows with reason `ineligible`, `exhausted`,
    `expired`, `not_installed`, `failed`, `recent_failures`, `budget_unknown` or `budget_spent`.
 4. Executor failure, empty answer or unknown quota falls through. If none answers, refuse with
-   `no non-Claude executor answered; nothing ran` and route reason `stopped`. On timeout, name each timed-out executor
-   in `no non-Claude executor answered; <executor> timed out and may have left partial work`, and include uncommitted
+   `no non-Claude executor answered; nothing ran` and route reason `stopped`. When a child times out, stalls, or reaches
+   the backstop, name each executor in
+   `no non-Claude executor answered; <executor> timed out and may have left partial work`, and include uncommitted
    paths from `git status --porcelain` in its work directory for the lead to inspect before retrying. A skipped
    `recent_failures` executor adds `Retry after <time>.` (earliest cooldown end, ISO 8601 UTC) and `retry_after_ms` to
    the route. If earlier executors ran, put `[fell through: <executor>: <reason>; ...]` immediately above the result

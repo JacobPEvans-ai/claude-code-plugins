@@ -243,10 +243,13 @@ export function newestModel(cacheText: string, family: string): string | undefin
   return found[0]?.slug
 }
 
-// The wall-clock limit of one routed child on the detached path, sized for a long coding run.
+// The default wait bound for a queued route; streamed CLI children use the four-hour backstop.
 export const ROUTED_CHILD_TIMEOUT_MS = 3_600_000
 export const CHILD_START_MS = 60_000
-export const CHILD_STALL_MS = 300_000
+export const CHECKIN_INTERVAL_MS = 300_000
+export const CHILD_LONG_RUN_MS = 3_600_000
+export const CHILD_BACKSTOP_MS = 14_400_000
+export const CHILD_TERM_GRACE_MS = 10_000
 // The engine fails a `tool.call` hook once its `$` calls have held it this long in all. Its types state the figure in
 // prose only, so it is written here once and every foreground limit derives from it.
 export const ENGINE_TOOL_CALL_LIMIT_MS = 1_200_000
@@ -493,16 +496,16 @@ export function jobHistory(lines: readonly string[], nowMs: number): { pending: 
   }
   return { pending: placed.filter((p) => !outcomes.has(p.job)).reverse().slice(0, 5), outcomes: [...outcomes.values()] }
 }
-// 'no_start' and 'stalled' mark stream bounds and count as executor failures. 'task_failed': the task stopped at its
+// 'no_start', 'stalled' and 'backstop' mark stream bounds and count as executor failures. 'task_failed': the task stopped at its
 // turn limit; it says nothing about executor health. 'cancelled': a child an
 // outside signal stopped (the session was restarted, say); like 'task_failed' it is no executor fault.
-export type AttemptEnd = 'ok' | 'failed' | 'timeout' | 'no_start' | 'stalled' | 'task_failed' | 'cancelled'
+export type AttemptEnd = 'ok' | 'failed' | 'timeout' | 'no_start' | 'stalled' | 'backstop' | 'task_failed' | 'cancelled'
 export type AttemptOutcome = { executor: Executor; end: AttemptEnd; ts_ms: number; ended_ms: number }
 export type LaunchOutcome = 'started' | 'ok' | 'rate_limited' | 'quota_exhausted' | 'refused' | 'timeout' | 'failed' | 'stopped'
 export type LaunchOutcomeDetails = { httpStatus?: number; exitCode?: number; reason?: string; quotaExhausted?: boolean; refused?: boolean; timedOut?: boolean }
 
 export function launchOutcome(end: AttemptEnd, details: LaunchOutcomeDetails = {}): LaunchOutcome {
-  if (details.timedOut || end === 'timeout' || end === 'no_start' || end === 'stalled') return 'timeout'
+  if (details.timedOut || end === 'timeout' || end === 'no_start' || end === 'stalled' || end === 'backstop') return 'timeout'
   const reason = details.reason ?? ''
   const providerReason = reason.replace(/^exit -?\d+(?::\s*|\s*)/, '')
   if (details.httpStatus === 429 || /\b429\b|rate[-_ ]?limit(?:[-_ ]?(?:exceeded|ed|ing))?|too many requests/i.test(providerReason)) return 'rate_limited'
@@ -546,9 +549,9 @@ export function launchEvent(fields: { ts: number; executor: string; tier?: strin
   return JSON.stringify({ event: 'agent_launch', ts, source: 'hook', executor: fields.executor || 'none', tier: fields.tier ?? '', job_id: fields.job_id ?? '', phase: fields.phase, outcome: fields.outcome, reason: redactLaunchReason(fields.reason ?? '') })
 }
 
-const ATTEMPT_ENDS: readonly AttemptEnd[] = ['ok', 'failed', 'timeout', 'no_start', 'stalled', 'task_failed', 'cancelled']
+const ATTEMPT_ENDS: readonly AttemptEnd[] = ['ok', 'failed', 'timeout', 'no_start', 'stalled', 'backstop', 'task_failed', 'cancelled']
 // The end of one child CLI run. The hook's total limit is `timeout`; an outside signal is `cancelled`; an answer is `ok`;
-// other completed children are `failed`. The stream reader records its start and stall bounds separately.
+// other completed children are `failed`. The stream reader records its start, check-in and backstop bounds separately.
 export function attemptEnd(timedOut: boolean, child: { exitCode?: number; signal?: string | null } | undefined, answered: boolean): AttemptEnd {
   if (timedOut) return 'timeout'
   if (child?.signal) return 'cancelled'
@@ -571,7 +574,7 @@ export function attemptHistory(lines: readonly string[], nowMs: number): Attempt
 // The wall-clock time in milliseconds at which an executor's three-failure cooldown ends, or undefined while it is not
 // cooling down. `cancelled` ends never count: a child an outside signal stopped is no fault of the executor.
 export function attemptCooldownEnd(outcomes: readonly AttemptOutcome[], executor: Executor, nowMs: number): number | undefined {
-  const failures = outcomes.filter((o) => o.executor === executor && (o.end === 'failed' || o.end === 'timeout' || o.end === 'no_start' || o.end === 'stalled') && nowMs - o.ended_ms <= 3_600_000)
+  const failures = outcomes.filter((o) => o.executor === executor && (o.end === 'failed' || o.end === 'timeout' || o.end === 'no_start' || o.end === 'stalled' || o.end === 'backstop') && nowMs - o.ended_ms <= 3_600_000)
   if (failures.length < 3) return undefined
   const newest = failures.reduce((a, b) => a.ended_ms >= b.ended_ms ? a : b)
   if (outcomes.some((o) => o.executor === executor && o.end === 'ok' && o.ended_ms > newest.ended_ms)) return undefined

@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
@@ -26,7 +26,15 @@ type World = {
   childHangsAfterFirst?: boolean | string
   childStartTimeout?: boolean
   childStallTimeout?: boolean
+  childLongRun?: boolean
+  childBackstopTimeout?: boolean
   holdChild?: string[]
+  childSilentAfterStart?: string
+  codexSessionPath?: string
+  codexSessionGrows?: boolean
+  codexSessionMissing?: boolean
+  codexSessionInitiallyMissing?: boolean
+  workdirFileChanges?: boolean
   runThrows?: string[]
   answerByPrompt?: Record<string, string>
   gitStatus?: string
@@ -47,7 +55,7 @@ type World = {
 }
 
 // Exercise the registered hooks with all IO captured; no subprocess or HTTP request escapes the fixture.
-// Only a routed child's limit arms a timer this long.
+// The fake gateway timeout trigger uses this upper bound.
 const LONG_TIMER_MS = 600_000
 
 function world(w: World = {}) {
@@ -77,6 +85,8 @@ function world(w: World = {}) {
   const appended: string[] = []
   const spawned: string[][] = []
   const killed: string[][] = []
+  const signals: { program: string; signal: string }[] = []
+  const cacheWrites: string[] = []
   const logs: string[] = []
   // Live children per program name, its peak, held children awaiting their release, and every armed clock timer.
   const childCounts: Record<string, number> = {}
@@ -88,32 +98,37 @@ function world(w: World = {}) {
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
+  let codexSessionSearches = 0
   let clockNow = w.now ?? 1_000_000
-  // A hung streamed child arms its own time limit; a child that answers keeps its timer silent.
+  // The fixture can advance a hung child's no-start, check-in or backstop timer; a completing child leaves them pending.
   let hungChild = false
   let hungChildHasFirstPiece = false
-  let childKillElapsedMs = ROUTED_CHILD_TIMEOUT_MS
+  let childLongRunCheckinFired = false
   const fs: Pick<EngineInterface['fs'], 'exists' | 'stat'> = {
     exists: async (path: string) => {
       fsTouches.push(path)
       if (w.fsThrows) throw new Error('read failed')
       if (path === w.readThrows || path === w.readHangs) return true
       if (path.endsWith('/executors.json') || path.endsWith('/retired.json')) return w.files?.[path] !== undefined
-      return path.endsWith('models_cache.json') ? w.cache !== false : w.files?.[path] !== undefined || Boolean(w.definition)
+      return path.endsWith('models_cache.json') ? w.cache !== false : outputFiles.has(path) || w.files?.[path] !== undefined || Boolean(w.definition)
     },
     stat: async (path, options) => {
       fsTouches.push(path)
       fsStats.push({ path, resolve: options?.resolve })
-      const rooted = path === '/workspace' || path.startsWith('/workspace/') ||
+      const sessionPath = path === (w.codexSessionPath ?? '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl')
+      const rooted = sessionPath || path === '/workspace' || path.startsWith('/workspace/') ||
         Object.keys(w.pathGitRoots ?? {}).some((root) => path === root || path.startsWith(`${root.replace(/\/+$/, '')}/`)) ||
         Object.values(w.pathRealpaths ?? {}).some((target) => path === target || path.startsWith(`${target.replace(/\/+$/, '')}/`)) ||
         w.pathKinds?.[path] !== undefined
-      if (w.fsThrows || (w.files?.[path] === undefined && !rooted && path !== w.readThrows && path !== w.readHangs)) throw new Error('metadata read failed')
+      if (w.fsThrows || (w.files?.[path] === undefined && !outputFiles.has(path) && !rooted && path !== w.readThrows && path !== w.readHangs)) throw new Error('metadata read failed')
       const kind = w.quotaFileTypes?.[path] ?? w.pathKinds?.[path] ?? 'file'
+      const sessionElapsed = Math.max(0, clockNow - (w.now ?? 1_000_000))
+      const changingSessionFile = sessionPath && w.codexSessionGrows === true
+      const changingWorkdirFile = w.workdirFileChanges && path === '/workspace/src/dirty.ts'
       return {
         kind: kind === 'directory' ? 'dir' : kind === 'symlink' && options?.resolve === false ? 'other' : 'file',
-        size: new TextEncoder().encode(w.files?.[path] ?? '').byteLength,
-        mtimeMs: 0,
+        size: sessionPath ? (w.codexSessionGrows ? 10 + Math.floor(sessionElapsed / CHECKIN_INTERVAL_MS) : 10) : changingWorkdirFile ? 10 + Math.floor(sessionElapsed / CHECKIN_INTERVAL_MS) : new TextEncoder().encode(outputFiles.get(path) ?? w.files?.[path] ?? '').byteLength,
+        mtimeMs: changingSessionFile || changingWorkdirFile ? clockNow : 0,
         isLink: kind === 'symlink',
       }
     },
@@ -134,10 +149,19 @@ function world(w: World = {}) {
       const entry = { delay, at: clockNow, callback }
       timerCallbacks.push(entry)
       const drop = () => { const at = timerCallbacks.indexOf(entry); if (at !== -1) timerCallbacks.splice(at, 1) }
-      const shortChildTimeout = hungChild && ((w.childStartTimeout && !hungChildHasFirstPiece && delay === CHILD_START_MS) || (w.childStallTimeout && hungChildHasFirstPiece && delay === CHILD_STALL_MS))
-      const firesChildTimeout = shortChildTimeout || (hungChild && !w.childStartTimeout && !w.childStallTimeout && delay > LONG_TIMER_MS)
-      if (firesChildTimeout) { childKillElapsedMs = delay; hungChild = false }
-      if (firesChildTimeout || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
+      const childStart = w.childStartTimeout && hungChild && !hungChildHasFirstPiece && delay === CHILD_START_MS
+      const childCheckin = hungChild && w.childStallTimeout && hungChildHasFirstPiece && delay === CHECKIN_INTERVAL_MS
+      const childLongRunCheckin = w.childLongRun && !childLongRunCheckinFired && delay === CHECKIN_INTERVAL_MS
+      const childBackstop = hungChild && w.childBackstopTimeout && delay === CHILD_BACKSTOP_MS
+      const childSignalGrace = hungChild && delay === 10_000
+      const childTimeout = hungChild && !w.childStartTimeout && !w.childStallTimeout && !w.childBackstopTimeout && delay > LONG_TIMER_MS
+      const firesChildTimer = childStart || childCheckin || childBackstop || childSignalGrace || childTimeout
+      if (firesChildTimer) clockNow += delay
+      if (childLongRunCheckin) {
+        childLongRunCheckinFired = true
+        clockNow += CHILD_LONG_RUN_MS
+      }
+      if (firesChildTimer || childLongRunCheckin || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
       if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback)
       return { cancel() { timeoutCallbacks.delete(delay); drop() } }
     } },
@@ -157,8 +181,32 @@ function world(w: World = {}) {
       calls.push({ argv, stdin: init?.stdin, env: init?.env, timeoutMs: init?.timeoutMs })
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
-      if (argv[0] === 'tee') { if ((w.teeExit ?? 0) === 0) writes.push(init?.stdin ?? ''); return { ...RAN, exitCode: w.teeExit ?? 0 } }
-      if (argv[0] === 'mktemp') return { ...RAN, exitCode: argv[1] === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0, stdout: argv[1] === '-d' ? w.shipDirectory ?? '/tmp/worktree' : `/tmp/final-${++outputFileCount}` }
+      if (argv[0] === 'tee') {
+        if ((w.teeExit ?? 0) === 0) {
+          const target = argv[1] === '-a' ? argv[2] : argv[1]
+          if (target?.endsWith('/.claude/ai-delegation.log')) writes.push(init?.stdin ?? '')
+          else if (target) { outputFiles.set(target, init?.stdin ?? ''); cacheWrites.push(target) }
+        }
+        return { ...RAN, exitCode: w.teeExit ?? 0 }
+      }
+      if (argv[0] === 'mv' && argv[1] === '-f') {
+        const content = outputFiles.get(argv[2])
+        if (content !== undefined) { outputFiles.set(argv[3], content); outputFiles.delete(argv[2]) }
+        return RAN
+      }
+      if (argv[0] === 'mktemp') {
+        const template = argv[1]
+        return { ...RAN, exitCode: template === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0,
+          stdout: template === '-d' ? w.shipDirectory ?? '/tmp/worktree' : template?.endsWith('XXXXXX') ? `${template.slice(0, -6)}fixture-${++outputFileCount}` : `/tmp/final-${++outputFileCount}` }
+      }
+      if (argv[0] === 'find') {
+        if (argv[1]?.endsWith('/.codex/sessions')) {
+          codexSessionSearches++
+          if (w.codexSessionMissing || (w.codexSessionInitiallyMissing && codexSessionSearches === 1)) return { ...RAN, stdout: '' }
+          return { ...RAN, stdout: `${w.codexSessionPath ?? '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl'}\n` }
+        }
+        return { ...RAN, stdout: '' }
+      }
       if (argv[0] === 'realpath') {
         const path = argv[1]
         if (w.unresolvedPaths?.includes(path)) return { ...RAN, exitCode: 1 }
@@ -312,32 +360,45 @@ function world(w: World = {}) {
     const kind = req.argv[0]
     childCounts[kind] = (childCounts[kind] ?? 0) + 1
     childPeaks[kind] = Math.max(childPeaks[kind] ?? 0, childCounts[kind] ?? 0)
-    const markEnd = () => { childCounts[kind] = Math.max((childCounts[kind] ?? 1) - 1, 0) }
+    let childEnded = false
+    const markEnd = () => { if (!childEnded) { childEnded = true; childCounts[kind] = Math.max((childCounts[kind] ?? 1) - 1, 0) } }
     const hangsAfterFirst = w.childHangsAfterFirst === true || w.childHangsAfterFirst === req.argv[0]
     const hung = w.childHangs === true || w.childHangs === req.argv[0] || hangsAfterFirst
+    const held = w.holdChild?.includes(req.argv[0]) === true
+    const emitStart = hangsAfterFirst || (held && w.childSilentAfterStart === req.argv[0])
     if (hung) { hungChild = true; hungChildHasFirstPiece = hangsAfterFirst }
     type ChildResult = { exitCode: number; signal?: string | null; stdout: string; stderr: string }
-    const ran: Promise<ChildResult> = hung ? new Promise<never>(() => {})
-      : w.holdChild?.includes(req.argv[0]) ? new Promise<ChildResult>((resolve) => {
+    let resolveKilled!: (result: ChildResult) => void
+    const killedRun = new Promise<ChildResult>((resolve) => { resolveKilled = resolve })
+    const naturalRun: Promise<ChildResult> = hung ? new Promise<never>(() => {})
+      : held ? new Promise<ChildResult>((resolve) => {
         heldReleases.push({ program: req.argv[0], release: () => {
           const r = $.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as ChildResult
-          markEnd()
+          Promise.resolve(r).then(markEnd)
           resolve(r)
         } })
       })
       : ($.process.run(req.argv, { stdin: req.input, env: req.env, timeoutMs: ROUTED_CHILD_TIMEOUT_MS }) as Promise<ChildResult>).then((r) => { markEnd(); return r })
+    const ran = Promise.race([naturalRun, killedRun])
     const stream = (async function* () {
-      if (hangsAfterFirst) {
+      if (emitStart) {
         const firstEvent = req.argv[0] === 'agy' ? { event: 'init', conversation_id: 'fixture' } : { type: 'thread.started', thread_id: 'fixture' }
         yield { stream: 'stdout', text: `${JSON.stringify(firstEvent)}\n` }
       }
       const r = await ran
-      if (r.stdout) yield { stream: 'stdout', text: r.stdout }
+      if (r.stdout && !(emitStart && w.childSilentAfterStart === req.argv[0])) yield { stream: 'stdout', text: r.stdout }
       if (r.stderr) yield { stream: 'stderr', text: r.stderr }
       return { code: r.exitCode, signal: r.signal ?? null }
     })()
     // defineProperties, not assignment: the runtime's frozen generator prototype makes an assigned `return` throw.
-    return Object.defineProperties(stream, { result: { value: ran.then((r) => ({ code: r.exitCode, signal: r.signal ?? null })) }, return: { value: async () => { killed.push(req.argv); markEnd(); clockNow += childKillElapsedMs; hungChildHasFirstPiece = false; return { done: true, value: undefined } } } })
+    return Object.defineProperties(stream, {
+      result: { value: ran.then((r) => ({ code: r.exitCode, signal: r.signal ?? null })) },
+      kill: { value: (signal: string) => {
+        signals.push({ program: kind, signal })
+        if (signal === 'SIGKILL') { killed.push(req.argv); markEnd(); hungChild = false; hungChildHasFirstPiece = false; resolveKilled({ exitCode: -1, signal, stdout: '', stderr: '' }) }
+      } },
+      return: { value: async () => { killed.push(req.argv); markEnd(); hungChild = false; hungChildHasFirstPiece = false; resolveKilled({ exitCode: -1, signal: 'SIGTERM', stdout: '', stderr: '' }); return { done: true, value: undefined } } },
+    })
   }
   async function invoke(event: string, e: unknown, core: unknown = { result: { content: [{ text: 'core result' }] } }) {
     const handler = handlers.get(event)!
@@ -347,7 +408,7 @@ function world(w: World = {}) {
       return handler.caught($, e, next)
     }
   }
-  return { agentSpawns, submitted, appended, spawned, killed, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
+  return { agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -427,6 +488,7 @@ describe('launch events', () => {
       ['timeout', 'timeout'],
       ['no_start', 'timeout'],
       ['stalled', 'timeout'],
+      ['backstop', 'timeout'],
       ['task_failed', 'failed'],
       ['cancelled', 'failed'],
     ] as const
@@ -1356,6 +1418,27 @@ describe('capped ladder', () => {
     expect(w.fetches.map((f) => f.url)).toEqual(['https://api.github.com/repos/owner/project', 'http://localhost:8000/v1/chat/completions', 'https://api.github.com/repos/owner/project/pulls/12'])
     expect(w.nextCalls).toEqual([])
   })
+  test('a fresh public visibility cache skips GitHub and visibility API errors are not cached', async () => {
+    const cachePath = '/home/test/.claude/ai-delegation-visibility.json'
+    const cached = world({ quota: 1, env: gateways, files: { [cachePath]: JSON.stringify({ 'owner/project': { verdict: 'public', checked_ms: 1_000_000 } }) } })
+    expect(text(await cached.agent(coding))).toContain('[routed: Qwen Code Qwen Cloud sandbox;')
+    expect(cached.fetches.some((fetch) => fetch.url === 'https://api.github.com/repos/owner/project')).toBe(false)
+
+    const failed = world({ quota: 1, env: gateways, githubError: true })
+    await failed.agent(coding)
+    expect(failed.cacheWrites).toEqual([])
+    expect(failed.calls.some((call) => call.argv[0] === 'mv' && call.argv[3] === cachePath)).toBe(false)
+  })
+  test('a relative plugin data path uses the HOME visibility cache fallback', async () => {
+    const cachePath = '/home/test/.claude/ai-delegation-visibility.json'
+    const w = world({ quota: 1, env: { ...gateways, CLAUDE_PLUGIN_DATA: 'plugin-data' }, files: {
+      [cachePath]: JSON.stringify({ 'owner/project': { verdict: 'public', checked_ms: 1_000_000 } }),
+    } })
+    await w.agent(coding)
+
+    expect(w.fetches.some((fetch) => fetch.url === 'https://api.github.com/repos/owner/project')).toBe(false)
+    expect([...w.fsTouches, ...w.cacheWrites, ...w.calls.flatMap((call) => call.argv)].some((path) => path.startsWith('plugin-data/'))).toBe(false)
+  })
   test('AGENT_ROUTE_SANDBOX_TOOLS can select the Qwen Code Cloud row', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'qwen-code-qwencloud' } })
     expect(text(await w.agent(coding))).toContain('[routed: Qwen Code Qwen Cloud sandbox;')
@@ -1581,20 +1664,20 @@ describe('background spawns', () => {
   const HOUR = 3_600_000
   const MIN = 60_000
   const NOW = 100 * HOUR + 10 * MIN
-  const T1 = NOW + ROUTED_CHILD_TIMEOUT_MS
+  const T1 = NOW + 15 * MIN + 10_000
   const attemptOutcome = (executor: string, ended_ms: number) => ({ ts_ms: ended_ms, event: 'outcome', executor, end: 'failed', ended_ms })
   const waitingLines = (w: ReturnType<typeof world>) => routeEvents(w).filter((line) => line.event === 'waiting')
   const coolingTail = [
     attemptOutcome('agy', T1 - 30 * MIN), attemptOutcome('agy', T1 - 25 * MIN), attemptOutcome('agy', T1 - 20 * MIN),
   ]
   const deep = { description: '[class: deep]', prompt: `Inspect the repository architecture and report. ${'a'.repeat(200_000)}` }
-  const codexTimeoutReason = 'timeout after 60 min ; uncommitted: none'
+  const codexStallReason = 'no progress for 15 min ; uncommitted: none'
 
   test('a background route waits out one cooling row and its second pass delivers the answer', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
+    const w = world({ now: NOW, env: gateways, childHangsAfterFirst: 'codex', childStallTimeout: true, agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
     expect(text(await w.agent({ ...deep, run_in_background: true }))).toContain('Started background job bg-')
     await settle()
-    // The first row timed out; the cooling Antigravity row sat out, so the route waits for its cooldown end.
+    // The first row stalled; the cooling Antigravity row sat out, so the route waits for its cooldown end.
     expect(waitingLines(w)).toEqual([{ ts_ms: T1, event: 'waiting', executor: 'agy', until: T1 + 10 * MIN }])
     expect(w.appended).toEqual([])
     expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
@@ -1605,7 +1688,7 @@ describe('background spawns', () => {
     expect(w.appended[0]).toContain('[routed: agy hydrogen medium')
     expect(w.submitted).toHaveLength(1)
     expect(w.submitted[0]).toMatch(wake)
-    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'agy', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex'], reasons: { codex: codexTimeoutReason } })
+    expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'agy', reason: 'highest-ranked eligible executor that answered', fell_through_from: ['codex'], reasons: { codex: codexStallReason } })
   })
 
   test('a recent sandbox failure ends the background route without waiting for a cooldown', async () => {
@@ -1625,14 +1708,15 @@ describe('background spawns', () => {
   })
 
   test('a background route waits only once and is refused when the second pass also fails', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: '', logTail: coolingTail })
+    const w = world({ now: NOW, env: gateways, childHangsAfterFirst: 'codex', childStallTimeout: true, agyAvailable: true, agyAnswer: '', logTail: coolingTail })
     await w.agent({ ...deep, run_in_background: true })
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
     w.advanceTo(T1 + 10 * MIN)
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
-    expect(w.appended[0]).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+    expect(w.appended[0]).toContain('FAIL | router | no non-Claude executor answered; codex timed out and may have left partial work')
+    expect(w.appended[0]).toContain('[fell through: codex: no progress for 15 min ; uncommitted: none; agy: agy returned status SUCCESS with an empty response]')
     expect(w.submitted).toHaveLength(1)
     expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON })
   })
@@ -1652,7 +1736,7 @@ describe('background spawns', () => {
   })
 
   test('the cooldown wait holds no child', async () => {
-    const w = world({ now: NOW, env: gateways, childHangs: 'codex', agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
+    const w = world({ now: NOW, env: gateways, childHangsAfterFirst: 'codex', childStallTimeout: true, agyAvailable: true, agyAnswer: 'deep answer', logTail: coolingTail })
     await w.agent({ ...deep, run_in_background: true })
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
@@ -2501,7 +2585,10 @@ describe('quota from the metrics store', () => {
   test('a non-empty token file uses declared filesystem methods and sends a trimmed bearer header on the quota GET only', async () => {
     const w = world({ env: { ...gateways, AGENT_QUOTA_TOKEN_FILE: TOKEN_FILE }, files: { [TOKEN_FILE]: `  ${SECRET}\n` } })
     await w.agent(coding)
-    expect(w.fsStats).toEqual([{ path: TOKEN_FILE, resolve: false }])
+    expect(w.fsStats).toEqual([
+      { path: TOKEN_FILE, resolve: false },
+      { path: '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl', resolve: undefined },
+    ])
     expect(w.quotaHeaders).toEqual([{ accept: 'application/json', Authorization: `Bearer ${SECRET}` }])
     expect(w.allFetches.length).toBeGreaterThan(1)
     expect(tokenSightings(w)).toBe(1)
@@ -2834,12 +2921,94 @@ describe('routed Codex child', () => {
     expect(routeEvents(w).at(-1).reasons.codex).toBe('no start within 60 s')
   })
 
-  test('a Codex child that emits once and then goes silent is killed as stalled and routing tries agy', async () => {
+  test('a silent Codex child survives three session-record check-ins and completes', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionGrows: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    for (let minute = 5; minute <= 20; minute += 5) {
+      w.advanceTo(1_000_000 + minute * 60_000)
+      await settle()
+    }
+    w.releaseChild('codex')
+    await settle()
+    expect(w.appended[0]).toContain('[routed: codex')
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins).toHaveLength(4)
+    expect(checkins.every((line) => line.progress === true && line.evidence.includes('session_record'))).toBe(true)
+    const started = routeEvents(w).find((line) => line.event === 'started' && line.executor === 'codex')
+    const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.executor === 'codex')
+    expect(started?.run_id).toBe(checkins[0]?.run_id)
+    expect(outcome?.run_id).toBe(started?.run_id)
+  })
+
+  test('a progressing Codex child logs one long-run event and completes', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionGrows: true, childLongRun: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    await settle()
+    w.releaseChild('codex')
+    await settle()
+    const events = routeEvents(w)
+    const started = events.find((line) => line.event === 'started' && line.executor === 'codex')
+    const checkins = events.filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    const longRuns = events.filter((line) => line.event === 'long_run' && line.executor === 'codex')
+    expect(checkins).toHaveLength(1)
+    expect(checkins[0]).toMatchObject({ progress: true, evidence: ['session_record'] })
+    expect(longRuns).toHaveLength(1)
+    expect(typeof started?.run_id).toBe('string')
+    expect(longRuns[0]).toMatchObject({ executor: 'codex', run_id: started?.run_id })
+    expect(longRuns[0].elapsed_ms).toBeGreaterThanOrEqual(CHILD_LONG_RUN_MS)
+    expect(events.some((line) => line.event === 'outcome' && line.executor === 'codex' && line.end === 'ok')).toBe(true)
+    expect(events.some((line) => line.event === 'outcome' && line.executor === 'codex' && ['stalled', 'backstop'].includes(line.end))).toBe(false)
+  })
+
+  test('a silent Codex child with a changing dirty file survives three check-ins and completes', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionMissing: true, gitStatus: ' M src/dirty.ts\n', workdirFileChanges: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    for (const minute of [5, 10, 15]) {
+      w.advanceTo(1_000_000 + minute * 60_000)
+      await settle()
+    }
+    w.releaseChild('codex')
+    await settle()
+    expect(w.appended[0]).toContain('[routed: codex')
+    expect(w.killed).toEqual([])
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins).toHaveLength(3)
+    expect(checkins.every((line) => line.progress === true && line.evidence.includes('workdir'))).toBe(true)
+  })
+
+  test('a Codex session record that appears after thread.started is tracked from its first check-in', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionInitiallyMissing: true, codexSessionGrows: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    for (const minute of [5, 10, 15]) {
+      w.advanceTo(1_000_000 + minute * 60_000)
+      await settle()
+    }
+    w.releaseChild('codex')
+    await settle()
+    expect(w.appended[0]).toContain('[routed: codex')
+    expect(w.killed).toEqual([])
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins).toHaveLength(3)
+    expect(checkins.map((line) => line.evidence)).toEqual([[], ['session_record'], ['session_record']])
+  })
+
+  test('a Codex child with three empty check-ins is killed as stalled and routing tries agy', async () => {
     const w = world({ childHangsAfterFirst: 'codex', childStallTimeout: true, agyAvailable: true, agyAnswer: 'agy after stall' })
-    expect(text(await w.agent())).toContain('[routed: agy hydrogen medium')
+    expect(await detached(w)).toContain('[routed: agy hydrogen medium')
     expect(w.killed.map((argv) => argv[0])).toEqual(['codex'])
     expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'stalled'], ['agy', 'ok']])
-    expect(routeEvents(w).at(-1).reasons.codex).toBe('no output for 5 min')
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins.map((line) => [line.progress, line.empty_checks, line.evidence])).toEqual([[false, 1, []], [false, 2, []], [false, 3, []]])
+    expect(w.signals.filter((entry) => entry.program === 'codex').map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL'])
+    expect(routeEvents(w).at(-1).reasons.codex).toBe('no progress for 15 min ; uncommitted: none')
   })
 
   test('a healthy Codex background run logs its first streamed event and job', async () => {
@@ -2973,22 +3142,23 @@ describe('routed Codex child', () => {
     // Codex answers without starting another child process.
     expect(w.spawned.map((argv) => argv[0])).toEqual(['codex'])
   })
-  test('a child still running at the long-run bound is killed and routing goes on', async () => {
-    const w = world({ childHangs: true })
+  test('a child still running at the four-hour backstop is killed and routing goes on', async () => {
+    const w = world({ childHangsAfterFirst: 'codex', childBackstopTimeout: true })
     await detached(w)
-    expect(w.writes.some((s) => s.includes(`codex failure: codex exec invocation or output read failed: still running after ${ROUTED_CHILD_TIMEOUT_MS} ms`))).toBe(true)
+    expect(w.writes.some((s) => s.includes('codex failure: codex exec invocation or output read failed: backstop'))).toBe(true)
     expect(w.killed.map((argv) => argv[0])).toEqual(['codex'])
-    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'timeout']])
+    expect(routeEvents(w).filter((line) => line.event === 'outcome').map(({ executor, end }) => [executor, end])).toEqual([['codex', 'backstop']])
   })
 
-  test('a Codex timeout names the limit and uncommitted files in its worktree', async () => {
-    const w = world({ env: gateways, childHangs: 'codex', gitStatus: ' M src/a.ts\n?? src/b.ts\n', sandboxAvailable: false })
+  test('a Codex backstop names the limit and uncommitted files in its worktree', async () => {
+    const w = world({ env: gateways, childHangsAfterFirst: 'codex', childBackstopTimeout: true, gitStatus: ' M src/a.ts\n?? src/b.ts\n', sandboxAvailable: false })
     const result = await detached(w, { isolation: 'worktree' })
-    const reason = `timeout after ${ROUTED_CHILD_TIMEOUT_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`
+    const reason = `backstop after ${CHILD_BACKSTOP_MS / 60_000} min ; uncommitted: src/a.ts, src/b.ts`
     expect(result).toContain(`codex: ${reason}`)
     expect(result).toContain('[routing stopped]')
     expect(routeEvents(w).at(-1).reasons.codex).toBe(reason)
     expect(w.calls.filter((call) => call.argv[0] === 'git' && call.argv[3] === 'status')).toEqual([
+      { argv: ['git', '-C', '/tmp/worktree', 'status', '--porcelain'], timeoutMs: 5_000 },
       { argv: ['git', '-C', '/tmp/worktree', 'status', '--porcelain'], timeoutMs: 5_000 },
     ])
   })
@@ -3288,10 +3458,12 @@ describe('routed attempt outcomes', () => {
     const answer = 'PRIVATE_ANSWER_TEXT'
     const w = world({ env: gateways, answer })
     expect(text(await w.agent({ description: '[class: standard] PRIVATE_DESCRIPTION_TEXT', prompt }))).toContain(answer)
+    const started = routeEvents(w).find((line) => line.event === 'started' && line.executor === 'codex')
     const outcomes = routeEvents(w).filter((line) => line.event === 'outcome')
     expect(outcomes).toEqual([
-      { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000, duration_ms: 0 },
+      { ts_ms: 1_000_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_000_000, run_id: started?.run_id, duration_ms: 0 },
     ])
+    expect(typeof started?.run_id).toBe('string')
     expect(routeEvents(w).filter((line) => line.event === 'agent_launch')).toEqual([{
       event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'ok', reason: '',
     }])
@@ -3303,30 +3475,38 @@ describe('routed attempt outcomes', () => {
   test('a codex attempt outcome carries the run duration the hook clock measured', async () => {
     const w = world({ codexElapsedMs: 90_000 })
     expect(text(await w.agent())).toContain('task result')
+    const started = routeEvents(w).find((line) => line.event === 'started' && line.executor === 'codex')
     expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: 1_090_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_090_000, duration_ms: 90_000 },
+      { ts_ms: 1_090_000, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: 1_090_000, run_id: started?.run_id, duration_ms: 90_000 },
     ])
+    expect(typeof started?.run_id).toBe('string')
   })
 
   test('an agy attempt outcome carries the run duration the hook clock measured', async () => {
     const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok', agyElapsedMs: 45_000 })
     expect(text(await w.agent())).toContain('agy ok')
+    const started = routeEvents(w).find((line) => line.event === 'started' && line.executor === 'agy')
     expect(routeEvents(w).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: 1_045_000, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: 1_045_000, duration_ms: 45_000 },
+      { ts_ms: 1_045_000, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: 1_045_000, run_id: started?.run_id, duration_ms: 45_000 },
     ])
+    expect(typeof started?.run_id).toBe('string')
   })
 
   test('a null clock reading leaves every attempt outcome without a duration', async () => {
     const codex = world({ clockThrows: true, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}' })
     await codex.agent()
+    const codexStarted = routeEvents(codex).find((line) => line.event === 'started' && line.executor === 'codex')
     expect(routeEvents(codex).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: null, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: null },
+      { ts_ms: null, event: 'outcome', executor: 'codex', end: 'ok', ended_ms: null, run_id: codexStarted?.run_id },
     ])
+    expect(typeof codexStarted?.run_id).toBe('string')
     const agy = world({ clockThrows: true, quota: 1, agyAvailable: true, agyAnswer: 'agy ok' })
     await agy.agent()
+    const agyStarted = routeEvents(agy).find((line) => line.event === 'started' && line.executor === 'agy')
     expect(routeEvents(agy).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: null, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: null },
+      { ts_ms: null, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: null, run_id: agyStarted?.run_id },
     ])
+    expect(typeof agyStarted?.run_id).toBe('string')
   })
 })
 
@@ -3939,6 +4119,14 @@ describe('foreground executor queue', () => {
     expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
   })
 
+  test('stalled and backstopped first attempts name the executor as partial work', async () => {
+    const stalled = world({ env: gateways, childHangsAfterFirst: 'codex', childStallTimeout: true, sandboxAvailable: false })
+    expect(await detached(stalled)).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+
+    const backstopped = world({ env: gateways, childHangsAfterFirst: 'codex', childBackstopTimeout: true, sandboxAvailable: false })
+    expect(await detached(backstopped)).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+  })
+
   test('a thrown first attempt never sticks the queue: the queued call still runs and answers', async () => {
     const w = world({ quota: 0, env: gateways, runThrows: ['git'], holdChild: ['codex'], answerByPrompt: byStdin({ 'Second task.': 'second answer' }) })
     const pa = w.agent({ description: '[class: standard]', prompt: 'First task.', isolation: 'worktree' })
@@ -4130,6 +4318,22 @@ describe('routed result usage', () => {
 })
 
 describe('Antigravity (agy) rung', () => {
+  test('an agy child stalls after three empty check-ins', async () => {
+    const w = world({ quota: 1, codexExit: 7, agyAvailable: true, childHangsAfterFirst: 'agy', childStallTimeout: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.' })
+    const started = routeEvents(w).find((event) => event.event === 'started' && event.executor === 'agy')
+    expect(routeEvents(w).find((event) => event.event === 'outcome' && event.executor === 'agy')).toEqual({
+      ts_ms: 1_910_000, event: 'outcome', executor: 'agy', end: 'stalled', ended_ms: 1_910_000, run_id: started?.run_id, duration_ms: 910_000,
+    })
+    expect(typeof started?.run_id).toBe('string')
+    expect(routeEvents(w).find((event) => event.event === 'agent_launch' && event.executor === 'agy')).toEqual({
+      event: 'agent_launch', ts: '1970-01-01T00:31:50Z', source: 'hook', executor: 'agy', tier: 'hydrogen', job_id: '',
+      phase: 'end', outcome: 'timeout', reason: 'no progress for 15 min ; uncommitted: none',
+    })
+    expect(routeEvents(w).filter((event) => event.event === 'checkin' && event.executor === 'agy').map((event) => event.empty_checks)).toEqual([1, 2, 3])
+    expect(w.signals.filter((entry) => entry.program === 'agy').map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL'])
+  })
+
   test('agyArgv enforces Hydrogen model and medium effort, and chooses plan vs accept-edits mode', () => {
     expect(AGY_MODEL).toBe('gemini-4-hydrogen-medium')
     expect(AGY_EFFORTS).toEqual({ hydrogen: ['medium'] })
@@ -4142,10 +4346,12 @@ describe('Antigravity (agy) rung', () => {
       expect(settingsIndex).toBeGreaterThan(-1)
       expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
       expect(withCwd).toContain('--print=Review diff')
-      expect(agyArgv('workspace-write', route, 'Fix bug')).toEqual([
+      const withWrite = agyArgv('workspace-write', route, 'Fix bug')
+      expect(withWrite).toEqual([
         'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
       ])
-      expect(agyArgv('workspace-write', route, 'Fix bug')).not.toContain('--settings')
+      expect(withWrite).not.toContain('--settings')
+      expect([withCwd, withWrite].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
     }
     expect(() => agyArgv('read-only', { family: 'neon' as any, effort: 'medium' }, 'x')).toThrow('hydrogen')
     expect(() => agyArgv('read-only', { family: 'hydrogen', effort: 'high' }, 'x')).toThrow('medium')
