@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.6...jpe-ai-delegation-v1.49.7) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** count failed jobs toward the repository cooldown ([#1073](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1073)) ([bd42c2e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bd42c2edbf4ec414436b61093f9d1b5ea95c620e))
+
 ## [1.49.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.5...jpe-ai-delegation-v1.49.6) (2026-12-20)
 
 
