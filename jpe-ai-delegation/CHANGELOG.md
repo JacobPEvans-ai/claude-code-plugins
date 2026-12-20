@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.50.0...jpe-ai-delegation-v1.51.0) (2026-12-20)
+
+
+### Features
+
+* **workflows:** codify gated PR pipeline and runtime model selection ([#1078](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1078)) ([29ec594](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/29ec594f53f1237a695e613cf7dc8f8e30801ad5))
+
 ## [1.50.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.7...jpe-ai-delegation-v1.50.0) (2026-12-20)
 
 
