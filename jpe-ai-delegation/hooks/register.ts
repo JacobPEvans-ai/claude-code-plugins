@@ -2008,7 +2008,7 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
   // A thrown routing error is kept per call for the refusal to name it; a dropped hook is named by the engine.
   const routeErrors = new WeakMap<object, string>()
-  on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
+  on('tool.run', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
     routeErrors.set(e as object, errorCause(err))
     throw err
   }) as never).catch(async ($, e, next) => {
