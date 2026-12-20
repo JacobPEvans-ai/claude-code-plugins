@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.2.0...homelab-ops-v1.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **homelab-ops:** agents use a team token for Terrakube, never a browser login ([#1075](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1075)) ([aef9eb8](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aef9eb8976b792ded74142b775c60d1fa7715a0e))
+
 ## [1.2.0](https://github.com/dryvist/claude-code-plugins/compare/homelab-ops-v1.1.0...homelab-ops-v1.2.0) (2026-11-03)
 
 
