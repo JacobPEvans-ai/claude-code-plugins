@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, AGY_EFFORTS, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
@@ -26,6 +26,7 @@ type World = {
   childHangsAfterFirst?: boolean | string
   childStartTimeout?: boolean
   childStallTimeout?: boolean
+  childLongRun?: boolean
   childBackstopTimeout?: boolean
   holdChild?: string[]
   childSilentAfterStart?: string
@@ -102,6 +103,7 @@ function world(w: World = {}) {
   // The fixture can advance a hung child's no-start, check-in or backstop timer; a completing child leaves them pending.
   let hungChild = false
   let hungChildHasFirstPiece = false
+  let childLongRunCheckinFired = false
   const fs: Pick<EngineInterface['fs'], 'exists' | 'stat'> = {
     exists: async (path: string) => {
       fsTouches.push(path)
@@ -149,12 +151,17 @@ function world(w: World = {}) {
       const drop = () => { const at = timerCallbacks.indexOf(entry); if (at !== -1) timerCallbacks.splice(at, 1) }
       const childStart = w.childStartTimeout && hungChild && !hungChildHasFirstPiece && delay === CHILD_START_MS
       const childCheckin = hungChild && w.childStallTimeout && hungChildHasFirstPiece && delay === CHECKIN_INTERVAL_MS
+      const childLongRunCheckin = w.childLongRun && !childLongRunCheckinFired && delay === CHECKIN_INTERVAL_MS
       const childBackstop = hungChild && w.childBackstopTimeout && delay === CHILD_BACKSTOP_MS
       const childSignalGrace = hungChild && delay === 10_000
       const childTimeout = hungChild && !w.childStartTimeout && !w.childStallTimeout && !w.childBackstopTimeout && delay > LONG_TIMER_MS
       const firesChildTimer = childStart || childCheckin || childBackstop || childSignalGrace || childTimeout
       if (firesChildTimer) clockNow += delay
-      if (firesChildTimer || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
+      if (childLongRunCheckin) {
+        childLongRunCheckinFired = true
+        clockNow += CHILD_LONG_RUN_MS
+      }
+      if (firesChildTimer || childLongRunCheckin || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
       if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback)
       return { cancel() { timeoutCallbacks.delete(delay); drop() } }
     } },
@@ -2933,6 +2940,28 @@ describe('routed Codex child', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.executor === 'codex')
     expect(started?.run_id).toBe(checkins[0]?.run_id)
     expect(outcome?.run_id).toBe(started?.run_id)
+  })
+
+  test('a progressing Codex child logs one long-run event and completes', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionGrows: true, childLongRun: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    await settle()
+    w.releaseChild('codex')
+    await settle()
+    const events = routeEvents(w)
+    const started = events.find((line) => line.event === 'started' && line.executor === 'codex')
+    const checkins = events.filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    const longRuns = events.filter((line) => line.event === 'long_run' && line.executor === 'codex')
+    expect(checkins).toHaveLength(1)
+    expect(checkins[0]).toMatchObject({ progress: true, evidence: ['session_record'] })
+    expect(longRuns).toHaveLength(1)
+    expect(typeof started?.run_id).toBe('string')
+    expect(longRuns[0]).toMatchObject({ executor: 'codex', run_id: started?.run_id })
+    expect(longRuns[0].elapsed_ms).toBeGreaterThanOrEqual(CHILD_LONG_RUN_MS)
+    expect(events.some((line) => line.event === 'outcome' && line.executor === 'codex' && line.end === 'ok')).toBe(true)
+    expect(events.some((line) => line.event === 'outcome' && line.executor === 'codex' && ['stalled', 'backstop'].includes(line.end))).toBe(false)
   })
 
   test('a silent Codex child with a changing dirty file survives three check-ins and completes', async () => {
