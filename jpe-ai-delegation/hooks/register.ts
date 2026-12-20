@@ -95,7 +95,7 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex runs Luna at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag network work [needs: network] and name [repo: owner/repository] when it must ship. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex resolves the latest listed stable Sol at runtime with codex debug models and runs it at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -584,13 +584,13 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
           outputFile = temporaryPath
           const rawHome = await $.env.get('HOME')
           const hostHome = rawHome ?? ''
-          const codexHome = (await $.env.get('CODEX_HOME')) ?? `${rawHome}/.codex`
-          const cache = `${codexHome}/models_cache.json`
-          const model = (await $.fs.exists(cache)) ? newestModel((await $.fs.read(cache)) as string, codexRoute.family) : undefined
+          const path = await childPath($)
+          const catalog = await $.process.run(['codex', 'debug', 'models'], { timeoutMs: 10_000, env: { PATH: path } })
+          if (catalog.exitCode !== 0 || catalog.isStdoutTruncated) throw new Error('codex model catalog unavailable')
+          const model = newestModel(catalog.stdout, codexRoute.family)
           const argv = codexArgv(sandbox, codexRoute, model, outputFile, shipping ? { home: hostHome } : undefined)
           if (workDir) argv.splice(2, 0, '-C', workDir)
           const childArgv = shipping ? [...row.ship!, repo!, '--', '/bin/sh', '-c', CODEX_SHIP_ENV_SCRUB, 'sh', ...argv] : argv
-          const path = await childPath($)
           const childEnv = shipping ? { PATH: path, HOME: hostHome } : { PATH: path }
           const workerPrompt = shipping ? `${CODEX_SHIP_PROMPT}\n\n${prompt}` : prompt
           startedMs = await clockNow($)

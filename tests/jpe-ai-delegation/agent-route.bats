@@ -115,7 +115,7 @@ STUB
   run env AGENT_ROUTE_CODEX_QUOTA=available agent-route private --command
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = 'Codex' ]
-  [ "${lines[1]}" = "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -" ]
+  [ "${lines[1]}" = "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<sol-model>' -o '<output-file>' -" ]
 
   run env AGENT_ROUTE_CODEX_QUOTA=exhausted AGENT_ROUTE_SANDBOX_AVAILABLE=yes AGENT_ROUTE_SANDBOX_TOOLS=qwen-code-qwencloud agent-route code --command
   [ "$status" -eq 0 ]

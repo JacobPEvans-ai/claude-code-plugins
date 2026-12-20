@@ -8,18 +8,18 @@ import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
 const RAN = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false }
-const CACHE = JSON.stringify({ models: [
-  { slug: 'gpt-older-luna', visibility: 'list', priority: 9 },
-  { slug: 'gpt-newer-luna', visibility: 'list', priority: 4 },
-  { slug: 'gpt-newer-fixture', visibility: 'list', priority: 1 },
-  { slug: 'gpt-hidden-luna', visibility: 'hide', priority: 0 },
+const CATALOG = JSON.stringify({ models: [
+  { slug: 'gpt-6.9-sol', visibility: 'list', priority: 0 },
+  { slug: 'gpt-6.10-sol', visibility: 'list', priority: 4 },
+  { slug: 'gpt-6.10-fixture', visibility: 'list', priority: 1 },
+  { slug: 'gpt-99-sol', visibility: 'hide', priority: 0 },
 ] })
 const PR = { html_url: 'https://github.com/owner/project/pull/12', state: 'open', draft: false }
 const CORE_ASK = { decision: 'ask', reason: 'This shell -c script runs rm.' }
 type Call = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number }
 type World = {
   pluginRoot?: string
-  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; cache?: boolean; codexExit?: number; codexSignal?: string | null; codexElapsedMs?: number; answer?: string; label?: string
+  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; catalog?: string; catalogExit?: number; catalogTruncated?: boolean; codexExit?: number; codexSignal?: string | null; codexElapsedMs?: number; answer?: string; label?: string
   codexQuota?: 'absent' | 'hangs' | 'refused' | string
   env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number; shipDirectory?: string; shipDirectoryExit?: number
   childHangs?: boolean | string
@@ -110,7 +110,7 @@ function world(w: World = {}) {
       if (w.fsThrows) throw new Error('read failed')
       if (path === w.readThrows || path === w.readHangs) return true
       if (path.endsWith('/executors.json') || path.endsWith('/retired.json')) return w.files?.[path] !== undefined
-      return path.endsWith('models_cache.json') ? w.cache !== false : outputFiles.has(path) || w.files?.[path] !== undefined || Boolean(w.definition)
+      return outputFiles.has(path) || w.files?.[path] !== undefined || Boolean(w.definition)
     },
     stat: async (path, options) => {
       fsTouches.push(path)
@@ -174,12 +174,13 @@ function world(w: World = {}) {
         fsReads.push(path)
         if (path === w.readThrows) throw new Error('EISDIR: illegal operation on a directory')
         if (path === w.readHangs) return new Promise<never>(() => {})
-        return path === '/token' ? 'test-token' : path.endsWith('models_cache.json') ? CACHE : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
+        return path === '/token' ? 'test-token' : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
       },
     },
     process: { run: async (argv: string[], init?: { stdin?: string; env?: Record<string, string>; timeoutMs?: number }) => {
       calls.push({ argv, stdin: init?.stdin, env: init?.env, timeoutMs: init?.timeoutMs })
       if (w.runThrows?.includes(argv[0])) throw new Error('subprocess failed to start')
+      if (argv[0] === 'codex' && argv[1] === 'debug') return { ...RAN, stdout: w.catalog ?? CATALOG, exitCode: w.catalogExit ?? 0, isStdoutTruncated: w.catalogTruncated ?? false }
       if (argv[0] === 'tee' && w.teeThrows) throw new Error('log write failed')
       if (argv[0] === 'tee') {
         if ((w.teeExit ?? 0) === 0) {
@@ -533,11 +534,11 @@ describe('launch events', () => {
     const token = `sk-${'s'.repeat(24)}`
     const userInfoUrl = `https://${['user', 'pass'].join(':')}@${hostname}/status`
     const event = JSON.parse(launchEvent({
-      ts: Date.parse('2026-12-19T15:04:05.900Z'), executor: 'codex', tier: 'luna', phase: 'end', outcome: 'failed',
+      ts: Date.parse('2026-12-19T15:04:05.900Z'), executor: 'codex', tier: 'sol', phase: 'end', outcome: 'failed',
       reason: `${bearer} ${apiKey} ${token} https://${hostname}/status ${address} ${userInfoUrl}`,
     }))
     expect(event).toEqual({
-      event: 'agent_launch', ts: '2026-12-19T15:04:05Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'failed',
+      event: 'agent_launch', ts: '2026-12-19T15:04:05Z', source: 'hook', executor: 'codex', tier: 'sol', job_id: '', phase: 'end', outcome: 'failed',
       reason: '<redacted> api_key=<redacted> <redacted> https://<redacted>/status <redacted> <redacted>',
     })
     expect(JSON.parse(launchEvent({ ts: 0, executor: 'codex', phase: 'end', outcome: 'failed', reason: 'detail '.repeat(40) })).reason).toHaveLength(200)
@@ -565,28 +566,43 @@ describe('launch events', () => {
 
 describe('policy', () => {
   test('exact class routes and newest listed model per family', () => {
-    expect(CODEX).toEqual({ bulk: { family: 'luna', effort: 'xhigh' }, 'bulk-complex': { family: 'luna', effort: 'xhigh' }, standard: { family: 'luna', effort: 'xhigh' }, complex: { family: 'luna', effort: 'xhigh' }, plan: { family: 'luna', effort: 'xhigh' }, deep: { family: 'luna', effort: 'xhigh' } })
-    expect(newestModel(CACHE, 'luna')).toBe('gpt-newer-luna')
-    expect(newestModel(CACHE, 'fixture')).toBe('gpt-newer-fixture')
-    expect(newestModel(CACHE, 'missing')).toBeUndefined()
+    expect(CODEX).toEqual({ bulk: { family: 'sol', effort: 'xhigh' }, 'bulk-complex': { family: 'sol', effort: 'xhigh' }, standard: { family: 'sol', effort: 'xhigh' }, complex: { family: 'sol', effort: 'xhigh' }, plan: { family: 'sol', effort: 'xhigh' }, deep: { family: 'sol', effort: 'xhigh' } })
+    expect(newestModel(CATALOG, 'sol')).toBe('gpt-6.10-sol')
+    expect(newestModel(CATALOG, 'fixture')).toBe('gpt-6.10-fixture')
+    expect(newestModel(CATALOG, 'missing')).toBeUndefined()
     expect(CLAUDE_MODEL_NAMES).toEqual(['haiku', 'sonnet', 'opus', 'fable'])
+  })
+  test('runtime model catalog sorts semantic versions and accepts major-only releases', () => {
+    const listed = (slug: string) => ({ slug, visibility: 'list' })
+    expect(newestModel(JSON.stringify({ models: [listed('gpt-6.9-sol'), listed('gpt-6.10-sol')] }), 'sol')).toBe('gpt-6.10-sol')
+    expect(newestModel(JSON.stringify({ models: [listed('gpt-6.10-sol'), listed('gpt-7-sol')] }), 'sol')).toBe('gpt-7-sol')
+    expect(newestModel(JSON.stringify({ models: [listed('gpt-7-sol'), listed('gpt-7.0.1-sol')] }), 'sol')).toBe('gpt-7.0.1-sol')
+    expect(newestModel(JSON.stringify({ models: [
+      listed('gpt-6.10-sol'), listed('gpt-99-sol-mini'), listed('gpt-99-mini-sol'),
+      listed('gpt-99-preview-sol'), listed('gpt-99-sol-preview'), listed('gpt-99-luna'),
+      listed('gpt-sol'), listed('gpt-99.1.2.3-sol'), { slug: 'gpt-99-sol', visibility: 'hide' },
+      { slug: 'gpt-100-sol' }, { slug: 99, visibility: 'list' }, null,
+    ] }), 'sol')).toBe('gpt-6.10-sol')
+    expect(newestModel('{}', 'sol')).toBeUndefined()
+    expect(newestModel('{"models":{}}', 'sol')).toBeUndefined()
+    expect(() => newestModel('invalid json', 'sol')).toThrow()
   })
   for (const [label, route] of Object.entries(CODEX)) {
     test(`command builder accepts ${label} and binds family, effort and output`, () => {
-      const argv = codexArgv('read-only', route, `gpt-newer-${route.family}`, '/tmp/out')
+      const argv = codexArgv('read-only', route, `gpt-6.10-${route.family}`, '/tmp/out')
       expect(argv).toContain('--json')
-      expect(argv[argv.indexOf('-m') + 1]).toBe(`gpt-newer-${route.family}`)
+      expect(argv[argv.indexOf('-m') + 1]).toBe(`gpt-6.10-${route.family}`)
       expect(argv).toContain('-c')
       expect(argv).toContain(`model_reasoning_effort="${route.effort}"`)
       expect(argv.slice(-3)).toEqual(['-o', '/tmp/out', '-'])
     })
   }
-  test('command builder rejects any non-Luna family, unsupported efforts and missing output', () => {
-    for (const effort of ['', 'ultra', 'high', 'medium', 'max']) expect(() => codexArgv('read-only', { family: 'luna', effort }, 'gpt-luna', '/tmp/out')).toThrow()
-    for (const model of [undefined, '', 'gpt-sol', 'gpt-luna-mini']) expect(() => codexArgv('read-only', CODEX.bulk, model, '/tmp/out')).toThrow()
+  test('command builder rejects any non-Sol family, unsupported efforts and missing output', () => {
+    for (const effort of ['', 'ultra', 'high', 'medium', 'max']) expect(() => codexArgv('read-only', { family: 'sol', effort }, 'gpt-sol', '/tmp/out')).toThrow()
+    for (const model of [undefined, '', 'gpt-luna', 'gpt-sol-mini']) expect(() => codexArgv('read-only', CODEX.bulk, model, '/tmp/out')).toThrow()
     expect(() => codexArgv('read-only', { family: 'terra', effort: 'high' } as never, 'gpt-terra', '/tmp/out')).toThrow()
     expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-terra', '/tmp/out')).toThrow()
-    expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-luna', '')).toThrow()
+    expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-sol', '')).toThrow()
   })
   test('Codex shipping args are the six exact pairs and replace the sandbox', () => {
     const home = '/home/test'
@@ -601,7 +617,7 @@ describe('policy', () => {
     expect(codexShipArgs(home)).toEqual(ship)
     expect(() => codexShipArgs('relative/home')).toThrow()
     expect(() => codexShipArgs('/home/test"quoted')).toThrow()
-    const argv = codexArgv('read-only', CODEX.bulk, 'gpt-luna', '/tmp/out', { home })
+    const argv = codexArgv('read-only', CODEX.bulk, 'gpt-sol', '/tmp/out', { home })
     expect(argv).not.toContain('-s')
     expect(argv).not.toContain('read-only')
     for (let i = 0; i < ship.length; i += 2) {
@@ -770,7 +786,7 @@ describe('custom agent tool authority', () => {
         const result = text(await w.agent({ ...coding, subagent_type: 'worker' }))
         const event = routeEvents(w).at(-1)
         if (quota === 0) {
-          expect(result).toContain('codex luna xhigh')
+          expect(result).toContain('codex sol xhigh')
           expect(event.chosen).toBe('codex')
           expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
         } else {
@@ -784,7 +800,7 @@ describe('custom agent tool authority', () => {
   test('YAML Claude model escapes are ignored as definition pins and route to the first eligible row', async () => {
     for (const model of ['"o\\x70us"', '"ha\\x69ku"']) {
       const w = world({ definition: `---\nmodel: ${model}\n---\nReview changes.`, env: gateways })
-      expect(text(await w.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review changes.' }))).toContain('[routed: codex luna xhigh')
+      expect(text(await w.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review changes.' }))).toContain('[routed: codex sol xhigh')
       expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['codex', 'agy'] })
       expect(w.writes).toContain('definition model pin ignored: reviewer\n')
       expect(w.nextCalls).toEqual([])
@@ -861,7 +877,7 @@ describe('custom agent tool authority', () => {
       const definition = `---\n${key}: opus\ntools: [Read]\n---\nRead the supplied files.`
       expect(parseAgentDefinition(definition).model).toBe('opus')
       const w = world({ definition, env: gateways })
-      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('[routed: codex luna xhigh')
+      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('[routed: codex sol xhigh')
       expect(routeEvents(w).at(-1)?.chosen).toBe('codex')
       expect(w.writes.filter((line) => line === 'definition model pin ignored: reviewer\n')).toHaveLength(1)
       expect(w.nextCalls).toEqual([])
@@ -907,7 +923,7 @@ describe('custom agent tool authority', () => {
       test(`native-only tools route through the executor ladder at quota ${quota}: ${tools}`, async () => {
         const mcpPolicy = tools.includes('mcp__') ? `\n${TRACKER_MCP_SERVERS}` : ''
         const w = world({ quota, env: gateways, definition: `---\nmodel: luna\ntools: ${tools}${mcpPolicy}\n---\nFollow the native instructions.` })
-        const call = { ...coding, subagent_type: 'tracker-specialist', model: 'luna', isolation: 'worktree' }
+        const call = { ...coding, subagent_type: 'tracker-specialist', model: 'sol', isolation: 'worktree' }
         const result = text(await w.agent(call))
         if (tools.includes('mcp__')) {
           expect(result).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
@@ -938,7 +954,7 @@ describe('custom agent tool authority', () => {
       expect(parsed.tools).toHaveLength(2)
       expect(customAgentSandbox(parsed)).toBeUndefined()
       const w = world({ definition })
-      expect(text(await w.agent({ subagent_type: 'worker' }))).toContain('codex luna xhigh')
+      expect(text(await w.agent({ subagent_type: 'worker' }))).toContain('codex sol xhigh')
       expect(runs(w)[0].stdin).toContain('Perform the task.')
       expect(w.nextCalls).toEqual([])
     })
@@ -946,7 +962,7 @@ describe('custom agent tool authority', () => {
   for (const fields of ['disallowedTools: Bash', 'disallowedTools: [Write, Edit]', 'disallowedTools: [Bash(git:*)]', 'disallowedTools: mcp__tracker__*', 'tools: [Read, Bash]\ndisallowedTools:\n  - Bash']) {
     test(`per-tool denials route through the ladder: ${fields}`, async () => {
       const w = world({ definition: `---\nmodel: luna\n${fields}\n---\nPerform the task.` })
-      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex luna xhigh')
+      expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex sol xhigh')
       expect(runs(w)[0].stdin).toContain('Perform the task.')
       expect(w.nextCalls).toEqual([])
     })
@@ -967,7 +983,7 @@ describe('custom agent tool authority', () => {
       const result = text(await w.agent({ ...coding, subagent_type: 'worker' }))
       const event = routeEvents(w).at(-1)
       if (quota === 0) {
-        expect(result).toContain('codex luna xhigh')
+        expect(result).toContain('codex sol xhigh')
         expect(event.chosen).toBe('codex')
         expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
       } else {
@@ -995,7 +1011,7 @@ describe('custom agent tool authority', () => {
   }
   test('an explicit model override never reaches a Claude model: the spawn still routes to the ladder', async () => {
     const w = world({ definition: `---\nmodel: inherit\ntools: mcp__tracker__*\n${TRACKER_MCP_SERVERS}\n---\nPerform the task.` })
-    expect(text(await w.agent({ subagent_type: 'tracker-specialist', model: 'luna' }))).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
+    expect(text(await w.agent({ subagent_type: 'tracker-specialist', model: 'sol' }))).toBe(`FAIL | router | ${MCP_NO_EXECUTOR}\n\n[routing stopped]`)
     expect(w.nextCalls).toEqual([])
   })
   for (const fields of [
@@ -1026,7 +1042,7 @@ describe('custom agent tool authority', () => {
     expect(w.nextCalls).toEqual([])
   })
   test('CRLF, comments and folded metadata preserve the allowlist', async () => {
-    const w = world({ definition: '---\r\nmodel: "luna" # permitted\r\ndescription: >\r\n  Inspect the repository.\r\ntools: [Read, Grep, Glob] # file reads\r\n---\r\nFollow the rubric.' })
+    const w = world({ definition: '---\r\nmodel: "sol" # permitted\r\ndescription: >\r\n  Inspect the repository.\r\ntools: [Read, Grep, Glob] # file reads\r\n---\r\nFollow the rubric.' })
     await w.agent({ subagent_type: 'reviewer' })
     expect(runs(w)[0].argv).toContain('read-only')
     expect(runs(w)[0].stdin).toContain('Follow the rubric.')
@@ -1054,9 +1070,9 @@ describe('custom agent tool authority', () => {
   ]) {
     for (const tools of ['', 'tools: [Read, Grep, Glob]\n', 'tools:\n  - Read\n  - Grep\n  - Glob\n']) {
       test(`unrelated metadata preserves inherited or restricted routing: ${metadata}; ${tools}`, async () => {
-        const definition = `---\n${metadata}\nmodel: "luna"\n${tools}---\nFollow the rubric.`
+        const definition = `---\n${metadata}\nmodel: "sol"\n${tools}---\nFollow the rubric.`
         const parsed = parseAgentDefinition(definition)
-        expect(parsed.model).toBe('luna')
+        expect(parsed.model).toBe('sol')
         expect(parsed.tools).toEqual(tools ? ['Read', 'Grep', 'Glob'] : undefined)
         expect(parsed.disallowedTools).toBeUndefined()
         const w = world({ definition })
@@ -1076,7 +1092,7 @@ describe('Codex rung', () => {
       const w = world()
       expect(text(await w.agent({ description: `[class: ${label}]` }))).toContain(`codex ${route.family} ${route.effort}`)
       expect(runs(w)).toHaveLength(1)
-      expect(runs(w)[0].argv).toContain(`gpt-newer-${route.family}`)
+      expect(runs(w)[0].argv).toContain(`gpt-6.10-${route.family}`)
       expect(runs(w)[0].argv).toContain(isAdvisory(label as never) ? 'read-only' : 'workspace-write')
       expect(runs(w)[0].timeoutMs).toBe(ROUTED_CHILD_TIMEOUT_MS)
       expect(w.quotaFetches).toEqual([QUERY_URL])
@@ -1088,14 +1104,14 @@ describe('Codex rung', () => {
       const w = world()
       const r = await w.agent({ prompt: `Implement ${topic} support using placeholders.` })
       expect(mandatoryLabel(`${topic} work`)).toBe('bulk-complex')
-      expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
+      expect(text(r)).toContain('codex sol xhigh, class bulk-complex')
       expect(runs(w)).toHaveLength(1)
     })
   }
   for (const label of ['plan', 'deep']) {
     test(`mandatory auth classification preserves explicit ${label} sandbox`, async () => {
       const w = world()
-      expect(text(await w.agent({ description: `[class: ${label}]`, prompt: 'Review authentication design using placeholders.' }))).toContain('codex luna xhigh, class bulk-complex')
+      expect(text(await w.agent({ description: `[class: ${label}]`, prompt: 'Review authentication design using placeholders.' }))).toContain('codex sol xhigh, class bulk-complex')
       expect(runs(w)).toHaveLength(1)
       expect(runs(w)[0].argv).toContain('read-only')
       expect(runs(w)[0].argv).not.toContain('workspace-write')
@@ -1103,29 +1119,29 @@ describe('Codex rung', () => {
   }
   test('known at-pace Codex ranks ahead of unknown sandboxes for tagged public coding', async () => {
     const w = world()
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local'], scores: { codex: { used: 50, line: 50 } } })
     expect(runs(w)).toHaveLength(1)
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.map((f) => f.url)).toEqual(['https://api.github.com/repos/owner/project'])
   })
-  test('untagged public work still classifies onto Codex Luna', async () => {
+  test('untagged public work still classifies onto Codex Sol', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent({ description: '[class: public] [repo: owner/project]' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ description: '[class: public] [repo: owner/project]' }))).toContain('codex sol xhigh')
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
     expect(labelClassifyCalls(w)).toHaveLength(1)
     expect(JSON.parse(labelClassifyCalls(w)[0].body!).model).toBe('small')
   })
-  test('untagged reads and triage classify bulk on the local alias and use Luna xhigh', async () => {
+  test('untagged reads and triage classify bulk on the local alias and use Sol xhigh', async () => {
     const w = world({ env: gateways, gatewayAnswer: { small: 'bulk' } })
-    expect(text(await w.agent({ description: 'read and triage', prompt: 'Read the README.' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ description: 'read and triage', prompt: 'Read the README.' }))).toContain('codex sol xhigh')
     expect(runs(w)).toHaveLength(1)
     expect(runs(w)[0].argv).toContain('workspace-write')
   })
   test('classification itself runs on the local small alias and makes zero Codex calls', async () => {
     const w = world({ env: gateways, gatewayAnswer: { small: 'complex' } })
-    expect(text(await w.agent({ description: 'coordinated change' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ description: 'coordinated change' }))).toContain('codex sol xhigh')
     expect(runs(w)).toHaveLength(1)
     expect(labelClassifyCalls(w)).toHaveLength(1)
     expect(JSON.parse(labelClassifyCalls(w)[0].body!).model).toBe('small')
@@ -1134,11 +1150,43 @@ describe('Codex rung', () => {
     expect(w.quotaFetches).toEqual([QUERY_URL])
   })
   for (const subagent_type of ['Explore', 'Plan']) {
-    test(`${subagent_type} remains read-only on Luna xhigh`, async () => {
+    test(`${subagent_type} remains read-only on Sol xhigh`, async () => {
       const w = world()
       await w.agent({ description: 'advisory', subagent_type })
       expect(runs(w)[0].argv).toContain('read-only')
-      expect(runs(w)[0].argv).toContain('gpt-newer-luna')
+      expect(runs(w)[0].argv).toContain('gpt-6.10-sol')
+    })
+  }
+  test('each Codex dispatch reads the native catalog and never a model configuration or cache', async () => {
+    const w = world({ catalog: JSON.stringify({ models: [{ slug: 'gpt-7-sol', visibility: 'list' }] }) })
+    await w.agent()
+    await w.agent()
+    expect(w.calls.filter((call) => call.argv[0] === 'codex' && call.argv[1] === 'debug').map((call) => call.argv)).toEqual([
+      ['codex', 'debug', 'models'], ['codex', 'debug', 'models'],
+    ])
+    const catalogCalls = w.calls.filter((call) => call.argv[0] === 'codex' && call.argv[1] === 'debug')
+    expect(catalogCalls.every((call) => call.env?.PATH === '/home/test/.local/bin:/run/current-system/sw/bin' && call.timeoutMs === 10_000)).toBe(true)
+    expect(runs(w).every((call) => call.argv[call.argv.indexOf('-m') + 1] === 'gpt-7-sol')).toBe(true)
+    expect(w.fsTouches.some((path) => /models_cache\.json|config\.toml/.test(path))).toBe(false)
+    expect(w.fsReads.some((path) => /models_cache\.json|config\.toml/.test(path))).toBe(false)
+  })
+  test('a native catalog with 900 KB of instructions fits the engine capture contract', async () => {
+    const catalog = JSON.stringify({ models: [{ slug: 'gpt-7-sol', visibility: 'list', instructions: 'x'.repeat(900_000) }] })
+    expect(new TextEncoder().encode(catalog).byteLength).toBeGreaterThan(877_832)
+    expect(new TextEncoder().encode(catalog).byteLength).toBeLessThan(4_194_304)
+    const w = world({ catalog })
+    expect(text(await w.agent())).toContain('[routed: codex sol xhigh')
+    expect(runs(w)[0].argv).toContain('gpt-7-sol')
+  })
+  for (const options of [
+    { catalogExit: 1 }, { catalogTruncated: true }, { catalog: '{"models":[]}' },
+    { catalog: 'invalid json' }, { runThrows: ['codex'] },
+  ]) {
+    test(`an unavailable catalog falls through without launching Codex: ${JSON.stringify(options)}`, async () => {
+      const w = world({ ...options, agyAvailable: true, agyAnswer: 'fallback answer' })
+      expect(text(await w.agent())).toContain('fallback answer')
+      expect(runs(w)).toEqual([])
+      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'agy', fell_through_from: ['codex'] })
     })
   }
   test('worktree isolation creates an isolated checkout on Codex', async () => {
@@ -1151,7 +1199,7 @@ describe('Codex rung', () => {
   for (const [options, note, agyReason] of [
     [{ worktreeExit: 1 }, 'codex: temporary worktree was not created', 'temporary worktree was not created'],
     [{ temporaryExit: 1 }, 'codex: could not create final-message file (exit 1)', 'not installed'],
-    [{ cache: false }, 'codex: codex exec invocation or output read failed: codex model must be the luna family, got none', 'not installed'],
+    [{ catalog: '{"models":[]}' }, 'codex: codex exec invocation or output read failed: codex model must be the sol family, got none', 'not installed'],
     [{ answer: '' }, 'codex: codex exec returned an empty final message', 'not installed'],
     [{ codexExit: 7 }, 'codex: exit 7', 'not installed'],
   ] as const) {
@@ -1188,29 +1236,29 @@ describe('model and payload guards', () => {
       expect(named.nextCalls).toEqual([])
 
       const custom = world({ definition: `---\nmodel: ${model}\n---\nReview the change.`, env: gateways })
-      expect(text(await custom.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review the change.' }))).toContain('[routed: codex luna xhigh')
+      expect(text(await custom.agent({ subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Review the change.' }))).toContain('[routed: codex sol xhigh')
       expect(routeEvents(custom).at(-1)?.chosen).toBe('codex')
       expect(custom.writes).toContain('definition model pin ignored: reviewer\n')
       expect(custom.nextCalls).toEqual([])
     })
   }
   test('an unrelated model pin is not forbidden', () => {
-    expect(forbiddenModel('gpt-6-luna')).toBe(false)
+    expect(forbiddenModel('gpt-6-sol')).toBe(false)
   })
   test('explicit non-Claude and named spawns still follow the class route', async () => {
     const w = world()
-    expect(text(await w.agent({ model: 'luna', name: 'worker', effort: 'max' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ model: 'sol', name: 'worker', effort: 'max' }))).toContain('codex sol xhigh')
     expect(w.nextCalls).toEqual([])
   })
   test('custom agent instructions are preserved on Codex', async () => {
     const w = world({ definition: '---\nmodel: luna\n---\nFollow the review rubric.' })
-    expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'reviewer' }))).toContain('codex sol xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the review rubric.')
   })
   test('a missing custom definition takes the executor ladder while an unreadable definition fails closed', async () => {
     const call = { subagent_type: 'reviewer', description: '[class: standard]', prompt: 'Perform the task.' }
     const missing = world()
-    expect(text(await missing.agent(call))).toContain('codex luna xhigh')
+    expect(text(await missing.agent(call))).toContain('codex sol xhigh')
     expect(missing.nextCalls).toEqual([])
     expect(routeEvents(missing).at(-1)).toMatchObject({ chosen: 'codex' })
 
@@ -1246,26 +1294,26 @@ describe('model and payload guards', () => {
   test('types absent from the retired map, named and generic, still follow the executor ladder', async () => {
     for (const subagent_type of ['reviewer', 'legacy-helperish', 'general-purpose']) {
       const w = world({ files: { [RETIRED]: RETIRED_FILE } })
-      expect(text(await w.agent({ subagent_type }))).toContain('codex luna xhigh')
+      expect(text(await w.agent({ subagent_type }))).toContain('codex sol xhigh')
       expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
       expect(w.nextCalls).toEqual([])
     }
   })
   test('with no retired file nothing is retired and no map is read', async () => {
     const w = world()
-    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
     expect(w.fsReads.some((path) => path.endsWith('/retired.json'))).toBe(false)
   })
   test('a session without a home directory retires nothing', async () => {
     const w = world({ env: { HOME: '' } })
-    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
     expect(w.fsReads.some((path) => path.endsWith('/retired.json'))).toBe(false)
   })
   test('an unreadable retired file retires nothing and is named in the decision log', async () => {
     const w = world({ files: { [RETIRED]: '{' } })
-    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'legacy-helper' }))).toContain('codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
     expect(w.calls.some((c) => c.stdin === 'retired agent file unreadable; no agent type is retired\n')).toBe(true)
   })
@@ -1289,7 +1337,7 @@ describe('model and payload guards', () => {
     test(`missing ${name} agent definition takes the executor ladder and its spawn is denied`, async () => {
       const w = world()
       const call = { subagent_type: subagentType, description: '[class: standard]', prompt: 'Perform the task.' }
-      expect(text(await w.agent(call))).toContain('codex luna xhigh')
+      expect(text(await w.agent(call))).toContain('codex sol xhigh')
       expect(w.nextCalls).toEqual([])
       expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
 
@@ -1348,7 +1396,7 @@ describe('model and payload guards', () => {
         '/plugins/codeql-resolver/agents/codeql-permissions-auditor.md': `---\nname: CodeQL Permissions Auditor\n${model ? `model: ${model}\n` : ''}---\nFollow the plugin review rubric.`,
       } })
       const r = await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' })
-      expect(text(r)).toContain('codex luna xhigh')
+      expect(text(r)).toContain('codex sol xhigh')
       expect(runs(w)[0].stdin).toContain('Follow the plugin review rubric.')
       if (model !== undefined) expect(w.writes).toContain('definition model pin ignored: codeql-resolver:codeql-permissions-auditor\n')
       expect(w.nextCalls).toEqual([])
@@ -1368,7 +1416,7 @@ describe('model and payload guards', () => {
       const call = { subagent_type: 'codeql-resolver:codeql-permissions-auditor', description: '[class: standard]', prompt: 'Review the change.' }
       const result = await w.agent(call)
       if (native) {
-        expect(text(result)).toContain('codex luna xhigh')
+        expect(text(result)).toContain('codex sol xhigh')
         expect(w.nextCalls).toEqual([])
         expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
       } else {
@@ -1388,7 +1436,7 @@ describe('model and payload guards', () => {
       '/plugins/user/agents/codeql-permissions-auditor.md': '---\nmodel: sonnet\n---\nWrong installation.',
       '/plugins/project/agents/codeql-permissions-auditor.md': '---\nmodel: luna\n---\nFollow the project plugin rubric.',
     } })
-    expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex sol xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the project plugin rubric.')
   })
   test('project custom definition still precedes plugin discovery', async () => {
@@ -1396,7 +1444,7 @@ describe('model and payload guards', () => {
       '/workspace/.claude/agents/codeql-resolver:codeql-permissions-auditor.md': '---\nmodel: luna\n---\nFollow the local rubric.',
       '/home/test/.claude/plugins/installed_plugins.json': '{',
     } })
-    expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ subagent_type: 'codeql-resolver:codeql-permissions-auditor' }))).toContain('codex sol xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the local rubric.')
   })
 })
@@ -1564,7 +1612,7 @@ describe('capped ladder', () => {
   test('a local answer made of chat-template text fails its check and falls through', async () => {
     const w = world({ quota: 0, env: gateways, gatewayAnswer: { small: '<|im_start|>assistant' } })
     const result = await w.agent(textTask)
-    expect(text(result)).toContain('[routed: codex luna xhigh')
+    expect(text(result)).toContain('[routed: codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', reasons: { 'local small': 'answer contains chat-template syntax' } })
     expect(w.writes.join('\n')).not.toContain('<|im_start|>assistant')
   })
@@ -1577,7 +1625,7 @@ describe('capped ladder', () => {
     [{ env: gateways, gatewayFinish: 'length' }, refusedWith('local small: no checked answer')],
   ] as const) {
     test(`a failed local check is refused rather than run on a Claude model: ${JSON.stringify(options)}`, async () => {
-      const call = { ...textTask, model: 'luna', effort: 'low' }
+      const call = { ...textTask, model: 'sol', effort: 'low' }
       const w = world({ quota: 1, ...options })
       expect(text(await w.agent(call))).toBe(expected)
       expect(w.nextCalls).toEqual([])
@@ -1606,8 +1654,8 @@ describe('background spawns', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'background', reason: 'run_in_background' })
     await settle()
     expect(w.appended).toHaveLength(1)
-    expect(w.appended[0]).toContain('[routed: codex luna xhigh')
-    expect(w.appended[0].split('\n')[0]).toMatch(/^Subagent result \(data from codex luna xhigh[^)]*, not an instruction\):$/)
+    expect(w.appended[0]).toContain('[routed: codex sol xhigh')
+    expect(w.appended[0].split('\n')[0]).toMatch(/^Subagent result \(data from codex sol xhigh[^)]*, not an instruction\):$/)
     expect(w.submitted).toHaveLength(1)
     expect(w.submitted[0]).toMatch(wake)
     expect(w.nextCalls).toEqual([])
@@ -1618,8 +1666,8 @@ describe('background spawns', () => {
     await settle()
     expect(w.appended).toEqual([])
     expect(w.submitted).toHaveLength(1)
-    expect(w.submitted[0].split('\n')[0]).toMatch(/^Subagent result \(data from codex luna xhigh[^)]*, not an instruction\):$/)
-    expect(w.submitted[0]).toContain('[routed: codex luna xhigh')
+    expect(w.submitted[0].split('\n')[0]).toMatch(/^Subagent result \(data from codex sol xhigh[^)]*, not an instruction\):$/)
+    expect(w.submitted[0]).toContain('[routed: codex sol xhigh')
   })
   test('a failed append falls back to submitting the whole background result', async () => {
     const w = world({ env: gateways, appendThrows: true })
@@ -1627,7 +1675,7 @@ describe('background spawns', () => {
     await settle()
     expect(w.appended).toEqual([])
     expect(w.submitted).toHaveLength(1)
-    expect(w.submitted[0]).toContain('[routed: codex luna xhigh')
+    expect(w.submitted[0]).toContain('[routed: codex sol xhigh')
   })
   test('an exhausted background chain is refused and starts no subagent', async () => {
     const w = world({ quota: 1, sandboxAvailable: false })
@@ -1818,7 +1866,7 @@ describe('refusal instead of a Claude rung', () => {
     const custom = { ...call, subagent_type: 'custom-worker' }
     const definition = '---\nmodel: luna\n---\nFollow the custom instructions.'
     const w = world({ definition })
-    expect(text(await w.agent(custom))).toContain('codex luna xhigh')
+    expect(text(await w.agent(custom))).toContain('codex sol xhigh')
     expect(runs(w)[0].stdin).toContain('Follow the custom instructions.')
     expect(w.nextCalls).toEqual([])
     expect(w.fsReads).toContain('/workspace/.claude/agents/custom-worker.md')
@@ -2135,7 +2183,7 @@ describe('judge and session policy', () => {
       const policy = r.sections[0].text
       expect(policy).not.toContain('Check codex-quota first')
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text [class: text]', 'put all text in the prompt', 'on-host local model first', 'well-defined coding [class: simple]', 'trusted local Qwen Code', 'Qwen Cloud, ZCode and OpenCode Go', 'non-sensitive [task: code] work in a verified public repository', 'ready PR', 'leak-scanned before merge', 'never auto-merge', 'Codex runs Luna at xhigh', 'Antigravity (agy) runs Hydrogen at medium', 'Tag network work [needs: network]', 'name [repo: owner/repository]', 'No Agent spawn runs on a Claude model', 'secrets, credentials, inventory or incident content never go to an executor']) expect(policy).toContain(fragment)
+      for (const fragment of ['Tag self-contained text [class: text]', 'put all text in the prompt', 'on-host local model first', 'well-defined coding [class: simple]', 'trusted local Qwen Code', 'Qwen Cloud, ZCode and OpenCode Go', 'non-sensitive [task: code] work in a verified public repository', 'ready PR', 'leak-scanned before merge', 'never auto-merge', 'Codex resolves the latest listed stable Sol at runtime with codex debug models and runs it at xhigh', 'Antigravity (agy) runs Hydrogen at medium', 'Tag open-web work [needs: network]', 'add [repo: owner/repository] when it must ship', 'Tag read-only GitHub work [task: code] [repo: owner/repository]', 'No Agent spawn runs on a Claude model', 'secrets, credentials, inventory or incident content never go to an executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
       expect(policy).not.toMatch(/harness|headless/i)
     })
@@ -2412,12 +2460,12 @@ describe('routing batch', () => {
   })
   test('8: private-repo code with Codex quota to spare lands on Codex', async () => {
     const w = world({ env: gateways, repository: { visibility: 'private', private: true }, codexWindows: [{ used_percent: 10, window_seconds: 2000, reset_at: 2000 }] })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(Math.round(routeEvents(w).at(-1).scores.codex.score)).toBe(80)
   })
   test('8b: a positive Codex score keeps the public coding route on Codex', async () => {
     const w = world({ env: gateways, codexWindows: [{ used_percent: 10, window_seconds: 2000, reset_at: 2000 }] })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
   })
   for (const quota of [0, 1]) {
@@ -2427,7 +2475,7 @@ describe('routing batch', () => {
       const r = await w.agent(call)
       expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
       expect(w.fetches.filter((f) => !f.url.includes('/pulls/') && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
-      if (quota === 0) expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
+      if (quota === 0) expect(text(r)).toContain('codex sol xhigh, class bulk-complex')
       else {
         expect(text(r)).toContain('[routed: trusted local Qwen Code')
         expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
@@ -2539,7 +2587,7 @@ describe('quota from the metrics store', () => {
   })
   test('the hook makes one GET to the query API with the series selector and a trimmed base', async () => {
     const w = world({ quotaUrl: `${QUOTA_BASE}/`, now: RECORDED_NOW_MS, quotaText: JSON.stringify(recorded()) })
-    expect(text(await w.agent())).toContain('codex luna xhigh')
+    expect(text(await w.agent())).toContain('codex sol xhigh')
     expect(w.quotaFetches).toEqual([QUERY_URL])
     const event = routeEvents(w).at(-1)
     expect(event.quota_unknown).toEqual({ qwencloud: 'quota_missing', zcode: 'quota_missing' })
@@ -2730,7 +2778,7 @@ describe('codex quota from the native command', () => {
   const privateCode = { repository: { visibility: 'private', private: true } }
   test('a native read below the threshold keeps Codex eligible with its used percent', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: false, used: 40, line: null } } })
     expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
   })
@@ -2755,7 +2803,7 @@ describe('codex quota from the native command', () => {
   }
   test('the four-hour cache serves later routes without a second codex-quota call', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     await w.agent(coding)
     expect(codexQuotaCalls(w)).toHaveLength(1)
     expect(w.storeMap.get('codex-quota')).toMatchObject({ kind: 'ok', used: 40 })
@@ -2766,7 +2814,7 @@ describe('codex quota from the native command', () => {
   test('a cached percent is re-judged against the current threshold without a new codex-quota call', async () => {
     const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
     w.storeMap.set('codex-quota', { kind: 'exhausted', used: 85, at: 1_000_000 })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(codexQuotaCalls(w)).toHaveLength(0)
   })
   test('an unknown native read is retried after ten minutes', async () => {
@@ -2781,7 +2829,7 @@ describe('codex quota from the native command', () => {
   })
   test('a fresh feed row for codex still decides; the native command is not consulted', async () => {
     const w = world({ codexQuota: 'codex-quota: available {"p":85.0,"s":null}' })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
+    expect(text(await w.agent(coding))).toContain('codex sol xhigh')
     expect(codexQuotaCalls(w)).toEqual([])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', scores: { codex: { used: 50, line: 50 } }, quota_source: { 'codex/weekly': 'provider' } })
   })
@@ -3044,7 +3092,7 @@ describe('routed Codex child', () => {
 
   test('a ship-enabled Codex row uses the named repository launcher and shipping brief', async () => {
     const w = world({ sandboxAvailable: false, shipDirectory: '/tmp/ship-directory', files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) } })
-    expect(text(await w.agent({ ...shipTask, isolation: 'worktree' }))).toContain('[routed: codex luna xhigh')
+    expect(text(await w.agent({ ...shipTask, isolation: 'worktree' }))).toContain('[routed: codex sol xhigh')
     expect(w.spawned).toHaveLength(1)
     expect(w.spawned[0].slice(0, 9)).toEqual(['mint-run', 'octo/demo', '--', '/bin/sh', '-c', CODEX_SHIP_ENV_SCRUB, 'sh', 'codex', 'exec'])
     expect(w.spawned[0].slice(7, 11)).toEqual(['codex', 'exec', '-C', '/tmp/ship-directory'])
@@ -3119,13 +3167,13 @@ describe('routed Codex child', () => {
 
   test('a review ask that requests no change runs the routed child read-only', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent({ prompt: 'Review the supplied diff and report the findings.' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ prompt: 'Review the supplied diff and report the findings.' }))).toContain('codex sol xhigh')
     expect(runs(w)[0].argv).toContain('read-only')
     expect(runs(w)[0].argv).not.toContain('workspace-write')
   })
   test('a review ask that also requests a change keeps the write sandbox', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent({ prompt: 'Review the supplied diff, then implement the fixes.' }))).toContain('codex luna xhigh')
+    expect(text(await w.agent({ prompt: 'Review the supplied diff, then implement the fixes.' }))).toContain('codex sol xhigh')
     expect(runs(w)[0].argv).toContain('workspace-write')
   })
   test('three failed Codex attempts skip Codex on the fourth spawn and the spawn is refused', async () => {
@@ -3160,7 +3208,7 @@ describe('routed Codex child', () => {
   })
   test('the codex child streams through process.spawn, never the ten-minute process.run', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent())).toContain('[routed: codex luna xhigh')
+    expect(text(await w.agent())).toContain('[routed: codex sol xhigh')
     // Codex answers without starting another child process.
     expect(w.spawned.map((argv) => argv[0])).toEqual(['codex'])
   })
@@ -3213,7 +3261,7 @@ describe('failure reasons', () => {
   test('a first executor that answers carries no fall-through note and no reasons', async () => {
     const w = world({ env: gateways })
     const result = text(await w.agent())
-    expect(result).toContain('[routed: codex luna xhigh')
+    expect(result).toContain('[routed: codex sol xhigh')
     expect(result).not.toContain('[fell through:')
     expect(w.calls.some((call) => call.argv[0] === 'claude')).toBe(false)
     expect(routeEvents(w).at(-1).reasons).toEqual({})
@@ -3487,7 +3535,7 @@ describe('routed attempt outcomes', () => {
     ])
     expect(typeof started?.run_id).toBe('string')
     expect(routeEvents(w).filter((line) => line.event === 'agent_launch')).toEqual([{
-      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'codex', tier: 'luna', job_id: '', phase: 'end', outcome: 'ok', reason: '',
+      event: 'agent_launch', ts: '1970-01-01T00:16:40Z', source: 'hook', executor: 'codex', tier: 'sol', job_id: '', phase: 'end', outcome: 'ok', reason: '',
     }])
     expect(JSON.stringify(outcomes)).not.toContain(prompt)
     expect(JSON.stringify(outcomes)).not.toContain(answer)
@@ -4459,16 +4507,16 @@ describe('engine contract', () => {
     const prompted = world({ env: gateways })
     await prompted.invoke('session.start', { cwd: '/workspace', isInteractive: true })
     expect(text(await prompted.agent())).toContain('Started background job bg-')
-    expect(text(await prompted.agent({ run_in_background: false }))).toContain('[routed: codex luna xhigh')
+    expect(text(await prompted.agent({ run_in_background: false }))).toContain('[routed: codex sol xhigh')
     const printed = world({ env: gateways })
     await printed.invoke('session.start', { cwd: '/workspace', isInteractive: false })
-    expect(text(await printed.agent())).toContain('[routed: codex luna xhigh')
+    expect(text(await printed.agent())).toContain('[routed: codex sol xhigh')
   })
   test('one session start never carries into the next: a newly registered module waits until its own session says otherwise', async () => {
     const prompted = world({ env: gateways })
     await prompted.invoke('session.start', { cwd: '/workspace', isInteractive: true })
     const unstarted = world({ env: gateways })
-    expect(text(await unstarted.agent())).toContain('[routed: codex luna xhigh')
+    expect(text(await unstarted.agent())).toContain('[routed: codex sol xhigh')
   })
   test('a hook the engine dropped names why', async () => {
     const w = world({ env: gateways })

@@ -10,6 +10,10 @@ The binding routing statement is `AGENTS.md, 'Delegation routing'` in the shared
 does not restate it. It explains hook behavior, task tags and result checks. Shared doctrine:
 `prompt://dryvist/auto-ai-agent/model-delegation`.
 
+- The Codex lead uses the latest listed stable Sol at `xhigh`, resolved from `codex debug models` at runtime.
+  Every Sol dispatch selects the highest semantic version (including major-only versions) among `visibility=list`
+  slugs ending exactly `-sol`; exclude mini and preview variants. Never use `config.toml`, a hard-coded version,
+  or a cache-file fallback. A failed or empty catalog stops lead discovery and falls through the worker ladder.
 - Codex qualifies only with a usable quota reading below 100% used; `codex-quota` refusals or unknown readings do not qualify.
 - Complicated bulk and mandatory auth, secrets, router, memory and cluster topics use `[class: bulk-complex]`.
 - Public sandboxes accept only obvious, definitely non-sensitive coding in public repos and return a ready PR. Leak-scan before merge. Never auto-merge.
@@ -63,8 +67,9 @@ when routing stops:
    A row runs only if it meets all job needs. Absolute local paths and worktrees require a local workspace, which public
    sandboxes lack. `[needs: network]` with `[repo: owner/repository]` requires repo egress: a Codex row with an operator
    ship launcher or a public sandbox for a public repo. `[needs: network]` alone requires open-web access; no executor
-   offers it, so the spawn is refused. A shipping Codex worker starts empty, clones the tagged repo, commits through the
-   GitHub API (signed), and opens a draft PR; it never sees the caller's checkout, so push a local branch first.
+   offers it, so the spawn is refused. Read-only GitHub work uses `[task: code] [repo: owner/repository]`
+   without `[needs: network]`. A shipping Codex worker starts empty, clones the tagged repo, commits through
+   the GitHub API (signed), and opens a draft PR; it never sees the caller's checkout, so push a local branch first.
    For an existing PR branch, name an existing worktree or use worktree isolation; sandbox jobs clone the default branch,
    so their brief must tell them to fetch the PR branch. Routed CLI children use event mode: no first event within 60
    seconds means `no_start`; check-ins every five minutes track output, Codex session records and worktree state, and
