@@ -15,7 +15,7 @@ worker_command() {
       printf '%s\n' "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -"
       ;;
     Antigravity)
-      printf '%s\n' "agy --model gemini-helium-high --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'"
+      printf '%s\n' 'agy --model "${AGY_MODEL:?set AGY_MODEL}" --mode accept-edits --sandbox --output-format stream-json --print=<prompt-file>'
       ;;
     'Qwen Code Qwen Cloud')
       printf '%s\n' "untrusted-job start --tool qwen-code-qwencloud '<owner/repo>' '<prompt>'"

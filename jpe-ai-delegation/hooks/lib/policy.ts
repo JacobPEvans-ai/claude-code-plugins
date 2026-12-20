@@ -24,8 +24,8 @@ export const CODEX: Record<Label, Route> = {
   deep: { family: 'luna', effort: 'xhigh' },
 }
 
-// Antigravity (agy) runs gemini-helium-high without an effort flag (ai-llm-prompts AGENTS.md, 'Delegation routing').
-export const AGY_MODEL = 'gemini-helium-high'
+// The launcher supplies the agy model; automatic routing has no model fallback.
+export const AGY_MODEL_ENV = 'AGY_MODEL'
 
 export const AGY: Record<Label, AgyRoute> = {
   bulk: { family: 'helium' },
@@ -317,15 +317,17 @@ export function agyAnswer(stdout: string): { text?: string; status?: string } {
 }
 
 // The only way to build an `agy` command. Reject mismatched families, unsupported efforts, and forbidden models.
-export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?: string): string[] {
+export function agyArgv(sandbox: Sandbox, route: AgyRoute, model: string | undefined, prompt: string, cwd?: string): string[] {
   const { family } = route as { family: string; effort?: unknown }
   if (family !== 'helium') throw new Error(`agy model must be the helium family, got ${family}`)
   if ('effort' in route) throw new Error('agy model does not use an effort flag')
-  if (forbiddenModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
+  const configuredModel = model?.trim()
+  if (!configuredModel) throw new Error(`${AGY_MODEL_ENV} is required; configure the agy model in the environment`)
+  if (forbiddenModel(configuredModel)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
   const settings = cwd ? ['--settings', JSON.stringify({ permissions: { allow: [`read_file(${cwd})`] } })] : []
-  return ['agy', '--model', AGY_MODEL, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
+  return ['agy', '--model', configuredModel, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
 }
 
 // Subscription executors as data, in static order; no Claude rung sits outside this table. Rows may be

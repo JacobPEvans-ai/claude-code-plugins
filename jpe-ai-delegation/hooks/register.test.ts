@@ -3,11 +3,13 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
-import { AGY, AGY_MODEL, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY_MODEL_ENV } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
 const RAN = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false }
+const TEST_AGY_MODEL = 'test-agy-model'
 const CATALOG = JSON.stringify({ models: [
   { slug: 'gpt-6.9-luna', visibility: 'list', priority: 0 },
   { slug: 'gpt-6.10-luna', visibility: 'list', priority: 4 },
@@ -95,7 +97,7 @@ function world(w: World = {}) {
   const timers: { delay: number; at: number }[] = []
   // Armed timers still waiting to fire, so a test can move the fake clock past one and run its callback.
   const timerCallbacks: { delay: number; at: number; callback: () => void }[] = []
-  const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
+  const env: Record<string, string> = { HOME: '/home/test', AGY_MODEL: TEST_AGY_MODEL, ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
   let codexSessionSearches = 0
@@ -2185,7 +2187,7 @@ describe('judge and session policy', () => {
       const policy = r.sections[0].text
       expect(policy).not.toContain('Check codex-quota first')
       expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text [class: text]', 'put all text in the prompt', 'on-host local model first', 'well-defined coding [class: simple]', 'trusted local Qwen Code', 'Qwen Cloud, ZCode and OpenCode Go', 'non-sensitive [task: code] work in a verified public repository', 'ready PR', 'leak-scanned before merge', 'never auto-merge', 'Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh', 'Antigravity (agy) runs gemini-helium-high without an effort flag', 'Tag open-web work [needs: network]', 'add [repo: owner/repository] when it must ship', 'Tag read-only GitHub work [task: code] [repo: owner/repository]', 'No Agent spawn runs on a Claude model', 'secrets, credentials, inventory or incident content never go to an executor']) expect(policy).toContain(fragment)
+      for (const fragment of ['Tag self-contained text [class: text]', 'put all text in the prompt', 'on-host local model first', 'well-defined coding [class: simple]', 'trusted local Qwen Code', 'Qwen Cloud, ZCode and OpenCode Go', 'non-sensitive [task: code] work in a verified public repository', 'ready PR', 'leak-scanned before merge', 'never auto-merge', 'Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh', 'Antigravity (agy) uses its configured helium model without an effort flag', 'Tag open-web work [needs: network]', 'add [repo: owner/repository] when it must ship', 'Tag read-only GitHub work [task: code] [repo: owner/repository]', 'No Agent spawn runs on a Claude model', 'secrets, credentials, inventory or incident content never go to an executor']) expect(policy).toContain(fragment)
       expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
       expect(policy).not.toMatch(/harness|headless/i)
     })
@@ -4411,28 +4413,30 @@ describe('Antigravity (agy) rung', () => {
     expect(w.signals.filter((entry) => entry.program === 'agy').map((entry) => entry.signal)).toEqual(['SIGTERM', 'SIGKILL'])
   })
 
-  test('agyArgv enforces the helium high model without an effort flag and chooses plan vs accept-edits mode', () => {
-    expect(AGY_MODEL).toBe('gemini-helium-high')
+  test('agyArgv passes the configured helium model without an effort flag and chooses plan vs accept-edits mode', () => {
+    const model = TEST_AGY_MODEL
+    expect(AGY_MODEL_ENV).toBe('AGY_MODEL')
     for (const route of Object.values(AGY)) {
       expect(route).toEqual({ family: 'helium' })
-      const withCwd = agyArgv('read-only', route, 'Review diff', '/workspace')
+      const withCwd = agyArgv('read-only', route, model, 'Review diff', '/workspace')
       expect(withCwd).toContain('--add-dir')
       expect(withCwd).toContain('/workspace')
       const settingsIndex = withCwd.indexOf('--settings')
       expect(settingsIndex).toBeGreaterThan(-1)
       expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
       expect(withCwd).toContain('--print=Review diff')
-      const withWrite = agyArgv('workspace-write', route, 'Fix bug')
+      const withWrite = agyArgv('workspace-write', route, model, 'Fix bug')
       expect(withWrite).toEqual([
-        'agy', '--model', 'gemini-helium-high', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
+        'agy', '--model', model, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
       ])
       expect(withWrite).not.toContain('--effort')
       expect(withWrite).not.toContain('--settings')
       expect([withCwd, withWrite].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
     }
-    expect(() => agyArgv('read-only', { family: 'neon' as any }, 'x')).toThrow('helium')
-    expect(() => agyArgv('read-only', { family: 'helium', effort: 'high' } as any, 'x')).toThrow('effort flag')
-    expect(() => agyArgv('read-only', { family: 'helium' }, '   ')).toThrow('prompt')
+    expect(() => agyArgv('read-only', { family: 'neon' as any }, model, 'x')).toThrow('helium')
+    expect(() => agyArgv('read-only', { family: 'helium', effort: 'high' } as any, model, 'x')).toThrow('effort flag')
+    expect(() => agyArgv('read-only', { family: 'helium' }, undefined, 'x')).toThrow('AGY_MODEL is required')
+    expect(() => agyArgv('read-only', { family: 'helium' }, model, '   ')).toThrow('prompt')
   })
 
   test('agy always ranks below Codex and all other subscriptions, even when Codex is over pace', () => {
@@ -4448,14 +4452,14 @@ describe('Antigravity (agy) rung', () => {
     expect(order.indexOf('agy')).toBeGreaterThan(order.indexOf('opencode-go'))
   })
 
-  test('when Codex is exhausted or fails, Antigravity runs helium high without an effort flag on private, other and fallback public code work', async () => {
+  test('when Codex is exhausted or fails, Antigravity passes its configured model without an effort flag on private, other and fallback public code work', async () => {
     const priv = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
     const rPriv = text(await priv.agent(coding))
     expect(rPriv).toContain('agy private ok')
     expect(rPriv).toContain('[routed: agy helium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', 'gemini-helium-high', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
+      'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
@@ -4467,6 +4471,12 @@ describe('Antigravity (agy) rung', () => {
     await advisory.agent({ subagent_type: 'Plan', description: 'plan', prompt: 'Design the change.' })
     expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('--mode')
     expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('plan')
+  })
+
+  test('agy fails closed with a clear error when AGY_MODEL is unset', async () => {
+    const missing = world({ quota: 1, env: { AGY_MODEL: '' }, agyAvailable: true, repository: { visibility: 'private', private: true } })
+    expect(text(await missing.agent(coding))).toContain('AGY_MODEL is required')
+    expect(missing.calls.some((call) => call.argv[0] === 'agy')).toBe(false)
   })
 
   test('an empty agy answer names the first stderr line in its fall-through reason', async () => {
