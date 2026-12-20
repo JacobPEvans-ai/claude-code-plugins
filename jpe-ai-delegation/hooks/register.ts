@@ -2015,7 +2015,7 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
   // A thrown routing error is kept per call for the refusal to name it; a dropped hook is named by the engine.
   const routeErrors = new WeakMap<object, string>()
-  on('tool.call', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
+  on('tool.run', { tool: 'Agent' }, ($, e) => route($, e as never, true).catch((err: unknown) => {
     routeErrors.set(e as object, errorCause(err))
     throw err
   }) as never).catch(async ($, e, next) => {
@@ -2026,10 +2026,10 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
       const event = newEvent(original)
       event.error = cause
       const guards = await routeGuards($, original, event)
-      if (!guards.allowed) return guards.result
-      return refuse($, original, event, `${NO_EXECUTOR} (error: ${cause})`, NO_EXECUTOR_AFTER_ERROR_REASON)
+      if (!guards.allowed) return guards.result as never
+      return refuse($, original, event, `${NO_EXECUTOR} (error: ${cause})`, NO_EXECUTOR_AFTER_ERROR_REASON) as never
     } catch (err) {
-      return failure(original, `routing failed closed (error: ${errorCause(err)})`)
+      return failure(original, `routing failed closed (error: ${errorCause(err)})`) as never
     }
   })
 

@@ -120,7 +120,7 @@ jobs:
 
       - name: Install Claude Code for hook tests
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.322
+          curl -fsSL https://claude.ai/install.sh | bash -s latest
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Validate jpe-ai-delegation (the hooks module must load)
