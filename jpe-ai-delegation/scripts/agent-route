@@ -12,7 +12,7 @@ fail() {
 worker_command() {
   case "$1" in
     Codex)
-      printf '%s\n' "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<sol-model>' -o '<output-file>' -"
+      printf '%s\n' "codex exec --json -s workspace-write -c 'model_reasoning_effort=\"xhigh\"' --skip-git-repo-check -m '<luna-model>' -o '<output-file>' -"
       ;;
     Antigravity)
       printf '%s\n' "agy --model gemini-4-hydrogen-medium --effort medium --mode accept-edits --sandbox --output-format stream-json '--print=<prompt-file>'"

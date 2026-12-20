@@ -10,10 +10,11 @@ The binding routing statement is `AGENTS.md, 'Delegation routing'` in the shared
 does not restate it. It explains hook behavior, task tags and result checks. Shared doctrine:
 `prompt://dryvist/auto-ai-agent/model-delegation`.
 
-- The Codex lead uses the latest listed stable Sol at `xhigh`, resolved from `codex debug models` at runtime.
-  Every Sol dispatch selects the highest semantic version (including major-only versions) among `visibility=list`
-  slugs ending exactly `-sol`; exclude mini and preview variants. Never use `config.toml`, a hard-coded version,
-  or a cache-file fallback. A failed or empty catalog stops lead discovery and falls through the worker ladder.
+- The externally launched Codex lead uses the latest listed stable Sol at `xhigh`; the hook launches only Luna workers at `xhigh`.
+  Resolve each family from `codex debug models` at runtime: select the highest semantic version (including major-only versions)
+  among `visibility=list` slugs ending exactly `-sol` for the lead or `-luna` for workers. Exclude mini and preview variants.
+  Never use `config.toml`, a hard-coded version, or a cache-file fallback. A failed or empty catalog stops lead discovery
+  and falls through the worker ladder. The ladder still selects workers; the hook never launches Sol.
 - Codex qualifies only with a usable quota reading below 100% used; `codex-quota` refusals or unknown readings do not qualify.
 - Complicated bulk and mandatory auth, secrets, router, memory and cluster topics use `[class: bulk-complex]`.
 - Public sandboxes accept only obvious, definitely non-sensitive coding in public repos and return a ready PR. Leak-scan before merge. Never auto-merge.
