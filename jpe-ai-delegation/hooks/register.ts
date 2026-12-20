@@ -1011,7 +1011,8 @@ async function retryAfterMs($: Engine, event: RouteEvent): Promise<number | unde
 // sat out earlier failures, the refusal also names when a retry can work. The route line's reason keeps its existing
 // values.
 async function refuse($: Engine, e: AgentCall, event: RouteEvent, text: string, reason: string): Promise<unknown> {
-  const timedOut = event.fell_through_from.filter((id) => event.reasons[id]?.startsWith('timeout after '))
+  const timedOutPrefixes = ['timeout after ', 'no progress for ', 'backstop after ']
+  const timedOut = event.fell_through_from.filter((id) => timedOutPrefixes.some((prefix) => event.reasons[id]?.startsWith(prefix)))
   const retry = await retryAfterMs($, event)
   if (retry !== undefined) event.retry_after_ms = retry
   const named = text === NO_EXECUTOR && timedOut.length

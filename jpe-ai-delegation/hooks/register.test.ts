@@ -1715,7 +1715,7 @@ describe('background spawns', () => {
     w.advanceTo(T1 + 10 * MIN)
     await settle()
     expect(waitingLines(w)).toHaveLength(1)
-    expect(w.appended[0]).toContain('FAIL | router | no non-Claude executor answered; nothing ran')
+    expect(w.appended[0]).toContain('FAIL | router | no non-Claude executor answered; codex timed out and may have left partial work')
     expect(w.appended[0]).toContain('[fell through: codex: no progress for 15 min ; uncommitted: none; agy: agy returned status SUCCESS with an empty response]')
     expect(w.submitted).toHaveLength(1)
     expect(routeEvents(w).filter((line) => line.event === 'route').at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON })
@@ -4117,6 +4117,14 @@ describe('foreground executor queue', () => {
     expect(text(await pb)).toContain('the foreground route has no time left')
     expect(w.killed.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
     expect(w.spawned.filter((argv) => argv[0] === 'codex')).toHaveLength(1)
+  })
+
+  test('stalled and backstopped first attempts name the executor as partial work', async () => {
+    const stalled = world({ env: gateways, childHangsAfterFirst: 'codex', childStallTimeout: true, sandboxAvailable: false })
+    expect(await detached(stalled)).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
+
+    const backstopped = world({ env: gateways, childHangsAfterFirst: 'codex', childBackstopTimeout: true, sandboxAvailable: false })
+    expect(await detached(backstopped)).toContain('no non-Claude executor answered; codex timed out and may have left partial work')
   })
 
   test('a thrown first attempt never sticks the queue: the queued call still runs and answers', async () => {

@@ -100,8 +100,9 @@ when routing stops:
    tools; unset enables every table row's tool. Each `route` lists skipped rows with reason `ineligible`, `exhausted`,
    `expired`, `not_installed`, `failed`, `recent_failures`, `budget_unknown` or `budget_spent`.
 4. Executor failure, empty answer or unknown quota falls through. If none answers, refuse with
-   `no non-Claude executor answered; nothing ran` and route reason `stopped`. On timeout, name each timed-out executor
-   in `no non-Claude executor answered; <executor> timed out and may have left partial work`, and include uncommitted
+   `no non-Claude executor answered; nothing ran` and route reason `stopped`. When a child times out, stalls, or reaches
+   the backstop, name each executor in
+   `no non-Claude executor answered; <executor> timed out and may have left partial work`, and include uncommitted
    paths from `git status --porcelain` in its work directory for the lead to inspect before retrying. A skipped
    `recent_failures` executor adds `Retry after <time>.` (earliest cooldown end, ISO 8601 UTC) and `retry_after_ms` to
    the route. If earlier executors ran, put `[fell through: <executor>: <reason>; ...]` immediately above the result
