@@ -320,20 +320,7 @@ export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?:
   if (forbiddenModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
-  const workDir = cwd?.startsWith('/') && cwd !== '/' && !cwd.split('/').includes('..') ? cwd.replace(/\/+$/, '') : undefined
-  const namedReadPaths = workDir ? promptPaths(prompt).flatMap((path) => {
-    if (path.startsWith('~') || path.split(/[\\/]/).includes('..') || /[()*?\[\]\n\r\0]/.test(path)) return []
-    const absolute = path.startsWith('/') ? path : `${workDir}/${path}`
-    return absolute.startsWith('/') ? [`read_file(${absolute})`] : []
-  }) : []
-  // Grant agy workspace reads and inspection commands; agy never commits.
-  const allowList = workDir ? [...new Set([
-      `read_file(${workDir}/**)`,
-      ...namedReadPaths,
-      'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
-      'command(git status)', 'command(git diff)',
-    ])] : []
-  const settings = workDir ? ['--settings', JSON.stringify({ permissions: { allow: allowList } })] : []
+  const settings = cwd ? ['--settings', JSON.stringify({ permissions: { allow: [`read_file(${cwd})`] } })] : []
   return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
 }
 

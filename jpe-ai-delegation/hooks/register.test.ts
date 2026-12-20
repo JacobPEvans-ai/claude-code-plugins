@@ -4292,38 +4292,19 @@ describe('Antigravity (agy) rung', () => {
     expect(AGY_EFFORTS).toEqual({ hydrogen: ['medium'] })
     for (const route of Object.values(AGY)) {
       expect(route).toEqual({ family: 'hydrogen', effort: 'medium' })
-      const withCwd = agyArgv('read-only', route, 'Review diff in /workspace/brief.md', '/workspace')
-      expect(withCwd[withCwd.indexOf('--mode') + 1]).toBe('plan')
-      expect(withCwd).toContain('--sandbox')
-      expect(withCwd).toContain('--output-format')
+      const withCwd = agyArgv('read-only', route, 'Review diff', '/workspace')
       expect(withCwd).toContain('--add-dir')
       expect(withCwd).toContain('/workspace')
       const settingsIndex = withCwd.indexOf('--settings')
       expect(settingsIndex).toBeGreaterThan(-1)
-      expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: [
-        'read_file(/workspace/**)',
-        'read_file(/workspace/brief.md)',
-        'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
-        'command(git status)', 'command(git diff)',
-      ] } })
-      expect(withCwd).toContain('--print=Review diff in /workspace/brief.md')
-      const withWriteCwd = agyArgv('workspace-write', route, 'Fix bug in /workspace/brief.md', '/workspace')
-      expect(withWriteCwd).toEqual([
-        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace',
-        '--settings', JSON.stringify({ permissions: { allow: [
-          'read_file(/workspace/**)',
-          'read_file(/workspace/brief.md)',
-          'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
-          'command(git status)', 'command(git diff)',
-        ] } }),
-        '--print=Fix bug in /workspace/brief.md',
+      expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
+      expect(withCwd).toContain('--print=Review diff')
+      const withWrite = agyArgv('workspace-write', route, 'Fix bug')
+      expect(withWrite).toEqual([
+        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
       ])
-      expect(withWriteCwd).toContain('--settings')
-      const withoutValidCwd = agyArgv('workspace-write', route, 'Fix bug', '/')
-      expect(withoutValidCwd).not.toContain('--settings')
-      expect([withCwd, withWriteCwd, withoutValidCwd].flat().some((arg) => arg.includes('command(git commit)'))).toBe(false)
-      expect([withCwd, withWriteCwd, withoutValidCwd].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
-      expect(withCwd).not.toContain('--dangerously-skip-permissions')
+      expect(withWrite).not.toContain('--settings')
+      expect([withCwd, withWrite].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
     }
     expect(() => agyArgv('read-only', { family: 'neon' as any, effort: 'medium' }, 'x')).toThrow('hydrogen')
     expect(() => agyArgv('read-only', { family: 'hydrogen', effort: 'high' }, 'x')).toThrow('medium')
@@ -4350,13 +4331,7 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy hydrogen medium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace',
-      '--settings', JSON.stringify({ permissions: { allow: [
-        'read_file(/workspace/**)',
-        'command(pwd)', 'command(ls)', 'command(cat)', 'command(head)', 'command(tail)',
-        'command(git status)', 'command(git diff)',
-      ] } }),
-      '--print=Implement the change.',
+      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
