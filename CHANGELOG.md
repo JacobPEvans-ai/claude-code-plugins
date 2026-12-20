@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.99.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.2...v6.99.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** supervise routed children by progress check-ins ([#1064](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1064)) ([f960efd](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f960efd60913ed30dd0135314dfd17e9700d656c))
+
 ## [6.99.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.99.1...v6.99.2) (2026-12-19)
 
 
