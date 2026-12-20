@@ -326,7 +326,8 @@ export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?:
   if (forbiddenModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
-  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
+  const settings = cwd ? ['--settings', JSON.stringify({ permissions: { allow: [`read_file(${cwd})`] } })] : []
+  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), ...settings, `--print=${prompt}`]
 }
 
 // Subscription executors as data, in static order; no Claude rung sits outside this table. Rows may be
