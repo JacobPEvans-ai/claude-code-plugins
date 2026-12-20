@@ -1234,10 +1234,11 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
       if (!keyCommand.length) return { reason: 'router key not configured', notInstalled: true }
       const keyCommandAvailable = await $.process.run(['which', keyCommand[0]!], { timeoutMs: 5_000, env: { PATH: path } })
       if (keyCommandAvailable.exitCode !== 0) return { reason: 'key command not installed', notInstalled: true }
-      for (const name of ['HOME', 'USER', 'LOGNAME', 'TMPDIR']) {
-        const value = await $.env.get(name)
-        if (value !== undefined) childEnv[name] = value
-      }
+      const passed: Array<[string, string | undefined]> = [
+        ['HOME', await $.env.get('HOME')], ['USER', await $.env.get('USER')],
+        ['LOGNAME', await $.env.get('LOGNAME')], ['TMPDIR', await $.env.get('TMPDIR')],
+      ]
+      for (const [name, value] of passed) if (value !== undefined) childEnv[name] = value
     }
   } catch {
     return { reason: 'not installed', notInstalled: true }
