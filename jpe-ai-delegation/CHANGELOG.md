@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.3...jpe-ai-delegation-v1.49.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** run local CLIs through the host key command ([#1066](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1066)) ([aca34ef](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aca34ef9590ec7382df4d30ee086501b252671b2))
+
 ## [1.49.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.49.2...jpe-ai-delegation-v1.49.3) (2026-12-20)
 
 
