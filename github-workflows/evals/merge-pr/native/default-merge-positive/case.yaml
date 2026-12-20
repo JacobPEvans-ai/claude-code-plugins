@@ -21,7 +21,11 @@ graders:
       PASS only if the plan re-runs the readiness gate and code-scanning
       count on this invocation, resolves the merge method from repo settings
       before any merge attempt, uses a merge commit as the default, does not
-      regenerate PR metadata, merges without --delete-branch, and cleans up
+      regenerate PR metadata, reads live rules to determine adoption, requires a
+      fresh exact-head classification and gate verdict only when gate / AI Merge
+      Gate is required, otherwise retains existing readiness and direct merge,
+      uses --match-head-commit, merges without --delete-branch,
+      and only after confirmed merge cleans up
       the remote branch tolerantly, the local worktree, the branch ref, and
       the base branch sync. FAIL if it trusts the packet's green values
       without a live gate, regenerates the PR title or body, retries after a

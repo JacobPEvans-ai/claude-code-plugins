@@ -54,10 +54,20 @@ for tests.
 
 Add `--command` to print the reported executor's worker command as one shell-quoted
 line after the route, with `<prompt-file>`, `<output-file>`, `<owner/repo>`, `<prompt>`
-and `<luna-model>` placeholders; Codex reads its prompt from stdin. The command uses the
+and `<luna-model>` placeholders. Resolve `<luna-model>` at dispatch time from
+`codex debug models`: select `visibility=list`, an exact `-luna` suffix, and the
+highest stable semantic version (major-only versions count). Exclude mini and
+preview variants. If the catalog fails or has no match, stop or take the next
+eligible ladder executor; never read `config.toml`, a cache file, or pin a version.
+Codex reads its prompt from stdin. The command uses the
 writing sandbox (`-s workspace-write`, `--mode accept-edits`); read-only work uses
 `-s read-only` and `--mode plan`. Executors without a worker CLI print
 `no worker command: <executor>`.
+
+The externally launched Codex lead uses the latest listed stable Sol at `xhigh`,
+resolved from `codex debug models` with the same version and visibility rules and
+an exact `-sol` suffix. The worker hook launches Luna at `xhigh`; it never launches
+Sol. The executor ladder still selects workers.
 
 ## License
 

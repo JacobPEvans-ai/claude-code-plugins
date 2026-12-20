@@ -12,7 +12,7 @@ export type AgyRoute = { family: AgyFamily; effort: string }
 // 'bulk-complex' comes before 'bulk' and 'complex' so `pickLabel` matches the longer word first.
 export const LABELS: readonly Label[] = ['bulk-complex', 'bulk', 'standard', 'complex', 'plan', 'deep']
 
-// Codex runs Luna at xhigh (ai-llm-prompts AGENTS.md, 'Delegation routing').
+// Codex workers run Luna at xhigh (ai-llm-prompts AGENTS.md, 'Delegation routing').
 export const CODEX_EFFORTS: Record<Family, readonly string[]> = { luna: ['xhigh'] }
 
 export const CODEX: Record<Label, Route> = {
@@ -233,13 +233,19 @@ export function retiredAgent(type: string | undefined, retired: ReadonlyMap<stri
   return command === undefined ? undefined : { type: name, command }
 }
 
-// Preferred listed model of a family in Codex's own model cache. The cache ranks models by `priority`
-// (lowest is newest), so no version is parsed or written here and a new release is picked up with no change.
-export function newestModel(cacheText: string, family: string): string | undefined {
-  const found = (JSON.parse(cacheText).models ?? []).filter(
-    (m: { slug: string; visibility?: string }) => m.visibility === 'list' && m.slug.endsWith(`-${family}`),
-  )
-  found.sort((a: { priority?: number }, b: { priority?: number }) => (a.priority ?? Infinity) - (b.priority ?? Infinity))
+// Resolve the newest listed stable family from `codex debug models`, never a cache or configured default.
+export function newestModel(catalogText: string, family: string): string | undefined {
+  const models: unknown = JSON.parse(catalogText).models
+  if (!Array.isArray(models)) return undefined
+  const found: { slug: string; version: number[] }[] = []
+  for (const model of models) {
+    if (model?.visibility !== 'list' || typeof model.slug !== 'string') continue
+    const match = /^gpt-(\d+)(?:\.(\d+))?(?:\.(\d+))?-([a-z]+)$/.exec(model.slug)
+    if (!match || match[4] !== family) continue
+    const version = match.slice(1, 4).map((part) => Number(part ?? 0))
+    if (version.every(Number.isSafeInteger)) found.push({ slug: model.slug, version })
+  }
+  found.sort((a, b) => b.version[0] - a.version[0] || b.version[1] - a.version[1] || b.version[2] - a.version[2])
   return found[0]?.slug
 }
 

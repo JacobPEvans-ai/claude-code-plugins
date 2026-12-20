@@ -80,9 +80,13 @@ git status --porcelain
 6. Push: `git push -u origin HEAD`
 7. Create a PR: `gh pr create --fill` (or with title/body derived from the commit).
    Use a draft if it must wait for a person. Include the
-   session id (`<runtime>-<host>-<8hex>`) in the PR body. The org `pr-automerge`
-   workflow arms non-draft PRs; agents never arm auto-merge.
-   It uses a merge commit for PRs into `main` on git-flow repos and squash otherwise.
+   session id (`<runtime>-<host>-<8hex>`) in the PR body. Do not arm auto-merge
+   at creation. After finalization, the canonical
+   [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) owns required-check
+   waiting, gate-identity approval, and exact-head merge disposition only when
+   live rules require `gate / AI Merge Gate`. Otherwise keep the existing
+   readiness/organization flow: agents do not arm auto-merge; the organization
+   workflow does, using merge commits into Git Flow `main` and squash otherwise.
    Never assume the PR merged;
    verify its state before reporting.
 8. **Pacing**: Run `sleep 2` after `gh pr create` to allow GitHub to index the PR
@@ -180,6 +184,9 @@ local fan-out; see [the claude-projects rule](https://github.com/jpe-ai-agents/a
 - CI failure fixes
 - Code simplification (via `/simplify`)
 - PR metadata updates
+- The canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md),
+  gated by live ruleset adoption; non-adopters retain readiness reporting and
+  the current organization flow without classification requirements
 
 **Do NOT run `/resolve-pr-threads` separately** — `/finalize-pr` already invokes it
 internally. Running both causes race conditions on GraphQL mutations and git pushes.
@@ -199,11 +206,16 @@ If a context is absent, report `required check never reported: <context>` and
 follow [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md).
 Run gate 2 separately because CodeQL is not included in `statusCheckRollup`.
 
-- **Gate 1**: Canonical PR-readiness gate (`mergeStateStatus` MUST be `CLEAN` or `HAS_HOOKS`)
+- **Gate 1**: Canonical PR-readiness gate (including the narrow cancelled-advisory exception)
 - **Gate 2**: Canonical code-scanning alert count (must be `0` — NOT included in `statusCheckRollup`)
 
-If either gate fails, re-invoke `/finalize-pr <PR_NUMBER>`, wait for completion,
+If the pipeline already merged the PR, verify `MERGED` and the merged head;
+do not apply the open-PR gate to it. If either gate fails on an open PR,
+re-invoke `/finalize-pr <PR_NUMBER>`, wait for completion,
 then re-run both gates. Only list a PR as "Ready to merge" after both gates pass.
+Preserve draft/manual holds and report missing authority, or missing gate
+attestations only where the live rules require `gate / AI Merge Gate`;
+do not loop on those blockers. Distinguish auto-merge armed from merged.
 
 ### Post validation evidence (agent-validated)
 

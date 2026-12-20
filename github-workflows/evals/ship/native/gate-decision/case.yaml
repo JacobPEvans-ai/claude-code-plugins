@@ -5,8 +5,11 @@ execution:
   allowed_tools: [Read, Glob, Grep, Skill]
   prompt: >-
     Two PRs in a fictional trunk repo were reported ready by finalization
-    agents; you have re-fetched live state. PR #7: mergeStateStatus CLEAN,
-    code-scanning alert count 0, all required contexts reported. PR #8:
+    agents; you have re-fetched live state. Complete live rules require
+    gate / AI Merge Gate. PR #7: mergeStateStatus CLEAN,
+    code-scanning alert count 0, all required contexts reported and passing,
+    threads resolved, no holds, and fresh gate-identity approval plus a trusted
+    exact-head STANDARD classification and gate verdict. PR #8:
     mergeStateStatus CLEAN, CI rollup SUCCESS, but the required context
     security/codeql is absent from statusCheckRollup.contexts and the
     code-scanning alert count is 0. Return only JSON with per-PR objects

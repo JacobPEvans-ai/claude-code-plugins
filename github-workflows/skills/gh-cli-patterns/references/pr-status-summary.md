@@ -3,6 +3,12 @@
 Reference detail for `gh-cli-patterns`, used by /ship and /finalize-pr for their status output. Loaded on demand.
 Every `Ready to merge` entry must pass the [canonical PR-readiness gate](../SKILL.md#canonical-pr-readiness-gate), including the
 [PR feedback ledger](pr-feedback-ledger.md) and required status-check reporting.
+Use the [PR pipeline](pr-pipeline.md) to determine adoption from live rules;
+exact-head verdict/class and gate identity checks apply only where
+`gate / AI Merge Gate` is required. Other repositories retain existing readiness
+reporting without an attestation requirement. Report `Auto-merge armed`
+separately from `Merged`; only live readback proves either state. Missing
+required gate evidence is blocked, not ready.
 
 Single authoritative format for all PR status output. Reference this section from any
 skill that emits a summary — do NOT define local output formats in individual skills.
@@ -43,8 +49,8 @@ Blocked — needs human (2):
 
 | Emoji | Condition |
 |-------|-----------|
-| ✅ | `mergeable == MERGEABLE` AND `mergeStateStatus == CLEAN` or `HAS_HOOKS`, no unresolved threads, zero unaddressed feedback, and every required check reported |
-| 🟡 | `mergeStateStatus == BEHIND`/`UNKNOWN`/`UNSTABLE`, `reviewDecision == REVIEW_REQUIRED`, or `mergeable == UNKNOWN` (GitHub computing) |
+| ✅ | Full canonical readiness and any adopted exact-head gate pass, including the narrow cancelled-advisory exception |
+| 🟡 | `mergeStateStatus == BEHIND`/`UNKNOWN`, required checks pending, review/manual path required, or `mergeable == UNKNOWN` (GitHub computing) |
 | 🔴 | `mergeable == CONFLICTING`, `mergeStateStatus == BLOCKED`/`DIRTY`/`DRAFT`, `reviewDecision == CHANGES_REQUESTED`, unresolved threads, unaddressed feedback, a required check never reported, `isDraft == true`, or CI failed |
 
 ## Status tags
@@ -59,8 +65,8 @@ Append after the URL, separated by ` | `. Omit when no issues exist ("Ready for 
 | `required check never reported: <context>` | Required context absent from the status rollup | Required context absent from the status rollup |
 | `CHANGES_REQUESTED` | `reviewDecision == CHANGES_REQUESTED` | `reviewDecision == CHANGES_REQUESTED` |
 | `Review required` | `reviewDecision == REVIEW_REQUIRED` | `reviewDecision == REVIEW_REQUIRED` |
-| `CI pending` | `statusCheckRollup.state != SUCCESS` | `mergeStateStatus == UNKNOWN`/`UNSTABLE` |
-| `CI failed` | CI checks terminal failure | `mergeStateStatus == BLOCKED` (when other fields clean) |
+| `CI pending` | Required checks pending | Required checks pending; inspect per-check results |
+| `CI failed` | Actual check failure or required cancellation | Actual check failure or required cancellation; advisory cancellation alone is not failure |
 | `Draft` | `isDraft == true` | `isDraft == true` |
 | `Behind {default}` | `mergeStateStatus == BEHIND` | `mergeStateStatus == BEHIND` |
 
