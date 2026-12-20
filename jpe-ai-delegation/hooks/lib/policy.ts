@@ -590,7 +590,7 @@ export function attemptCooldownEnd(outcomes: readonly AttemptOutcome[], executor
 export function recentAttemptFailures(outcomes: readonly AttemptOutcome[], executor: Executor, nowMs: number): boolean {
   return attemptCooldownEnd(outcomes, executor, nowMs) !== undefined
 }
-const FAILED_ENDS: readonly JobEnd[] = ['no_commit', 'timeout', 'rate_limited', 'refused']
+const FAILED_ENDS: readonly JobEnd[] = ['no_commit', 'timeout', 'rate_limited', 'refused', 'failed']
 // The wall-clock time in milliseconds at which an executor's per-repository job cooldown ends, or undefined while it is
 // not cooling down. Two or more of the executor's last three ended jobs for this repository (by end anchor) failed:
 // 60 minutes after the newest failure's end anchor, or until the end of that UTC hour when it is `rate_limited`.
