@@ -4426,6 +4426,7 @@ describe('Antigravity (agy) rung', () => {
       expect(withWrite).toEqual([
         'agy', '--model', 'gemini-helium-high', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
       ])
+      expect(withWrite).not.toContain('--effort')
       expect(withWrite).not.toContain('--settings')
       expect([withCwd, withWrite].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
     }
