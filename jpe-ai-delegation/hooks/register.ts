@@ -2019,10 +2019,10 @@ ${PROMPT_POLICY}`, scope: 'session' }] }
       const event = newEvent(original)
       event.error = cause
       const guards = await routeGuards($, original, event)
-      if (!guards.allowed) return guards.result
-      return refuse($, original, event, `${NO_EXECUTOR} (error: ${cause})`, NO_EXECUTOR_AFTER_ERROR_REASON)
+      if (!guards.allowed) return guards.result as never
+      return refuse($, original, event, `${NO_EXECUTOR} (error: ${cause})`, NO_EXECUTOR_AFTER_ERROR_REASON) as never
     } catch (err) {
-      return failure(original, `routing failed closed (error: ${errorCause(err)})`)
+      return failure(original, `routing failed closed (error: ${errorCause(err)})`) as never
     }
   })
 
