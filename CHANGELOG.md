@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.1...v6.101.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** route Agent calls once the engine allows them ([#1079](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1079)) ([0a1efd3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0a1efd39333f2765b91ea67f68063beab3494483))
+
 ## [6.101.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.0...v6.101.1) (2026-12-20)
 
 
