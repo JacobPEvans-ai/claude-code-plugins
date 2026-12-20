@@ -31,6 +31,9 @@ type World = {
   childSilentAfterStart?: string
   codexSessionPath?: string
   codexSessionGrows?: boolean
+  codexSessionMissing?: boolean
+  codexSessionInitiallyMissing?: boolean
+  workdirFileChanges?: boolean
   runThrows?: string[]
   answerByPrompt?: Record<string, string>
   gitStatus?: string
@@ -94,6 +97,7 @@ function world(w: World = {}) {
   const env: Record<string, string> = { HOME: '/home/test', ...(w.quotaUrl === null ? {} : { AGENT_QUOTA_QUERY_URL: w.quotaUrl ?? QUOTA_BASE }), ...w.env }
   const outputFiles = new Map<string, string>()
   let outputFileCount = 0
+  let codexSessionSearches = 0
   let clockNow = w.now ?? 1_000_000
   // The fixture can advance a hung child's no-start, check-in or backstop timer; a completing child leaves them pending.
   let hungChild = false
@@ -117,10 +121,12 @@ function world(w: World = {}) {
       if (w.fsThrows || (w.files?.[path] === undefined && !outputFiles.has(path) && !rooted && path !== w.readThrows && path !== w.readHangs)) throw new Error('metadata read failed')
       const kind = w.quotaFileTypes?.[path] ?? w.pathKinds?.[path] ?? 'file'
       const sessionElapsed = Math.max(0, clockNow - (w.now ?? 1_000_000))
+      const changingSessionFile = sessionPath && w.codexSessionGrows === true
+      const changingWorkdirFile = w.workdirFileChanges && path === '/workspace/src/dirty.ts'
       return {
         kind: kind === 'directory' ? 'dir' : kind === 'symlink' && options?.resolve === false ? 'other' : 'file',
-        size: sessionPath ? (w.codexSessionGrows ? 10 + Math.floor(sessionElapsed / CHECKIN_INTERVAL_MS) : 10) : new TextEncoder().encode(outputFiles.get(path) ?? w.files?.[path] ?? '').byteLength,
-        mtimeMs: sessionPath && w.codexSessionGrows ? clockNow : 0,
+        size: sessionPath ? (w.codexSessionGrows ? 10 + Math.floor(sessionElapsed / CHECKIN_INTERVAL_MS) : 10) : changingWorkdirFile ? 10 + Math.floor(sessionElapsed / CHECKIN_INTERVAL_MS) : new TextEncoder().encode(outputFiles.get(path) ?? w.files?.[path] ?? '').byteLength,
+        mtimeMs: changingSessionFile || changingWorkdirFile ? clockNow : 0,
         isLink: kind === 'symlink',
       }
     },
@@ -187,7 +193,11 @@ function world(w: World = {}) {
           stdout: template === '-d' ? w.shipDirectory ?? '/tmp/worktree' : template?.endsWith('XXXXXX') ? `${template.slice(0, -6)}fixture-${++outputFileCount}` : `/tmp/final-${++outputFileCount}` }
       }
       if (argv[0] === 'find') {
-        if (argv[1]?.endsWith('/.codex/sessions')) return { ...RAN, stdout: `${w.codexSessionPath ?? '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl'}\n` }
+        if (argv[1]?.endsWith('/.codex/sessions')) {
+          codexSessionSearches++
+          if (w.codexSessionMissing || (w.codexSessionInitiallyMissing && codexSessionSearches === 1)) return { ...RAN, stdout: '' }
+          return { ...RAN, stdout: `${w.codexSessionPath ?? '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl'}\n` }
+        }
         return { ...RAN, stdout: '' }
       }
       if (argv[0] === 'realpath') {
@@ -2913,6 +2923,42 @@ describe('routed Codex child', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.executor === 'codex')
     expect(started?.run_id).toBe(checkins[0]?.run_id)
     expect(outcome?.run_id).toBe(started?.run_id)
+  })
+
+  test('a silent Codex child with a changing dirty file survives three check-ins and completes', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionMissing: true, gitStatus: ' M src/dirty.ts\n', workdirFileChanges: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    for (const minute of [5, 10, 15]) {
+      w.advanceTo(1_000_000 + minute * 60_000)
+      await settle()
+    }
+    w.releaseChild('codex')
+    await settle()
+    expect(w.appended[0]).toContain('[routed: codex')
+    expect(w.killed).toEqual([])
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins).toHaveLength(3)
+    expect(checkins.every((line) => line.progress === true && line.evidence.includes('workdir'))).toBe(true)
+  })
+
+  test('a Codex session record that appears after thread.started is tracked from its first check-in', async () => {
+    const w = world({ holdChild: ['codex'], childSilentAfterStart: 'codex', codexSessionInitiallyMissing: true, codexSessionGrows: true })
+    await w.agent({ description: '[class: standard]', prompt: 'Implement the change.', run_in_background: true })
+    const settle = async () => { for (let i = 0; i < 5000; i++) await Promise.resolve() }
+    await settle()
+    for (const minute of [5, 10, 15]) {
+      w.advanceTo(1_000_000 + minute * 60_000)
+      await settle()
+    }
+    w.releaseChild('codex')
+    await settle()
+    expect(w.appended[0]).toContain('[routed: codex')
+    expect(w.killed).toEqual([])
+    const checkins = routeEvents(w).filter((line) => line.event === 'checkin' && line.executor === 'codex')
+    expect(checkins).toHaveLength(3)
+    expect(checkins.map((line) => line.evidence)).toEqual([[], ['session_record'], ['session_record']])
   })
 
   test('a Codex child with three empty check-ins is killed as stalled and routing tries agy', async () => {

@@ -325,7 +325,32 @@ function childRunId(executor: Executor, startedMs: number | null): string {
 async function workdirSnapshot($: Engine, directory: string): Promise<string | undefined> {
   try {
     const status = await $.process.run(['git', '-C', directory, 'status', '--porcelain'], { timeoutMs: 5_000 })
-    if (status.exitCode === 0 && status.isStdoutTruncated !== true) return `git:${status.stdout}`
+    if (status.exitCode === 0 && status.isStdoutTruncated !== true) {
+      const paths = status.stdout.split('\n').flatMap((line) => {
+        if (line.length < 4) return []
+        const code = line.slice(0, 2)
+        let path = line.slice(3)
+        if (/[RC]/.test(code)) {
+          const renameAt = path.lastIndexOf(' -> ')
+          if (renameAt !== -1) path = path.slice(renameAt + 4)
+        }
+        if (path.startsWith('"') && path.endsWith('"')) {
+          try { path = JSON.parse(path) as string } catch { path = path.slice(1, -1) }
+        }
+        return path ? [`${directory.replace(/\/$/, '')}/${path}`] : []
+      })
+      const files = await withTimeout($, Promise.all(paths.map(async (path) => {
+        try { return await $.fs.stat(path) } catch { return undefined }
+      })), 5_000)
+      let newest = 0
+      let size = 0
+      for (const file of files) {
+        if (!file) continue
+        newest = Math.max(newest, file.mtimeMs)
+        size += file.size
+      }
+      return `git:${status.stdout}:mtime:${newest}:size:${size}`
+    }
   } catch {
     // The directory may not be a Git worktree.
   }
@@ -412,8 +437,8 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
   let workdirState: string | undefined
   let sessionPath: string | undefined
   let recordState: { size: number; mtimeMs: number } | undefined
+  let threadId: string | undefined
   let threadBuffer = ''
-  let sessionSearchDone = false
   const byteLength = (text: string) => new TextEncoder().encode(text).byteLength
   const read = (async () => {
     const spawnedMs = await spawnedMsPromise
@@ -428,7 +453,7 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
     const acceptPiece = async (piece: { stream: 'stdout' | 'stderr'; text: string }) => {
       out[piece.stream] += piece.text
       outputBytes += byteLength(piece.text)
-      if (supervisor.codex && piece.stream === 'stdout' && !sessionSearchDone) {
+      if (supervisor.codex && piece.stream === 'stdout' && !threadId) {
         threadBuffer += piece.text
         const lines = threadBuffer.split('\n')
         threadBuffer = lines.pop() ?? ''
@@ -436,8 +461,8 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
           try {
             const event = JSON.parse(line) as { type?: unknown; thread_id?: unknown }
             if (event.type !== 'thread.started' || typeof event.thread_id !== 'string') continue
-            sessionSearchDone = true
-            sessionPath = await codexSessionRecord($, event.thread_id)
+            threadId = event.thread_id
+            sessionPath = await codexSessionRecord($, threadId)
             if (sessionPath) recordState = await sessionRecordSnapshot($, sessionPath)
             break
           } catch {
@@ -486,6 +511,10 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
         const evidence: string[] = []
         if (outputBytes > lastOutputBytes) evidence.push('stdout')
         lastOutputBytes = outputBytes
+        if (!sessionPath && threadId) {
+          sessionPath = await codexSessionRecord($, threadId)
+          if (sessionPath) recordState = await sessionRecordSnapshot($, sessionPath)
+        }
         if (sessionPath) {
           const current = await sessionRecordSnapshot($, sessionPath)
           if (current && recordState && (current.size > recordState.size || current.mtimeMs > recordState.mtimeMs)) evidence.push('session_record')

@@ -48,7 +48,8 @@ when routing stops:
 1. **Eligibility.** On-host aliases, Codex, agy and trusted local rows may see private work. Qwen Code Qwen Cloud
    (`untrusted-job --tool qwen-code-qwencloud`), OpenCode Qwen Cloud (`--tool opencode-qwencloud`), OpenCode Go
    (`--tool opencode`) and Cursor (`--tool cursor-agent`) accept only non-sensitive `[task: code]` in a verified public
-   repo. Public visibility verdicts cache for one hour in plugin data, or `~/.claude/ai-delegation-visibility.json`.
+   repo. Repository visibility verdicts, public or private, cache for one hour; API errors are never cached. Cache data
+   is in plugin data or `~/.claude/ai-delegation-visibility.json`.
    The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
    name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
    Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, OpenCode Go, Codex, Cursor, agy, then local
