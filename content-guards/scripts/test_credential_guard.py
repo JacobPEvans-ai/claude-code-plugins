@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Tests for credential-guard.py evaluate() - the pure detection core.
+"""Tests for credential-guard.py detection and fixed hook diagnostics.
 
 Run: python3 content-guards/scripts/test_credential_guard.py
 Credential-shaped samples are assembled at runtime so this file carries none.
 """
 
 import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).parent / "credential-guard.py"
@@ -83,8 +86,28 @@ def run() -> int:
         got = cg.evaluate(tool, tool_input)
         kind = got[0] if got else None
         if kind != want:
-            failed += 1
             print(f"FAIL {label}: want {want}, got {kind}")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input=json.dumps({"tool_name": tool, "tool_input": tool_input}),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        expected = ""
+        if got:
+            message = cg._DIAGNOSTICS[got[1]]
+            output = (
+                {"hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": message,
+                }} if want == "block" else {"systemMessage": message}
+            )
+            expected = json.dumps(output) + "\n"
+        if kind != want or result.returncode != 0 or result.stderr or result.stdout != expected:
+            failed += 1
+            print(f"FAIL {label}: hook protocol differs from fixed diagnostic")
     print(f"{len(CASES) - failed}/{len(CASES)} passed")
     return 1 if failed else 0
 
@@ -100,6 +123,7 @@ def test_curl_argv_block_message():
     )
     assert verdict is not None
     assert verdict[0] == "block"
+    assert verdict[1] == "credential-in-curl-argv"
     for expected in (
         "credential-in-curl-argv",
         "visible in the process list",
@@ -108,8 +132,9 @@ def test_curl_argv_block_message():
         "--data-binary @-",
         "-K -",
     ):
-        assert expected in verdict[1]
+        assert expected in cg._DIAGNOSTICS[verdict[1]]
 
 
 if __name__ == "__main__":
+    test_curl_argv_block_message()
     raise SystemExit(run())
