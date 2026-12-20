@@ -114,6 +114,15 @@ _BLOCK_CURL_ARGV = (
     "`-K -` (curl config on stdin) for `-u` credentials."
 )
 
+# Only fixed rule diagnostics cross the hook's output boundary.
+_DIAGNOSTICS = {
+    "credential-in-curl-argv": _BLOCK_CURL_ARGV,
+    "secret-redirect-to-file": _BLOCK_REDIRECT,
+    "secret-shapes-on-disk": _BLOCK_SHAPES,
+    "public-repo-leakage": _BLOCK_LEAKAGE,
+    "password-literal-assign": _WARN_PASSWORD,
+}
+
 
 def new_text(tool_name: str, tool_input: dict) -> str:
     """Text a file tool would add; every payload variant is scanned."""
@@ -128,24 +137,24 @@ def new_text(tool_name: str, tool_input: dict) -> str:
 
 
 def evaluate(tool_name: str, tool_input: dict) -> tuple[str, str] | None:
-    """Return ("block" | "warn", message) or None when the call is clean."""
+    """Return ("block" | "warn", rule) or None when the call is clean."""
     if tool_name == "Bash":
         command = str(tool_input.get("command", ""))
         if _CURL_ARGV.search(command):
-            return "block", _BLOCK_CURL_ARGV
+            return "block", "credential-in-curl-argv"
         if _SECRET_REDIRECT.search(command):
-            return "block", _BLOCK_REDIRECT
+            return "block", "secret-redirect-to-file"
         return None
     text = new_text(tool_name, tool_input)
     if not text:
         return None
     path = str(tool_input.get("file_path", ""))
     if _SECRET_SHAPES.search(text):
-        return "block", _BLOCK_SHAPES
+        return "block", "secret-shapes-on-disk"
     if "/git/public/" in path and _PUBLIC_LEAKAGE.search(text):
-        return "block", _BLOCK_LEAKAGE
+        return "block", "public-repo-leakage"
     if _PASSWORD_ASSIGN.search(text):
-        return "warn", _WARN_PASSWORD
+        return "warn", "password-literal-assign"
     return None
 
 
@@ -157,7 +166,8 @@ def main() -> None:
         sys.exit(0)
     if verdict is None:
         sys.exit(0)
-    kind, message = verdict
+    kind, rule = verdict
+    message = _DIAGNOSTICS[rule]
     if kind == "block":
         print(json.dumps({
             "hookSpecificOutput": {

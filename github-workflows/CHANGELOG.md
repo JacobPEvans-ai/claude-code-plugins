@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.19.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.18.0...github-workflows-v6.19.0) (2026-12-20)
+
+
+### Features
+
+* **workflows:** codify gated PR pipeline and runtime model selection ([#1078](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1078)) ([29ec594](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/29ec594f53f1237a695e613cf7dc8f8e30801ad5))
+
 ## [6.18.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.17.3...github-workflows-v6.18.0) (2026-12-09)
 
 
