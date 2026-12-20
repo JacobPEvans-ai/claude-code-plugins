@@ -18,10 +18,9 @@ does not restate it. It explains hook behavior, task tags and result checks. Sha
 - Codex qualifies only with a usable quota reading below 100% used; `codex-quota` refusals or unknown readings do not qualify.
 - Complicated bulk and mandatory auth, secrets, router, memory and cluster topics use `[class: bulk-complex]`.
 - Public sandboxes accept only obvious, definitely non-sensitive coding in public repos and return a ready PR. Leak-scan before merge. Never auto-merge.
-- Antigravity (`agy`) uses `AGY_MODEL` without an effort flag, below Codex and
-  other subscriptions. The operator's Nix configuration sets `AGY_MODEL` from
-  the model registry to the same value as the agy guard's allowed model. Routing
-  between executors is automatic; the agy model isn't chosen per brief.
+- Antigravity (`agy`) is below subscriptions; omit `--effort`. Operator's Nix
+  sets `AGY_MODEL` from the model registry to the agy guard's allowed model.
+  Executor routing is automatic; briefs don't pick it.
 
 The hook ranks eligible executors at call time. `agent-route` does not read quota; it reports a route from the hook's ladder data.
 
