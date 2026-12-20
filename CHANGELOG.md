@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.0...v6.101.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **content-guards:** use structured guard diagnostics ([#1081](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1081)) ([a9b54e1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a9b54e17bf246eb9122ddb09f67598b97d1c3459))
+
 ## [6.101.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.100.0...v6.101.0) (2026-12-20)
 
 
