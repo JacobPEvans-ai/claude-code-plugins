@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHILD_STALL_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
+import { AGY, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -27,9 +27,6 @@ const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
 // The detached background path waits at most this long for a cooling executor row before it gives up.
 const BACKGROUND_WAIT_MAX_MS = 2_700_000
-// The Codex child streams through `$.process.spawn`: `$.process.run` stops every child at ten minutes, and a long
-// task is not a failure. This bound ends the stream instead; leaving the loop kills the child.
-const LONG_RUN_MS = 3_600_000
 const QUOTA_TIMEOUT_MS = 3_000
 const QUOTA_REFRESH_MS = 600_000
 const QUOTA_TOKEN_MAX_BYTES = 4096
@@ -96,6 +93,7 @@ const JOB_STATUS_BUDGET_MS = 3_000
 const JOB_STATUS_TIMEOUT_MS = 15_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
+const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
 const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex runs Luna at xhigh. Antigravity (agy) runs Hydrogen at medium. Tag network work [needs: network] and name [repo: owner/repository] when it must ship. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
@@ -317,14 +315,106 @@ function quotaLine(score: Score | undefined): string {
   return score.exhausted ? 'codex-quota: exhausted' : 'codex-quota: available'
 }
 
-// One streamed child: its output, first-event delay and exit details, or a rejection when an enabled bound expires.
-async function runChild($: Engine, argv: string[], input: string, timeoutMs: number, env: Record<string, string>, startMs: number | undefined, stallMs: number | undefined, onFirstPiece?: (firstEventMs: number | null) => Promise<void>): Promise<{ exitCode: number; signal: string | null; stdout: string; stderr: string; firstEventMs: number | null }> {
+type ChildSupervisor = { runId: string; executor: Executor; workDir: string; codex?: boolean }
+let childRunSequence = 0
+
+function childRunId(executor: Executor, startedMs: number | null): string {
+  return `${executor}-${startedMs ?? 'unknown'}-${++childRunSequence}`
+}
+
+async function workdirSnapshot($: Engine, directory: string): Promise<string | undefined> {
+  try {
+    const status = await $.process.run(['git', '-C', directory, 'status', '--porcelain'], { timeoutMs: 5_000 })
+    if (status.exitCode === 0 && status.isStdoutTruncated !== true) return `git:${status.stdout}`
+  } catch {
+    // The directory may not be a Git worktree.
+  }
+  try {
+    const listed = await $.process.run(['find', directory, '-type', 'f', '-print0'], { timeoutMs: 5_000 })
+    if (listed.exitCode !== 0 || listed.isStdoutTruncated === true) return undefined
+    const paths = listed.stdout.split('\0').filter(Boolean)
+    if (!paths.length) return 'files:empty'
+    const files = await withTimeout($, Promise.all(paths.map((path) => $.fs.stat(path))), 5_000)
+    let newest = 0
+    for (let index = 1; index < files.length; index++) {
+      if (files[index]!.mtimeMs > files[newest]!.mtimeMs) newest = index
+    }
+    const file = files[newest]!
+    return `files:${paths[newest]}:${file.mtimeMs}:${file.size}`
+  } catch {
+    return undefined
+  }
+}
+
+async function codexSessionRecord($: Engine, threadId: string): Promise<string | undefined> {
+  if (!/^[A-Za-z0-9_-]+$/.test(threadId)) return undefined
+  const home = await $.env.get('HOME')
+  if (!home) return undefined
+  try {
+    const found = await $.process.run(['find', `${home}/.codex/sessions`, '-type', 'f', '-name', `*-${threadId}.jsonl`, '-print', '-quit'], { timeoutMs: 5_000 })
+    return found.exitCode === 0 && found.isStdoutTruncated !== true ? found.stdout.trim().split('\n')[0] || undefined : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function sessionRecordSnapshot($: Engine, path: string): Promise<{ size: number; mtimeMs: number } | undefined> {
+  try {
+    const file = await $.fs.stat(path)
+    return { size: file.size, mtimeMs: file.mtimeMs }
+  } catch {
+    return undefined
+  }
+}
+
+async function checkInChild($: Engine, supervisor: ChildSupervisor, elapsedMs: number, evidence: string[], emptyChecks: number): Promise<void> {
+  const hook_version = await hookVersion($)
+  await logDecision($, JSON.stringify({ event: 'checkin', run_id: supervisor.runId, executor: supervisor.executor, elapsed_ms: elapsedMs, progress: evidence.length > 0, evidence, empty_checks: emptyChecks, hook_version }))
+}
+
+async function terminateChild($: Engine, child: ReturnType<Engine['process']['spawn']>): Promise<void> {
+  const controlled = child as typeof child & { kill?: (signal: 'SIGTERM' | 'SIGKILL') => unknown }
+  if (typeof controlled.kill !== 'function') {
+    await child.return(undefined as never).catch(() => {})
+    return
+  }
+  try {
+    await controlled.kill('SIGTERM')
+  } catch {
+    await child.return(undefined as never).catch(() => {})
+    return
+  }
+  try {
+    await withTimeout($, child.result, CHILD_TERM_GRACE_MS)
+    return
+  } catch {
+    // A child that does not exit after SIGTERM receives SIGKILL.
+  }
+  try {
+    await controlled.kill('SIGKILL')
+  } catch {
+    await child.return(undefined as never).catch(() => {})
+  }
+}
+
+// One streamed child: the first event is bounded, then regular check-ins track output, session and worktree progress.
+async function runChild($: Engine, argv: string[], input: string, timeoutMs: number, env: Record<string, string>, startMs: number | undefined, supervisor: ChildSupervisor, onFirstPiece?: (firstEventMs: number | null) => Promise<void>): Promise<{ exitCode: number; signal: string | null; stdout: string; stderr: string; firstEventMs: number | null }> {
   const child = $.process.spawn({ argv, input, env })
   const iterator = child[Symbol.asyncIterator]()
   const firstRead = startMs === undefined ? iterator.next() : withTimeout($, iterator.next(), startMs)
   const spawnedMsPromise = clockNow($)
   let firstEventMs: number | null = null
   let sawPiece = false
+  let outputBytes = 0
+  let lastOutputBytes = 0
+  let emptyChecks = 0
+  let longRunLogged = false
+  let workdirState: string | undefined
+  let sessionPath: string | undefined
+  let recordState: { size: number; mtimeMs: number } | undefined
+  let threadBuffer = ''
+  let sessionSearchDone = false
+  const byteLength = (text: string) => new TextEncoder().encode(text).byteLength
   const read = (async () => {
     const spawnedMs = await spawnedMsPromise
     const out = { stdout: '', stderr: '' }
@@ -335,22 +425,90 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
       if (startMs !== undefined && errText(err) === 'timeout') throw new Error('no_start')
       throw err
     }
-    while (!next.done) {
-      const piece = next.value
+    const acceptPiece = async (piece: { stream: 'stdout' | 'stderr'; text: string }) => {
       out[piece.stream] += piece.text
-      const nextRead = stallMs === undefined ? iterator.next() : withTimeout($, iterator.next(), stallMs)
+      outputBytes += byteLength(piece.text)
+      if (supervisor.codex && piece.stream === 'stdout' && !sessionSearchDone) {
+        threadBuffer += piece.text
+        const lines = threadBuffer.split('\n')
+        threadBuffer = lines.pop() ?? ''
+        for (const line of lines) {
+          try {
+            const event = JSON.parse(line) as { type?: unknown; thread_id?: unknown }
+            if (event.type !== 'thread.started' || typeof event.thread_id !== 'string') continue
+            sessionSearchDone = true
+            sessionPath = await codexSessionRecord($, event.thread_id)
+            if (sessionPath) recordState = await sessionRecordSnapshot($, sessionPath)
+            break
+          } catch {
+            // Non-JSON stream lines do not identify a Codex session.
+          }
+        }
+      }
       if (!sawPiece) {
         sawPiece = true
         const firstMs = await clockNow($)
         if (spawnedMs !== null && firstMs !== null) firstEventMs = firstMs - spawnedMs
         await onFirstPiece?.(firstEventMs)
+        workdirState = await workdirSnapshot($, supervisor.workDir)
+        lastOutputBytes = outputBytes
       }
-      try {
-        next = await nextRead
-      } catch (err) {
-        if (stallMs !== undefined && errText(err) === 'timeout') throw new Error('stalled')
-        throw err
+    }
+    if (next.done) {
+      const ended = await child.result
+      return { exitCode: ended.code ?? -1, signal: ended.signal ?? null, ...out, firstEventMs }
+    }
+    await acceptPiece(next.value)
+    const armCheckin = () => {
+      let timer: { cancel: () => void } | undefined
+      const due = new Promise<void>((resolve) => { timer = $.clock.after(CHECKIN_INTERVAL_MS, resolve) })
+      return { due, cancel: () => timer?.cancel() }
+    }
+    let checkinTimer = armCheckin()
+    try {
+      let pendingRead = iterator.next().then(async (piece) => {
+        if (!piece.done) await acceptPiece(piece.value)
+        return piece
+      })
+      while (true) {
+        const ready = await Promise.race([
+          pendingRead.then((piece) => ({ source: 'child' as const, piece })),
+          checkinTimer.due.then(() => ({ source: 'checkin' as const })),
+        ])
+        if (ready.source === 'child') {
+          if (ready.piece.done) break
+          pendingRead = iterator.next().then(async (piece) => {
+            if (!piece.done) await acceptPiece(piece.value)
+            return piece
+          })
+          continue
+        }
+        const evidence: string[] = []
+        if (outputBytes > lastOutputBytes) evidence.push('stdout')
+        lastOutputBytes = outputBytes
+        if (sessionPath) {
+          const current = await sessionRecordSnapshot($, sessionPath)
+          if (current && recordState && (current.size > recordState.size || current.mtimeMs > recordState.mtimeMs)) evidence.push('session_record')
+          if (current) recordState = current
+        }
+        const currentWorkdir = await workdirSnapshot($, supervisor.workDir)
+        if (workdirState !== undefined && currentWorkdir !== undefined && currentWorkdir !== workdirState) evidence.push('workdir')
+        if (currentWorkdir !== undefined) workdirState = currentWorkdir
+        const now = await clockNow($)
+        const elapsedMs = now !== null && spawnedMs !== null ? Math.max(0, now - spawnedMs) : 0
+        if (!longRunLogged && elapsedMs >= CHILD_LONG_RUN_MS) {
+          longRunLogged = true
+          const hook_version = await hookVersion($)
+          await logDecision($, JSON.stringify({ event: 'long_run', run_id: supervisor.runId, executor: supervisor.executor, elapsed_ms: elapsedMs, hook_version }))
+        }
+        emptyChecks = evidence.length ? 0 : emptyChecks + 1
+        checkinTimer.cancel()
+        await checkInChild($, supervisor, elapsedMs, evidence, emptyChecks)
+        if (emptyChecks >= 3) throw new Error('stalled')
+        checkinTimer = armCheckin()
       }
+    } finally {
+      checkinTimer.cancel()
     }
     const ended = await child.result
     return { exitCode: ended.code ?? -1, signal: ended.signal ?? null, ...out, firstEventMs }
@@ -358,8 +516,9 @@ async function runChild($: Engine, argv: string[], input: string, timeoutMs: num
   try {
     return await withTimeout($, read, timeoutMs)
   } catch (err) {
-    void child.return(undefined as never).catch(() => {})
-    throw errText(err) === 'timeout' ? new Error(`still running after ${timeoutMs} ms`) : err
+    await terminateChild($, child)
+    if (errText(err) === 'timeout') throw new Error(timeoutMs === CHILD_BACKSTOP_MS ? 'backstop' : `still running after ${timeoutMs} ms`)
+    throw err
   }
 }
 
@@ -371,6 +530,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   let exitCode: number | undefined
   let end: AttemptEnd = 'failed'
   let startedMs: number | null = null
+  let runId: string | undefined
   const shipping = needs.includes('ship') && Boolean(row.ship)
   try {
     if (shipping && !repo) {
@@ -405,8 +565,9 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
           const childEnv = shipping ? { PATH: path, HOME: hostHome } : { PATH: path }
           const workerPrompt = shipping ? `${CODEX_SHIP_PROMPT}\n\n${prompt}` : prompt
           startedMs = await clockNow($)
-          const r = await runChild($, childArgv, workerPrompt, timeoutMs, childEnv, CHILD_START_MS, CHILD_STALL_MS,
-            (firstEventMs) => logChildStarted($, 'codex', firstEventMs, job))
+          runId = childRunId('codex', startedMs)
+          const r = await runChild($, childArgv, workerPrompt, timeoutMs, childEnv, CHILD_START_MS, { runId, executor: 'codex', workDir: workDir ?? await $.session.cwd(), codex: true },
+            (firstEventMs) => logChildStarted($, 'codex', firstEventMs, job, runId))
           exitCode = r.exitCode
           if (r.signal) {
             end = attemptEnd(false, r, false)
@@ -429,7 +590,10 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
       reason = `no start within ${CHILD_START_MS / 1000} s`
     } else if (errText(err) === 'stalled') {
       end = 'stalled'
-      reason = `no output for ${CHILD_STALL_MS / 60_000} min`
+      reason = `no progress for ${CHECKIN_INTERVAL_MS * 3 / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}`
+    } else if (errText(err) === 'backstop') {
+      end = 'backstop'
+      reason = `backstop after ${CHILD_BACKSTOP_MS / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}`
     } else if (isTimeout(err)) {
       end = attemptEnd(true, undefined, false)
       reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd())))
@@ -443,7 +607,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
         // A cleanup failure must not replace the Codex result.
       }
     }
-    await logExecutorOutcome($, 'codex', end, startedMs, { executor: row.id, tier: codexRoute.family, job_id: job, reason: reason ?? failure, exitCode })
+    await logExecutorOutcome($, 'codex', end, startedMs, { executor: row.id, tier: codexRoute.family, job_id: job, reason: reason ?? failure, exitCode, run_id: runId })
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Codex failed: ${why}`)
@@ -465,13 +629,15 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   let exitCode: number | undefined
   let end: AttemptEnd = 'failed'
   let startedMs: number | null = null
+  let runId: string | undefined
   try {
     const workDir = cwd ?? await $.session.cwd()
     const argv = agyArgv(sandbox, agyRoute, prompt, workDir)
     const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...argv] : argv
     startedMs = await clockNow($)
-    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path }, CHILD_START_MS, CHILD_STALL_MS,
-      (firstEventMs) => logChildStarted($, 'agy', firstEventMs, job))
+    runId = childRunId('agy', startedMs)
+    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path }, CHILD_START_MS, { runId, executor: 'agy', workDir },
+      (firstEventMs) => logChildStarted($, 'agy', firstEventMs, job, runId))
     exitCode = r.exitCode
     if (r.signal) {
       end = attemptEnd(false, r, false)
@@ -491,14 +657,17 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
       reason = `no start within ${CHILD_START_MS / 1000} s`
     } else if (errText(err) === 'stalled') {
       end = 'stalled'
-      reason = `no output for ${CHILD_STALL_MS / 60_000} min`
+      reason = `no progress for ${CHECKIN_INTERVAL_MS * 3 / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}`
+    } else if (errText(err) === 'backstop') {
+      end = 'backstop'
+      reason = `backstop after ${CHILD_BACKSTOP_MS / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}`
     } else if (isTimeout(err)) {
       end = attemptEnd(true, undefined, false)
       reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd())))
     }
     failure = `agy invocation failed: ${errText(err)}`
   } finally {
-    await logExecutorOutcome($, 'agy', end, startedMs, { tier: agyRoute.family, job_id: job, reason: reason ?? failure, exitCode })
+    await logExecutorOutcome($, 'agy', end, startedMs, { tier: agyRoute.family, job_id: job, reason: reason ?? failure, exitCode, run_id: runId })
   }
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Antigravity failed: ${why}`)
@@ -507,11 +676,11 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
 }
 
 // Attempt outcomes use only the row id, result class, hook clock and run duration; prompt and answer text stay out of the log.
-async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null, launch: { executor?: string; tier?: string; job_id?: string; httpStatus?: number; exitCode?: number; quotaExhausted?: boolean; refused?: boolean; timedOut?: boolean; reason?: string } = {}): Promise<void> {
+async function logExecutorOutcome($: Engine, executor: Executor, end: AttemptEnd, startedMs: number | null, launch: { executor?: string; tier?: string; job_id?: string; run_id?: string; httpStatus?: number; exitCode?: number; quotaExhausted?: boolean; refused?: boolean; timedOut?: boolean; reason?: string } = {}): Promise<void> {
   const ended_ms = await clockNow($)
   const duration_ms = startedMs !== null && ended_ms !== null && ended_ms >= startedMs ? ended_ms - startedMs : undefined
   const hook_version = await hookVersion($)
-  const line = JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(duration_ms === undefined ? {} : { duration_ms }) })
+  const line = JSON.stringify({ ts_ms: ended_ms, event: 'outcome', executor, end, ended_ms, ...(launch.run_id === undefined ? {} : { run_id: launch.run_id }), ...(duration_ms === undefined ? {} : { duration_ms }) })
   const [written] = await Promise.all([
     logDecision($, line),
     logDecision($, launchEvent({ ts: ended_ms ?? Date.now(), executor: launch.executor ?? executor, tier: launch.tier, job_id: launch.job_id, phase: 'end', outcome: launchOutcome(end, launch), reason: launch.reason })),
@@ -533,10 +702,10 @@ async function logDecision($: Engine, line: string): Promise<boolean> {
   return false
 }
 
-async function logChildStarted($: Engine, executor: Executor, firstEventMs: number | null, job?: string): Promise<void> {
+async function logChildStarted($: Engine, executor: Executor, firstEventMs: number | null, job: string | undefined, runId: string): Promise<void> {
   const ts_ms = await clockNow($)
   const hook_version = await hookVersion($)
-  const line = JSON.stringify({ ts_ms, event: 'started', executor, first_event_ms: firstEventMs, ...(job === undefined ? {} : { job }) })
+  const line = JSON.stringify({ ts_ms, event: 'started', executor, run_id: runId, first_event_ms: firstEventMs, ...(job === undefined ? {} : { job }) })
   if (await logDecision($, line)) await exportTelemetry($, line, ts_ms, hook_version, 'started', { executor, first_event_ms: firstEventMs, hook_version, ...(job === undefined ? {} : { job }) })
 }
 
@@ -700,7 +869,7 @@ async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute
     return { reason: 'ship needs a [repo: owner/name] tag' }
   }
   const started = await clockNow($)
-  const limit = await childLimit($, until)
+  const limit = await childLimit($, until, CHILD_BACKSTOP_MS)
   if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const shipping = needs.includes('ship') && Boolean(row.ship)
   const isolated = shipping ? {} : await prepareWorktree($, e)
@@ -715,7 +884,7 @@ async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute
 
 async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: AgyRoute, sandbox: Sandbox, detail: string, until: number | null): Promise<Attempt & { notInstalled?: true }> {
   const started = await clockNow($)
-  const limit = await childLimit($, until)
+  const limit = await childLimit($, until, CHILD_BACKSTOP_MS)
   if (limit === 0) return { reason: NO_FOREGROUND_TIME }
   const isolated = await prepareWorktree($, e)
   if (isolated.error) return { reason: isolated.error }
@@ -915,6 +1084,68 @@ async function github($: Engine, path: string): Promise<unknown> {
   }
 }
 
+type RepositoryVisibility = 'public' | 'private'
+type VisibilityEntry = { verdict: RepositoryVisibility; checked_ms: number }
+
+async function visibilityCachePath($: Engine): Promise<string> {
+  const pluginData = (await $.env.get('CLAUDE_PLUGIN_DATA'))?.trim().replace(/\/+$/, '')
+  return pluginData ? `${pluginData}/ai-delegation-visibility.json` : `${await $.env.get('HOME')}/.claude/ai-delegation-visibility.json`
+}
+
+async function readVisibilityCache($: Engine, path: string): Promise<Record<string, VisibilityEntry>> {
+  try {
+    if (!(await $.fs.exists(path))) return {}
+    const parsed = JSON.parse((await $.fs.read(path)) as string) as Record<string, unknown>
+    const cache: Record<string, VisibilityEntry> = {}
+    for (const [repo, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== 'object') continue
+      const entry = value as { verdict?: unknown; checked_ms?: unknown }
+      if ((entry.verdict === 'public' || entry.verdict === 'private') && typeof entry.checked_ms === 'number' && Number.isFinite(entry.checked_ms)) {
+        cache[repo] = { verdict: entry.verdict, checked_ms: entry.checked_ms }
+      }
+    }
+    return cache
+  } catch {
+    return {}
+  }
+}
+
+async function writeVisibilityCache($: Engine, path: string, cache: Record<string, VisibilityEntry>): Promise<void> {
+  let temporary: string | undefined
+  try {
+    const made = await $.process.run(['mktemp', `${path}.tmp.XXXXXX`], { timeoutMs: 5_000 })
+    temporary = made.stdout.trim()
+    if (made.exitCode !== 0 || !temporary.startsWith(`${path}.tmp.`)) return
+    const wrote = await $.process.run(['tee', temporary], { stdin: JSON.stringify(cache), timeoutMs: 5_000 })
+    if (wrote.exitCode !== 0) return
+    const moved = await $.process.run(['mv', '-f', temporary, path], { timeoutMs: 5_000 })
+    if (moved.exitCode === 0) temporary = undefined
+  } catch {
+    // Visibility persistence is an optimization; the current API verdict still decides this spawn.
+  } finally {
+    if (temporary) {
+      try { await $.process.run(['rm', '-f', temporary], { timeoutMs: 5_000 }) } catch { /* The next lookup treats it as stale. */ }
+    }
+  }
+}
+
+async function repositoryVisibility($: Engine, repo: string): Promise<RepositoryVisibility | undefined> {
+  const path = await visibilityCachePath($)
+  const now = await clockNow($)
+  const cache = await readVisibilityCache($, path)
+  const cached = cache[repo]
+  if (now !== null && cached && now >= cached.checked_ms && now - cached.checked_ms < REPOSITORY_VISIBILITY_TTL_MS) return cached.verdict
+  const repository = await github($, repo) as { visibility?: string; private?: boolean }
+  const verdict: RepositoryVisibility | undefined = repository.visibility === 'public' && repository.private === false
+    ? 'public'
+    : repository.visibility === 'private' || repository.private === true ? 'private' : undefined
+  if (verdict && now !== null) {
+    cache[repo] = { verdict, checked_ms: now }
+    await writeVisibilityCache($, path, cache)
+  }
+  return verdict
+}
+
 // The tagged repository, or without a tag the one inferred from the prompt paths, when the task is non-sensitive
 // coding in a verified public repository; otherwise undefined. `codeTask` is an explicit `[task: code]` tag or a
 // `code` classification. Either way GitHub visibility decides.
@@ -925,8 +1156,7 @@ async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promi
     const root = tagged ? undefined : await repositoryRoot($, e)
     const repo = tagged ?? (root ? await inferredRepository($, root) : undefined)
     if (!repo) return undefined
-    const repository = await github($, repo) as { visibility?: string; private?: boolean }
-    return repository.visibility === 'public' && repository.private === false ? repo : undefined
+    return await repositoryVisibility($, repo) === 'public' ? repo : undefined
   } catch {
     await logDecision($, 'public repository could not be verified')
     return undefined
@@ -994,10 +1224,12 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
   let end: AttemptEnd = 'failed'
   let reason: string | undefined
   let exitCode: number | undefined
+  let runId: string | undefined
   try {
     startedMs = await clockNow($)
-    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path, AI_LOCAL_CLI_ROUTER_KEY: routerKey }, CHILD_START_MS, CHILD_STALL_MS,
-      (firstEventMs) => logChildStarted($, row.id, firstEventMs))
+    runId = childRunId(row.id, startedMs)
+    const r = await runChild($, childArgv, '', timeoutMs, { PATH: path, AI_LOCAL_CLI_ROUTER_KEY: routerKey }, CHILD_START_MS, { runId, executor: row.id, workDir: cwd ?? await $.session.cwd() },
+      (firstEventMs) => logChildStarted($, row.id, firstEventMs, undefined, runId!))
     exitCode = r.exitCode
     if (r.signal) { reason = signalReason(r.signal, r.stderr); return { reason } }
     if (r.exitCode !== 0) { reason = exitReason(r.exitCode, r.stderr); return { reason } }
@@ -1007,12 +1239,13 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
     return { text: answer }
   } catch (error) {
     if (errText(error) === 'no_start') end = 'no_start'
-    else if (errText(error) === 'stalled') end = 'stalled'
+    else if (errText(error) === 'stalled') { end = 'stalled'; reason = `no progress for ${CHECKIN_INTERVAL_MS * 3 / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}` }
+    else if (errText(error) === 'backstop') { end = 'backstop'; reason = `backstop after ${CHILD_BACKSTOP_MS / 60_000} min${await uncommittedSuffix($, cwd ?? (await $.session.cwd()))}` }
     else if (isTimeout(error)) { end = 'timeout'; reason = timeoutReason(timeoutMs, await uncommittedSuffix($, cwd ?? (await $.session.cwd()))); return { reason } }
-    reason = boundedReason(errText(error))
+    reason ??= boundedReason(errText(error))
     return { reason }
   } finally {
-    await logExecutorOutcome($, row.id, end, startedMs, { tier: row.model, job_id: e.backgroundJob, reason, exitCode })
+    await logExecutorOutcome($, row.id, end, startedMs, { tier: row.model, job_id: e.backgroundJob, reason, exitCode, run_id: runId })
   }
 }
 
@@ -1582,7 +1815,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
           unconfirmed = Boolean(result) && run.unconfirmed === true
           unaccepted = Boolean(result) && !run.accepted && !unconfirmed
         } else {
-          const out = await queuedAttempt($, row.id, foreground, until, async () => runLocalCoding($, e, row, await repositoryRoot($, e) ?? await $.session.cwd(), LONG_RUN_MS))
+          const out = await queuedAttempt($, row.id, foreground, until, async () => runLocalCoding($, e, row, await repositoryRoot($, e) ?? await $.session.cwd(), CHILD_BACKSTOP_MS))
           if (out && hasChatTemplateLeak(out.text)) {
             skipped[executor] = 'failed'
             reason = 'answer contains chat-template syntax'
