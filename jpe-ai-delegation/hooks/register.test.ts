@@ -496,8 +496,25 @@ describe('launch events', () => {
     expect(launchOutcome('failed', { httpStatus: 429 })).toBe('rate_limited')
     expect(launchOutcome('failed', { reason: 'provider returned insufficient_quota' })).toBe('quota_exhausted')
     expect(launchOutcome('failed', { quotaExhausted: true })).toBe('quota_exhausted')
+    for (const reason of ['Budget has been exceeded! Current cost: 1.13, Max budget: 1.0', 'budget exceeded', 'max budget reached']) {
+      expect(launchOutcome('failed', { reason })).toBe('quota_exhausted')
+    }
+    expect(launchOutcome('failed', { reason: 'provider returned an ordinary failure' })).toBe('failed')
     expect(launchOutcome('failed', { reason: 'repository not approved' })).toBe('refused')
     expect(launchOutcome('failed', { refused: true })).toBe('refused')
+  })
+
+  test('two budget failures in a row put the executor in cooldown', () => {
+    const now = Date.parse('2026-12-19T10:10:00Z')
+    const executor = 'qwen-code-qwencloud'
+    const reason = 'Budget has been exceeded! Current cost: 1.13, Max budget: 1.0'
+    const budgetEnd = jobState({ state: 'failed', end: 'failed', reason })!.end
+    expect(jobState({ state: 'failed', end: 'failed', reason: 'ordinary failure' })).toEqual({ end: 'failed' })
+    const outcomes = [
+      { job: 'j-0123456789abcdef', repo: 'owner/project', executor, end: budgetEnd, ts_ms: now - 10 * 60_000, ended_ms: now - 10 * 60_000 },
+      { job: 'j-fedcba9876543210', repo: 'owner/project', executor, end: budgetEnd, ts_ms: now - 5 * 60_000, ended_ms: now - 5 * 60_000 },
+    ]
+    expect(recentFailures(outcomes, executor, 'owner/project', now)).toBe(true)
   })
 
   test('provider rate limit spellings accept underscore, space, hyphen and no separator', () => {
