@@ -253,7 +253,7 @@ function world(w: World = {}) {
       if (argv[0] === 'which') {
         if (argv[1] === 'agy') return { ...RAN, exitCode: w.agyAvailable === true ? 0 : 1 }
         if (argv[1] === 'untrusted-job' || argv[1] === 'zcode-job') return { ...RAN, exitCode: w.sandboxAvailable === false || w.sandboxClient === 'none' || (w.sandboxClient && w.sandboxClient !== argv[1]) ? 1 : 0 }
-        if (argv[1] === 'qwen' || argv[1] === 'opencode') return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1]) ? 0 : 1 }
+        if (argv[1] === 'qwen' || argv[1] === 'opencode' || (argv[1] !== undefined && w.localCliAvailable?.includes(argv[1]))) return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1] ?? '') ? 0 : 1 }
         return { ...RAN, exitCode: w.sandboxAvailable === false ? 1 : 0 }
       }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
@@ -265,7 +265,7 @@ function world(w: World = {}) {
         ].join('\n')
         return { ...RAN, exitCode: w.agySignal ? -1 : w.agyExit ?? 0, signal: w.agySignal, stdout, stderr: w.agyStderr ?? '' }
       }
-      if (argv[0] === '/bin/sh' && (argv[5] === 'qwen' || argv[5] === 'opencode')) return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
+      if (argv[0] === '/bin/sh' && (argv[5] === 'qwen' || argv[5] === 'opencode' || (argv[5] !== undefined && w.localCliAvailable?.includes(argv[5])))) return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
       if (argv[0] === 'untrusted-job') {
         if (w.untrustedJobTimeout && argv[1] === 'start') throw new Error('timeout')
         if (w.untrustedJobThrows) throw new Error('dispatch failed')
@@ -4483,6 +4483,47 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
     expect(call).toContain('/Users/test/repo')
     expect(call).toContain('-p')
     expect(call).toContain('Edit /Users/test/repo/src/a.ts.')
+  })
+
+  test('a configured local key command prefixes qwen argv without receiving the router key', async () => {
+    const prompt = 'Edit /Users/test/repo/src/a.ts.'
+    const w = world({
+      quota: 1, repository: { visibility: 'private', private: true },
+      env: { AI_LOCAL_CLI_KEY_COMMAND: 'aikey-command \t  local-cli', PATH: '/custom/bin', USER: 'test-user', LOGNAME: 'test-login', TMPDIR: '/tmp/session' },
+      localCliAvailable: ['aikey-command', 'qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      gitStatus: ' M src/a.ts',
+    })
+    const result = text(await w.agent({ description: '[task: code]', prompt }))
+    expect(result).toContain('[routed: trusted local Qwen Code')
+    const expectedArgv = ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', '/Users/test/repo', 'aikey-command', 'local-cli', 'qwen', '-p', prompt]
+    expect(w.spawned.find((argv) => argv.includes('aikey-command'))).toEqual(expectedArgv)
+    expect(w.calls.find((call) => call.argv[0] === '/bin/sh' && call.argv.includes('aikey-command'))?.env).toEqual({
+      PATH: '/home/test/.local/bin:/etc/profiles/per-user/test-user/bin:/run/current-system/sw/bin:/custom/bin',
+      HOME: '/home/test', USER: 'test-user', LOGNAME: 'test-login', TMPDIR: '/tmp/session',
+    })
+  })
+
+  test('neither local router key variable set keeps the router key configuration reason', async () => {
+    const w = world({
+      quota: 1, repository: { visibility: 'private', private: true }, localCliAvailable: ['qwen'],
+      pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      gitStatus: ' M src/a.ts',
+    })
+    await w.agent({ description: '[task: code]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
+    expect(routeEvents(w).at(-1).reasons['qwen-code-local']).toBe('router key not configured')
+    expect(w.spawned.some((argv) => argv.includes('qwen'))).toBe(false)
+  })
+
+  test('a missing local key command returns a command-safe reason', async () => {
+    const w = world({
+      quota: 1, repository: { visibility: 'private', private: true }, sandboxAvailable: false, env: { AI_LOCAL_CLI_KEY_COMMAND: 'missing-key-command' },
+      localCliAvailable: ['qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      gitStatus: ' M src/a.ts',
+    })
+    await w.agent({ description: '[task: code]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
+    expect(routeEvents(w).at(-1).reasons['qwen-code-local']).toBe('key command not installed')
+    expect(w.spawned.some((argv) => argv.includes('qwen'))).toBe(false)
+    expect(w.writes.join('\n')).not.toContain('missing-key-command')
   })
 
   for (const [name, help, approvalArgs] of [
