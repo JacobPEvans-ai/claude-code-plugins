@@ -1422,6 +1422,16 @@ describe('capped ladder', () => {
     expect(failed.cacheWrites).toEqual([])
     expect(failed.calls.some((call) => call.argv[0] === 'mv' && call.argv[3] === cachePath)).toBe(false)
   })
+  test('a relative plugin data path uses the HOME visibility cache fallback', async () => {
+    const cachePath = '/home/test/.claude/ai-delegation-visibility.json'
+    const w = world({ quota: 1, env: { ...gateways, CLAUDE_PLUGIN_DATA: 'plugin-data' }, files: {
+      [cachePath]: JSON.stringify({ 'owner/project': { verdict: 'public', checked_ms: 1_000_000 } }),
+    } })
+    await w.agent(coding)
+
+    expect(w.fetches.some((fetch) => fetch.url === 'https://api.github.com/repos/owner/project')).toBe(false)
+    expect([...w.fsTouches, ...w.cacheWrites, ...w.calls.flatMap((call) => call.argv)].some((path) => path.startsWith('plugin-data/'))).toBe(false)
+  })
   test('AGENT_ROUTE_SANDBOX_TOOLS can select the Qwen Code Cloud row', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'qwen-code-qwencloud' } })
     expect(text(await w.agent(coding))).toContain('[routed: Qwen Code Qwen Cloud sandbox;')

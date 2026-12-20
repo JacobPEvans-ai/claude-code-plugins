@@ -1118,7 +1118,7 @@ type VisibilityEntry = { verdict: RepositoryVisibility; checked_ms: number }
 
 async function visibilityCachePath($: Engine): Promise<string> {
   const pluginData = (await $.env.get('CLAUDE_PLUGIN_DATA'))?.trim().replace(/\/+$/, '')
-  return pluginData ? `${pluginData}/ai-delegation-visibility.json` : `${await $.env.get('HOME')}/.claude/ai-delegation-visibility.json`
+  return pluginData?.startsWith('/') ? `${pluginData}/ai-delegation-visibility.json` : `${await $.env.get('HOME')}/.claude/ai-delegation-visibility.json`
 }
 
 async function readVisibilityCache($: Engine, path: string): Promise<Record<string, VisibilityEntry>> {
