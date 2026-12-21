@@ -4431,13 +4431,11 @@ describe('Antigravity (agy) rung', () => {
       const withCwd = agyArgv('read-only', route, 'Review diff', '/workspace')
       expect(withCwd).toContain('--add-dir')
       expect(withCwd).toContain('/workspace')
-      const settingsIndex = withCwd.indexOf('--settings')
-      expect(settingsIndex).toBeGreaterThan(-1)
-      expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
+      expect(withCwd).not.toContain('--settings')
       expect(withCwd).toContain('--print=Review diff')
-      const withWrite = agyArgv('workspace-write', route, 'Fix bug')
+      const withWrite = agyArgv('workspace-write', route, 'Fix bug', '/workspace')
       expect(withWrite).toEqual([
-        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
+        'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Fix bug',
       ])
       expect(withWrite).not.toContain('--settings')
       expect([withCwd, withWrite].some((argv) => argv.some((arg, index) => arg === '--mode' && argv[index + 1] === 'auto'))).toBe(false)
@@ -4467,7 +4465,7 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy hydrogen medium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
+      'agy', '--model', 'gemini-4-hydrogen-medium', '--effort', 'medium', '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
