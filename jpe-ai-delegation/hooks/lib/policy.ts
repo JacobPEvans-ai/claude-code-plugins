@@ -6,8 +6,8 @@ export type Verdict = { verdict: 'safe' | 'unsafe'; reason: string }
 export type Sandbox = 'read-only' | 'workspace-write'
 export type Family = 'luna'
 export type Route = { family: Family; effort: string }
-export type AgyFamily = 'hydrogen'
-export type AgyRoute = { family: AgyFamily; effort: string }
+export type AgyFamily = 'helium'
+export type AgyRoute = { family: AgyFamily }
 
 // 'bulk-complex' comes before 'bulk' and 'complex' so `pickLabel` matches the longer word first.
 export const LABELS: readonly Label[] = ['bulk-complex', 'bulk', 'standard', 'complex', 'plan', 'deep']
@@ -24,17 +24,16 @@ export const CODEX: Record<Label, Route> = {
   deep: { family: 'luna', effort: 'xhigh' },
 }
 
-// Antigravity (agy) runs Hydrogen at medium effort (ai-llm-prompts AGENTS.md, 'Delegation routing').
-export const AGY_MODEL = 'gemini-4-hydrogen-medium'
-export const AGY_EFFORTS: Record<AgyFamily, readonly string[]> = { hydrogen: ['medium'] }
+// The launcher supplies the agy model; automatic routing has no model fallback.
+export const AGY_MODEL_ENV = 'AGY_MODEL'
 
 export const AGY: Record<Label, AgyRoute> = {
-  bulk: { family: 'hydrogen', effort: 'medium' },
-  'bulk-complex': { family: 'hydrogen', effort: 'medium' },
-  standard: { family: 'hydrogen', effort: 'medium' },
-  complex: { family: 'hydrogen', effort: 'medium' },
-  plan: { family: 'hydrogen', effort: 'medium' },
-  deep: { family: 'hydrogen', effort: 'medium' },
+  bulk: { family: 'helium' },
+  'bulk-complex': { family: 'helium' },
+  standard: { family: 'helium' },
+  complex: { family: 'helium' },
+  plan: { family: 'helium' },
+  deep: { family: 'helium' },
 }
 
 // Plan and deep judgment is advice: it never writes.
@@ -317,16 +316,17 @@ export function agyAnswer(stdout: string): { text?: string; status?: string } {
   return { ...(text === undefined ? {} : { text }), ...(status === undefined ? {} : { status }) }
 }
 
-// The only way to build an `agy` command. Reject mismatched families, unsupported efforts, and forbidden models.
-export function agyArgv(sandbox: Sandbox, route: AgyRoute, prompt: string, cwd?: string): string[] {
-  const { family, effort } = route as { family: string; effort: string }
-  if (family !== 'hydrogen') throw new Error(`agy model must be the hydrogen family, got ${family}`)
-  const allowed = AGY_EFFORTS[family]
-  if (!allowed.includes(effort)) throw new Error(`agy ${family} effort must be one of ${allowed.join(', ')}, got ${effort}`)
-  if (forbiddenModel(AGY_MODEL)) throw new Error('agy model must not be a Claude model')
+// The only way to build an `agy` command. Reject mismatched families, effort flags, and forbidden models.
+export function agyArgv(sandbox: Sandbox, route: AgyRoute, model: string | undefined, prompt: string, cwd?: string): string[] {
+  const { family } = route as { family: string; effort?: unknown }
+  if (family !== 'helium') throw new Error(`agy model must be the helium family, got ${family}`)
+  if ('effort' in route) throw new Error('agy model does not use an effort flag')
+  const configuredModel = model?.trim()
+  if (!configuredModel) throw new Error(`${AGY_MODEL_ENV} is required; configure the agy model in the environment`)
+  if (forbiddenModel(configuredModel)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
-  return ['agy', '--model', AGY_MODEL, '--effort', effort, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
+  return ['agy', '--model', configuredModel, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
 }
 
 // Subscription executors as data, in static order; no Claude rung sits outside this table. Rows may be
