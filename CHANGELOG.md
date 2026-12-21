@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.2...v6.101.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** let headless agy read outside the task directory ([#1083](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1083)) ([ca92193](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/ca9219353c1b15f2b4d76e0800482f65850cd9ba))
+
 ## [6.101.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.1...v6.101.2) (2026-12-20)
 
 
