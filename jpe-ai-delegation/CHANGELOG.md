@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.2...jpe-ai-delegation-v1.51.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** pin Antigravity to gemini-helium-high ([#1084](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1084)) ([15ea54e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/15ea54e4be74de08ddb345227f40d1ac213f1b14))
+
 ## [1.51.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.1...jpe-ai-delegation-v1.51.2) (2026-12-21)
 
 
