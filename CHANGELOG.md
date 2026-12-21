@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.3...v6.101.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** pin Antigravity to gemini-helium-high ([#1084](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1084)) ([15ea54e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/15ea54e4be74de08ddb345227f40d1ac213f1b14))
+
 ## [6.101.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.2...v6.101.3) (2026-12-21)
 
 

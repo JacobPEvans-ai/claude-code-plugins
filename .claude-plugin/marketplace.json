@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.101.3"
+    "version": "6.101.4"
   },
   "plugins": [
     {
@@ -112,7 +112,7 @@
       "name": "jpe-ai-delegation",
       "source": "./jpe-ai-delegation",
       "description": "Specific to the maintainer's own setup and not intended for general use",
-      "version": "1.51.2",
+      "version": "1.51.3",
       "author": {
         "name": "JacobPEvans"
       }
