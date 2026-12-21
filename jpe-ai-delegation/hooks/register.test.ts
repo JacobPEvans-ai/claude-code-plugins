@@ -4433,13 +4433,11 @@ describe('Antigravity (agy) rung', () => {
       const withCwd = agyArgv('read-only', route, model, 'Review diff', '/workspace')
       expect(withCwd).toContain('--add-dir')
       expect(withCwd).toContain('/workspace')
-      const settingsIndex = withCwd.indexOf('--settings')
-      expect(settingsIndex).toBeGreaterThan(-1)
-      expect(JSON.parse(withCwd[settingsIndex + 1])).toEqual({ permissions: { allow: ['read_file(/workspace)'] } })
+      expect(withCwd).not.toContain('--settings')
       expect(withCwd).toContain('--print=Review diff')
-      const withWrite = agyArgv('workspace-write', route, model, 'Fix bug')
+      const withWrite = agyArgv('workspace-write', route, model, 'Fix bug', '/workspace')
       expect(withWrite).toEqual([
-        'agy', '--model', model, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--print=Fix bug',
+        'agy', '--model', model, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Fix bug',
       ])
       expect(withWrite).not.toContain('--effort')
       expect(withWrite).not.toContain('--settings')
@@ -4471,7 +4469,7 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy helium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--settings', JSON.stringify({ permissions: { allow: ['read_file(/workspace)'] } }), '--print=Implement the change.',
+      'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Implement the change.',
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
