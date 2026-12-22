@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.5...v6.101.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **content-guards:** stop refusing scratch files and drafts ([#1091](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1091)) ([1eb6e87](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1eb6e8787ddc38b49b602a86389879b498b3754e))
+
 ## [6.101.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.4...v6.101.5) (2026-12-22)
 
 
