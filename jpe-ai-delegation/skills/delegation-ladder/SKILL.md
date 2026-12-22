@@ -122,10 +122,9 @@ when routing stops:
 
 For sandbox coding, tag `[task: code] [repo: owner/repository]`; a public-repo tag alone does not establish coding.
 Untrusted sandboxes accept public repos only; trusted local rows may take private repos. Verify the returned PR is
-open, non-draft and for the requested repo. `start` answers after a few minutes, so without a verified PR read
-`untrusted-job status <job>` every 30 seconds until the job ends. If it opened a PR, verify that PR; if it ended
-without one, continue to the next eligible executor, set `fell_through_from`, record its
-reason in `reasons`, and mark `skipped: failed`. A complete dispatcher answer with no job submitted nothing and falls
+open, non-draft and for the requested repo. Without one, read `untrusted-job status <job>` every 30 seconds until the
+job ends, then verify its PR. If it opened none, continue to the next eligible executor, set `fell_through_from`,
+record its reason in `reasons`, and mark `skipped: failed`. A complete dispatcher answer with no job submitted nothing and falls
 through likewise; a truncated answer may hide a job, so stop. Every route carries the loaded plugin's `hook_version`.
 A `cancelled` job stops routing and
 writes outcome plus route reason `sandbox job cancelled`. If it has no readable `end` after 60 minutes,
