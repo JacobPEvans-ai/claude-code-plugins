@@ -453,7 +453,7 @@ export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed
 // and anything else are no end yet. `duration` (whole seconds the job ran) only dates the end.
 export const JOB_ENDS = ['pr_opened', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
-export type JobState = { end: JobEnd; duration_ms?: number }
+export type JobState = { end: JobEnd; duration_ms?: number; pr?: string }
 const QUOTA_EXHAUSTED_REASON = /insufficient[_ -]quota|\b(?:usage|quota|credits?|budget)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|reached|out of)\b|\bout of (?:usage|quota|credits?|budget)\b/i
 export function jobState(status: unknown): JobState | undefined {
   const { end, state, pr, duration, reason } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown; reason?: unknown }
@@ -466,7 +466,11 @@ export function jobState(status: unknown): JobState | undefined {
   else if (state === 'timeout') ended = state
   else if (state === 'cancelled' || state === 'cancelling') ended = 'cancelled'
   if (ended === undefined) return undefined
-  return typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { end: ended, duration_ms: duration * 1000 } : { end: ended }
+  return {
+    end: ended,
+    ...(typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { duration_ms: duration * 1000 } : {}),
+    ...(ended === 'pr_opened' && typeof pr === 'string' && pr !== '' ? { pr } : {}),
+  }
 }
 // `started_ms` is the hook's clock just before `untrusted-job start`, so it is at or before the job's real start.
 export type JobRecord = { job: string; repo: string; executor: Executor; started_ms: number }

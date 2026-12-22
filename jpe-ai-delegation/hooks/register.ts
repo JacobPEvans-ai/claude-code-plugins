@@ -91,6 +91,7 @@ async function uncommittedSuffix($: Engine, directory: string): Promise<string> 
 const MODEL_INFO_TIMEOUT_MS = 10_000
 const JOB_STATUS_BUDGET_MS = 3_000
 const JOB_STATUS_TIMEOUT_MS = 15_000
+const JOB_POLL_MS = 30_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
@@ -1338,6 +1339,22 @@ async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<Job
   }
 }
 
+// The job's end state, read every JOB_POLL_MS because `start` answers after a few minutes and a job can run far longer.
+// Undefined when no end could be read within the routed child limit.
+async function jobEnd($: Engine, job: string): Promise<JobState | undefined> {
+  for (let waited = 0; ; waited += JOB_POLL_MS) {
+    const state = await jobStatus($, job, JOB_STATUS_TIMEOUT_MS)
+    if (state || waited >= ROUTED_CHILD_TIMEOUT_MS) return state
+    await new Promise<void>((resolve) => { $.clock.after(JOB_POLL_MS, resolve) })
+  }
+}
+
+// The PR number when `url` is a pull request in `repo`.
+const pullIn = (repo: string, url: string | undefined): string | undefined => {
+  const match = url?.match(/^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+)$/)
+  return match?.[1]?.toLowerCase() === repo.toLowerCase() ? match[2] : undefined
+}
+
 // One decision-log write for every outcome found at this placement. A job that ended without its PR records the same
 // `job <end state>` reason its executor's fall-through carries.
 async function logOutcomes($: Engine, ended: { record: JobRecord; state: JobState }[]): Promise<(JobOutcome & { reason?: string })[]> {
@@ -1417,23 +1434,21 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
     accepted = Boolean(job)
     if (!job && response.isStdoutTruncated !== true) return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
     if (job) record = { job, repo, executor, started_ms: started ?? 0 }
-    const done = line.match(/^DONE\|(j-[0-9a-f]{16})\|(https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+))$/)
-    const pullUrl = done?.[2]
-    const pullRepository = done?.[3]
-    const pullNumber = done?.[4]
-    if (response.exitCode !== 0 || response.isStdoutTruncated === true || !pullUrl || !pullRepository || !pullNumber || pullRepository.toLowerCase() !== repo.toLowerCase()) {
+    let pullUrl = response.exitCode === 0 && response.isStdoutTruncated !== true ? line.match(/^DONE\|j-[0-9a-f]{16}\|(.+)$/)?.[1] : undefined
+    if (!pullIn(repo, pullUrl)) {
       // A job still running or with an unreadable end may yet open a PR: never start a duplicate.
-      const state = record ? await jobStatus($, record.job, JOB_STATUS_TIMEOUT_MS) : undefined
+      const state = record ? await jobEnd($, record.job) : undefined
       if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
-      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: untrusted-job status ${record.job}`) }
-      return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
+      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not ended within ${ROUTED_CHILD_TIMEOUT_MS / 60_000} minutes and may still be running; check with: untrusted-job status ${record.job}`) }
+      pullUrl = state?.pr
+      if (!pullIn(repo, pullUrl)) return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
-    const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
+    const pr = await github($, `${repo}/pulls/${pullIn(repo, pullUrl)}`) as { state?: string; draft?: boolean; html_url?: string }
     if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, result: failure(e, `${tool} PR is not open and ready`) }
     await logDecision($, `route: coding -> ${name} (leak scan required before merge)`)
-    return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+    return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, `DONE|${job}|${pullUrl}`, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
   } catch (error) {
     // A dispatched job may still be running. Do not start a duplicate executor.
     const timedOut = isTimeout(error)
