@@ -40,7 +40,7 @@ type World = {
   runThrows?: string[]
   answerByPrompt?: Record<string, string>
   gitStatus?: string
-  repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
+  repository?: unknown; movedTo?: string; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
@@ -254,6 +254,7 @@ function world(w: World = {}) {
         return { ...RAN, exitCode: w.githubAuthDenied ? 1 : 0, stdout: JSON.stringify(value) }
       }
       if (argv[0] === 'tail') return { ...RAN, isStdoutTruncated: w.tailTruncated ?? false, stdout: (w.logTail ?? []).map((l) => typeof l === 'string' ? l : JSON.stringify(l)).join('\n') }
+      if (argv[0] === 'curl' && argv.at(-1)!.startsWith('https://github.com/')) return { ...RAN, stdout: w.movedTo ?? argv.at(-1)! }
       if (argv[0] === 'which') {
         if (argv[1] === 'agy') return { ...RAN, exitCode: w.agyAvailable === true ? 0 : 1 }
         if (argv[1] === 'untrusted-job' || argv[1] === 'zcode-job') return { ...RAN, exitCode: w.sandboxAvailable === false || w.sandboxClient === 'none' || (w.sandboxClient && w.sandboxClient !== argv[1]) ? 1 : 0 }
@@ -2491,7 +2492,7 @@ describe('routing batch', () => {
       const call = { ...coding, prompt: 'Rotate the auth signing key using placeholders.' }
       const r = await w.agent(call)
       expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
-      expect(w.fetches.filter((f) => !f.url.includes('/pulls/') && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f)).map((f) => f.url)).toEqual(quota === 0 ? [] : ['https://api.github.com/repos/owner/project'])
+      expect(w.fetches.filter((f) => !f.url.includes('/pulls/') && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
       if (quota === 0) expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
       else {
         expect(text(r)).toContain('[routed: trusted local Qwen Code')
@@ -3297,7 +3298,7 @@ describe('failure reasons', () => {
     expect(outcome).toMatchObject({ executor: 'qwen-code-qwencloud', end: 'no_commit', reason: 'job no_commit' })
   })
   test('a trusted local job without a pull request returns its answer under the present repository name', async () => {
-    const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true, full_name: 'new-owner/project' }, sandboxRuns: {
+    const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
       'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' },
     }, jobStatus: { 'j-0123456789abcdef': { state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: 'Three findings.' } } })
     const result = text(await w.agent(coding))

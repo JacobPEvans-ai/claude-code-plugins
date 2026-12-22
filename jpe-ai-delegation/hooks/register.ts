@@ -1183,11 +1183,11 @@ async function repositoryVisibility($: Engine, repo: string): Promise<Repository
   return verdict
 }
 
-// GitHub's present name for the repository: a moved one answers under its new owner, and a token can be minted only there.
+// The repository's present name: github.com redirects a moved public one, and a token can be minted only under its owner.
 async function currentRepository($: Engine, repo: string): Promise<string> {
   try {
-    const { full_name } = await github($, repo) as { full_name?: unknown }
-    return typeof full_name === 'string' ? repositoryTag(`[repo: ${full_name}]`) ?? repo : repo
+    const moved = await $.process.run(['curl', '-sIL', '-o', '/dev/null', '-w', '%{url_effective}', `https://github.com/${repo}`], { timeoutMs: 10_000 })
+    return (moved.exitCode === 0 && repositoryFromOrigin(moved.stdout)) || repo
   } catch {
     return repo
   }
