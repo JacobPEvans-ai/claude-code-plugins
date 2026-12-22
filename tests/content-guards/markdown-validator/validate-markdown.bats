@@ -104,6 +104,7 @@ setup() {
   # Project dir inside fake HOME: no .git, no .markdownlint*
   local project_dir="$fake_home/myproject"
   mkdir -p "$project_dir"
+  git init -q "$fake_home"
   printf '# Hello\n' > "$project_dir/doc.md"
 
   local input
@@ -121,6 +122,7 @@ setup() {
   project_dir="$root/project"
   markdown_file="$project_dir/long-lines.md"
   mkdir -p "$fake_home" "$project_dir"
+  git init -q "$project_dir"
 
   python3 - "$markdown_file" <<'PY'
 from pathlib import Path
@@ -151,6 +153,7 @@ PY
   project_dir="$root/project"
   markdown_file="$project_dir/long-prose.md"
   mkdir -p "$fake_home" "$project_dir"
+  git init -q "$project_dir"
   python3 - "$markdown_file" <<'PY'
 from pathlib import Path
 import sys
@@ -164,4 +167,15 @@ PY
 
   [ "$status" -eq 2 ]
   [[ "$output" == *"wrap prose at 160 characters; tables, code blocks and link-only lines are exempt"* ]]
+}
+
+@test "TC12: a draft outside a repository is skipped" {
+  local markdown_file input
+  markdown_file="$BATS_TEST_TMPDIR/body.md"
+  printf '## Objective\n' > "$markdown_file"
+  input=$(jq -n --arg p "$markdown_file" '{tool_input:{file_path:$p}}')
+  run /bin/bash "$SCRIPT" <<< "$input"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
