@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.5.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.5.2...content-guards-v6.5.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **content-guards:** stop refusing scratch files and drafts ([#1091](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1091)) ([1eb6e87](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1eb6e8787ddc38b49b602a86389879b498b3754e))
+
 ## [6.5.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.5.1...content-guards-v6.5.2) (2026-12-20)
 
 

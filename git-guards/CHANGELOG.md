@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.2.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.6...git-guards-v6.2.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **content-guards:** stop refusing scratch files and drafts ([#1091](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1091)) ([1eb6e87](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1eb6e8787ddc38b49b602a86389879b498b3754e))
+
 ## [6.2.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.5...git-guards-v6.2.6) (2026-12-06)
 
 
