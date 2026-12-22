@@ -121,10 +121,10 @@ when routing stops:
    routing early.
 
 For sandbox coding, tag `[task: code] [repo: owner/repository]`; a public-repo tag alone does not establish coding.
-Untrusted sandboxes accept public repos only; trusted local rows may take private repos. Verify the returned PR is
+Sandboxes accept public repos only. Verify the returned PR is
 open, non-draft and for the requested repo. Without one, read `untrusted-job status <job>` every 30 seconds until the
-job ends, then verify its PR. A trusted-local job with an answer and no PR ends `answered`: return the answer. If any
-other job opened none, take the next eligible executor, set `fell_through_from`, record its reason in `reasons`, and
+job ends, then verify its PR. A trusted-local job with an answer and no PR ends `answered`: return the answer. If
+another job opened none, take the next eligible executor, set `fell_through_from`, record its reason in `reasons`, and
 mark `skipped: failed`. A complete dispatcher answer with no job submitted nothing and falls through likewise; a
 truncated answer may hide a job, so stop. Every route carries the plugin's `hook_version`. A `cancelled` job stops
 routing and writes outcome plus route reason `sandbox job cancelled`. If it has no `end` when the wait stops,
@@ -134,7 +134,7 @@ Routes list sandbox jobs under `jobs` with `job`, `repo`, `executor` and `starte
 later placement considers a sandbox, read the last 128 KiB of the decision log; truncation means no history. In at
 most 3 seconds, check status for up to five recent jobs without outcomes; for each ended job write `outcome` with
 `job`, `repo`, `executor`, `end`, `ended_ms` and, without PR or answer, `reason: job <end state>`. Set `ended_ms` to
-start + duration, never later than observation; without duration use observation time. Keep no separate store: read
+start + duration, never later than observation; without duration use observation time. Read
 outcomes from the log, count one per job and ignore entries over a minute in the future. For a repo, skip an executor
 as `recent_failures` when at least two of its last three ended jobs were `no_commit`, `timeout`, `rate_limited` (including
 budget exhaustion), `refused` or `failed`. Cool down for 60 minutes after the newest failure's `ended_ms`, or until the UTC hour
