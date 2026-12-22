@@ -26,6 +26,7 @@ DENY_GIT_ONLY = [
     # `--get`, `--list`, and `--unset`. Unsetting restores .git/hooks, which re-ENABLES hooks, and
     # is the documented remediation for a stale value left behind by a repo
     # move (a set core.hooksPath also makes `pre-commit install` refuse).
+    # `\S` also refuses an empty value: the command text still holds its quotes (`''` or `""`).
     (r"^config\s+(?!.*--(?:get|list|unset))(?:\S+\s+)*\bcore\.hooksPath\s+\S", "changes hook directory"),
     # Only block explicit value-disabling forms; allow `--get`, `--unset`, and `commit.gpgsign true`.
     (r"^config\s+(?!.*--(?:get|list|unset))(?:\S+\s+)*\b(?:commit|tag)\.gpgsign\s+(?:false|0|off|no)\b", "disables commit/tag signing"),
