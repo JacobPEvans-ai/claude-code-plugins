@@ -197,6 +197,7 @@ function world(w: World = {}) {
         if (content !== undefined) { outputFiles.set(argv[3], content); outputFiles.delete(argv[2]) }
         return RAN
       }
+      if (argv[0] === 'sleep') { clockNow += Number(argv[1]) * 1000; return RAN }
       if (argv[0] === 'mktemp') {
         const template = argv[1]
         return { ...RAN, exitCode: template === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0,
@@ -3615,7 +3616,7 @@ describe('sandbox job outcomes', () => {
     for (const status of [{ end: '' }, { end: 'succeeded' }, null, 'no_commit']) expect(jobState(status)).toBeUndefined()
   })
   test('job state maps the dispatcher state when no contract end is printed', () => {
-    expect(jobState({ state: 'succeeded', pr: PR.html_url, duration: 30 })).toEqual({ end: 'pr_opened', duration_ms: 30_000 })
+    expect(jobState({ state: 'succeeded', pr: PR.html_url, duration: 30 })).toEqual({ end: 'pr_opened', duration_ms: 30_000, pr: PR.html_url })
     expect(jobState({ state: 'succeeded', pr: '' })).toEqual({ end: 'no_commit' })
     expect(jobState({ state: 'failed' })).toEqual({ end: 'failed' })
     expect(jobState({ state: 'timeout', duration: 600 })).toEqual({ end: 'timeout', duration_ms: 600_000 })
@@ -3710,7 +3711,6 @@ describe('sandbox job outcomes', () => {
   for (const [name, options] of [
     ['still running', { jobStatus: { [job(1)]: { state: 'running', end: '' } } }],
     ['opened a PR', { jobStatus: { [job(1)]: { state: 'succeeded', end: 'pr_opened' } } }],
-    ['is marked failed although its PR is open', { jobStatus: { [job(1)]: { state: 'failed', end: 'pr_opened', pr: PR.html_url, reason: 'job bundle export failed' } }, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output: `FAIL|${job(1)}|job bundle export failed\n` } } }],
     ['status exits non-zero', { jobStatus: { [job(1)]: { end: 'no_commit' } }, statusExit: 1 }],
     ['status is not JSON', { jobStatus: { [job(1)]: '{' } }],
     ['status hangs past 15 seconds', { statusHangs: true }],
@@ -3730,11 +3730,26 @@ describe('sandbox job outcomes', () => {
     expect(outcomeLines(w)).toEqual([{ ts_ms: NOW, event: 'outcome', job: job(1), repo: 'owner/project', executor: 'qwen-code-qwencloud', end: 'cancelled', ended_ms: NOW, reason: 'job cancelled' }])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-qwencloud', reason: 'sandbox job cancelled', fell_through_from: [] })
   })
-  test('a job unfinished within the dispatch wait names the job and the status command in the failure', async () => {
+  test('a job that outlives the start wait is followed to its PR', async () => {
+    let reads = 0
+    const w = world({ quota: 1, now: NOW, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output: `FAIL|${job(1)}|timeout\n` } }, jobStatus: { get [job(1)]() { return ++reads < 4 ? { state: 'running', end: '' } : { state: 'succeeded', pr: PR.html_url } } } })
+    expect(text(await w.agent(coding))).toContain(`DONE|${job(1)}|${PR.html_url}`)
+    expect(starts(w)).toHaveLength(1)
+    expect(reads).toBe(4)
+  })
+  test('a job marked failed although its PR is open returns that PR', async () => {
+    const w = world({ quota: 1, now: NOW, ...{ jobStatus: { [job(1)]: { state: 'failed', end: 'pr_opened', pr: PR.html_url, reason: 'job bundle export failed' } }, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output: `FAIL|${job(1)}|job bundle export failed\n` } } } })
+    expect(text(await w.agent(coding))).toContain(`DONE|${job(1)}|${PR.html_url}`)
+    expect(starts(w)).toHaveLength(1)
+  })
+  test('a job that never ends names the job and the status command in the failure', async () => {
     const w = world({ quota: 1, now: NOW, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output: `FAIL|${job(1)}|timeout\n` } }, jobStatus: { [job(1)]: { job: job(1), state: 'running', pr: '', duration: 300 } } })
-    expect(text(await w.agent(coding))).toContain(`qwen-code-qwencloud job ${job(1)} had not opened a PR within the 300 s wait and may still be running; check with: untrusted-job status ${job(1)}`)
+    expect(text(await w.agent(coding))).toContain(`qwen-code-qwencloud job ${job(1)} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${job(1)}`)
     expect(starts(w)).toHaveLength(1)
     expect(outcomeLines(w)).toEqual([])
+    // The wait stays inside the foreground route's own limit and logs no end for a job that is still running.
+    expect(w.calls.filter((c) => c.argv[0] === 'sleep').length * 30_000).toBeLessThan(FOREGROUND_ROUTE_LIMIT_MS)
+    expect(routeEvents(w).filter((l) => l.event === 'agent_launch' && l.phase === 'end')).toEqual([])
   })
   test('a dispatch that names no job keeps the generic no-PR failure', async () => {
     const w = world({ quota: 1, now: NOW, untrustedJobTruncated: true })

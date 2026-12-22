@@ -91,6 +91,7 @@ async function uncommittedSuffix($: Engine, directory: string): Promise<string> 
 const MODEL_INFO_TIMEOUT_MS = 10_000
 const JOB_STATUS_BUDGET_MS = 3_000
 const JOB_STATUS_TIMEOUT_MS = 15_000
+const JOB_POLL_MS = 30_000
 const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
@@ -1338,6 +1339,26 @@ async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<Job
   }
 }
 
+// The job's end state, read every JOB_POLL_MS because `start` answers after a few minutes and a job can run far longer.
+// Undefined when no end could be read by `until`, or within the routed child limit when the route has no end time.
+// It waits on a sleeping child, not a timer: a `$.clock` wait spends the engine's own-time budget.
+async function followJob($: Engine, job: string, until: number | null): Promise<JobState | undefined> {
+  const started = await clockNow($)
+  const stop = until ?? (started ?? 0) + ROUTED_CHILD_TIMEOUT_MS
+  for (;;) {
+    const state = await jobStatus($, job, JOB_STATUS_TIMEOUT_MS)
+    const now = await clockNow($)
+    if (state || started === null || now === null || now + JOB_POLL_MS >= stop) return state
+    await $.process.run(['sleep', String(JOB_POLL_MS / 1000)], { timeoutMs: JOB_POLL_MS + 5_000 })
+  }
+}
+
+// The PR number when `url` is a pull request in `repo`.
+const pullIn = (repo: string, url: string | undefined): string | undefined => {
+  const match = url?.match(/^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+)$/)
+  return match?.[1]?.toLowerCase() === repo.toLowerCase() ? match[2] : undefined
+}
+
 // One decision-log write for every outcome found at this placement. A job that ended without its PR records the same
 // `job <end state>` reason its executor's fall-through carries.
 async function logOutcomes($: Engine, ended: { record: JobRecord; state: JobState }[]): Promise<(JobOutcome & { reason?: string })[]> {
@@ -1380,11 +1401,12 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
 // `reason` is the one line the routing loop records when the rung falls through.
-type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; reason?: string; ok?: boolean }
+type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; running?: boolean; reason?: string; ok?: boolean }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
-// Each sandbox attempt writes one launch end line; the dispatcher writes the job's own start and end lines.
-async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string } = {}): Promise<SandboxRun> {
+// Each sandbox attempt whose job ended writes one launch end line; the dispatcher writes the job's own start and end lines.
+async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; until: number | null }): Promise<SandboxRun> {
   const run = await sandboxAttempt($, e, repo, tool, executor, options)
+  if (run.running) return run
   const reason = run.reason ?? (run.ok ? '' : 'dispatch failed or no ready PR')
   const jobEnd = run.state?.end
   const details = { refused: run.refused || jobEnd === 'refused', timedOut: run.timedOut || jobEnd === 'timeout', httpStatus: jobEnd === 'rate_limited' ? 429 : undefined, reason }
@@ -1392,7 +1414,7 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
   return run
 }
 
-async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string }): Promise<SandboxRun> {
+async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; until: number | null }): Promise<SandboxRun> {
   const started = await clockNow($)
   const client = await sandboxClient($)
   if (!client) return { accepted: false, reason: 'not installed' }
@@ -1417,23 +1439,21 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
     accepted = Boolean(job)
     if (!job && response.isStdoutTruncated !== true) return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
     if (job) record = { job, repo, executor, started_ms: started ?? 0 }
-    const done = line.match(/^DONE\|(j-[0-9a-f]{16})\|(https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+))$/)
-    const pullUrl = done?.[2]
-    const pullRepository = done?.[3]
-    const pullNumber = done?.[4]
-    if (response.exitCode !== 0 || response.isStdoutTruncated === true || !pullUrl || !pullRepository || !pullNumber || pullRepository.toLowerCase() !== repo.toLowerCase()) {
+    let pullUrl = response.exitCode === 0 && response.isStdoutTruncated !== true ? line.match(/^DONE\|j-[0-9a-f]{16}\|(.+)$/)?.[1] : undefined
+    if (!pullIn(repo, pullUrl)) {
       // A job still running or with an unreadable end may yet open a PR: never start a duplicate.
-      const state = record ? await jobStatus($, record.job, JOB_STATUS_TIMEOUT_MS) : undefined
+      const state = record ? await followJob($, record.job, options.until) : undefined
       if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
-      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not opened a PR within the 300 s wait and may still be running; check with: untrusted-job status ${record.job}`) }
-      return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
+      if (record && !state) return { accepted, record, running: true, result: failure(e, `${tool} job ${record.job} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${record.job}`) }
+      pullUrl = state?.pr
+      if (!pullIn(repo, pullUrl)) return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
-    const pr = await github($, `${repo}/pulls/${pullNumber}`) as { state?: string; draft?: boolean; html_url?: string }
+    const pr = await github($, `${repo}/pulls/${pullIn(repo, pullUrl)}`) as { state?: string; draft?: boolean; html_url?: string }
     if (pr.state !== 'open' || pr.draft !== false || pr.html_url !== pullUrl) return { accepted, record, result: failure(e, `${tool} PR is not open and ready`) }
     await logDecision($, `route: coding -> ${name} (leak scan required before merge)`)
-    return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, line, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
+    return { accepted, record, ok: true, result: routedResult(e, `ai-delegation-${tool}`, `DONE|${job}|${pullUrl}`, `[routed: ${name}; leak-scan before merge; never auto-merge]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
   } catch (error) {
     // A dispatched job may still be running. Do not start a duplicate executor.
     const timedOut = isTimeout(error)
@@ -1860,7 +1880,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
           skipped[executor] = 'recent_failures'
           reason = 'recent failures'
         } else if (homelab) {
-          const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, localRepo!, row.tool!, executor, { trusted: true }))
+          const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, localRepo!, row.tool!, executor, { trusted: true, until }))
           if (run.record) event.jobs.push(run.record)
           if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
           if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
@@ -1891,7 +1911,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         const model = row.id === 'qwen-code-qwencloud' || row.id === 'opencode-qwencloud'
           ? (simpleTask(e.description, e.prompt) ? 'qwencloud-fast' : (await rungLabel()) === 'complex' || /\b(?:complex|reasoning)\b|\[effort: max\]/i.test(`${e.description ?? ''}\n${e.prompt}`) ? 'qwencloud-max' : 'qwencloud-balanced')
           : undefined
-        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model }))
+        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model, until }))
         if (run.record) event.jobs.push(run.record)
         if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
         if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
