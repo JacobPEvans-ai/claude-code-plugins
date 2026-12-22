@@ -46,6 +46,12 @@ if [[ ! -f "$file_path" ]]; then
   exit 0
 fi
 
+# The rules are for committed files: a draft outside a repository, such as a
+# pull request body, has its own format.
+if ! git -C "$(dirname -- "$file_path")" rev-parse --is-inside-work-tree &>/dev/null; then
+  exit 0
+fi
+
 # Collect validation errors
 errors=()
 
