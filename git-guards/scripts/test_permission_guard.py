@@ -278,6 +278,8 @@ all_pass &= check("config --global core.hooksPath set", "git config --global cor
 all_pass &= check("git -C config core.hooksPath set", "git -C /some/path config core.hooksPath .githooks", "deny")
 all_pass &= check("config --unset core.hooksPath", "git config --unset core.hooksPath", "silent_allow")
 all_pass &= check("config --get core.hooksPath", "git config --get core.hooksPath", "silent_allow")
+all_pass &= check("config core.hooksPath read", "git status; git config core.hooksPath; ls", "silent_allow")
+all_pass &= check("config core.hooksPath set to empty", "git config core.hooksPath ''", "deny")
 
 # core.hooksPath precision: value containing the substring must not trigger deny (uses fetch, not commit)
 all_pass &= check("hooksPath in value only", "git -c some.key=echo-core.hooksPath fetch origin", "silent_allow")
