@@ -1,5 +1,5 @@
 {
-  ".": "6.101.6",
+  ".": "6.101.7",
   "ai-cli-harness-better-practices": "4.35.1",
   "ai-delegation": "6.21.0",
   "code-standards": "6.3.0",
@@ -10,7 +10,7 @@
   "github-workflows": "6.19.0",
   "homelab-ops": "1.2.1",
   "infra-orchestration": "6.4.0",
-  "jpe-ai-delegation": "1.51.4",
+  "jpe-ai-delegation": "1.51.5",
   "infra-standards": "6.2.1",
   "openbao": "4.22.2",
   "ansible": "1.1.0",
