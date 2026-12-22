@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.6...v6.101.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** ask for one of three task classes ([#1093](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1093)) ([9ed4fcf](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9ed4fcf35e06ff9514f0e9c307dc1e69d4e5c119))
+
 ## [6.101.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.5...v6.101.6) (2026-12-22)
 
 

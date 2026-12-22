@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.4...jpe-ai-delegation-v1.51.5) (2026-12-22)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** ask for one of three task classes ([#1093](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1093)) ([9ed4fcf](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9ed4fcf35e06ff9514f0e9c307dc1e69d4e5c119))
+
 ## [1.51.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.3...jpe-ai-delegation-v1.51.4) (2026-12-22)
 
 
