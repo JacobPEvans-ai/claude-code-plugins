@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.3...jpe-ai-delegation-v1.51.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** follow a sandbox job until it ends ([#1089](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1089)) ([58f1577](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/58f15778861effdf7f5c7520d97b21b16a0b80ad))
+
 ## [1.51.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.2...jpe-ai-delegation-v1.51.3) (2026-12-21)
 
 
