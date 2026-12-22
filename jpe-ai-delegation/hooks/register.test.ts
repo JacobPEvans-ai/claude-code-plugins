@@ -158,13 +158,12 @@ function world(w: World = {}) {
       const childSignalGrace = hungChild && delay === 10_000
       const childTimeout = hungChild && !w.childStartTimeout && !w.childStallTimeout && !w.childBackstopTimeout && delay > LONG_TIMER_MS
       const firesChildTimer = childStart || childCheckin || childBackstop || childSignalGrace || childTimeout
-      const jobPoll = delay === 30_000
-      if (firesChildTimer || jobPoll) clockNow += delay
+      if (firesChildTimer) clockNow += delay
       if (childLongRunCheckin) {
         childLongRunCheckinFired = true
         clockNow += CHILD_LONG_RUN_MS
       }
-      if (firesChildTimer || jobPoll || childLongRunCheckin || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
+      if (firesChildTimer || childLongRunCheckin || (w.clockHangs && delay === 5_000) || (w.gatewayTimeout && (delay === 20_000 || (delay >= 60_000 && delay < LONG_TIMER_MS))) || (w.quotaTimeout && delay === 3_000) || (w.classifierTimeout && delay === 20_000) || (w.codexQuota === 'hangs' && delay === 15_000) || (w.statusHangs && (delay === 3_000 || delay === 15_000))) { drop(); Promise.resolve().then(callback) }
       if (w.collectorTimeout && delay === 5_000) timeoutCallbacks.set(delay, callback)
       return { cancel() { timeoutCallbacks.delete(delay); drop() } }
     } },
@@ -198,6 +197,7 @@ function world(w: World = {}) {
         if (content !== undefined) { outputFiles.set(argv[3], content); outputFiles.delete(argv[2]) }
         return RAN
       }
+      if (argv[0] === 'sleep') { clockNow += Number(argv[1]) * 1000; return RAN }
       if (argv[0] === 'mktemp') {
         const template = argv[1]
         return { ...RAN, exitCode: template === '-d' ? w.shipDirectoryExit ?? w.temporaryExit ?? 0 : w.temporaryExit ?? 0,
@@ -3744,9 +3744,12 @@ describe('sandbox job outcomes', () => {
   })
   test('a job that never ends names the job and the status command in the failure', async () => {
     const w = world({ quota: 1, now: NOW, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output: `FAIL|${job(1)}|timeout\n` } }, jobStatus: { [job(1)]: { job: job(1), state: 'running', pr: '', duration: 300 } } })
-    expect(text(await w.agent(coding))).toContain(`qwen-code-qwencloud job ${job(1)} had not ended within 60 minutes and may still be running; check with: untrusted-job status ${job(1)}`)
+    expect(text(await w.agent(coding))).toContain(`qwen-code-qwencloud job ${job(1)} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${job(1)}`)
     expect(starts(w)).toHaveLength(1)
     expect(outcomeLines(w)).toEqual([])
+    // The wait stays inside the foreground route's own limit and logs no end for a job that is still running.
+    expect(w.calls.filter((c) => c.argv[0] === 'sleep').length * 30_000).toBeLessThan(FOREGROUND_ROUTE_LIMIT_MS)
+    expect(routeEvents(w).filter((l) => l.event === 'agent_launch' && l.phase === 'end')).toEqual([])
   })
   test('a dispatch that names no job keeps the generic no-PR failure', async () => {
     const w = world({ quota: 1, now: NOW, untrustedJobTruncated: true })

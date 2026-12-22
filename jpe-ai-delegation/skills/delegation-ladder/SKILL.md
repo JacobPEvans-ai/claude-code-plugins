@@ -127,7 +127,7 @@ job ends, then verify its PR. If it opened none, continue to the next eligible e
 record its reason in `reasons`, and mark `skipped: failed`. A complete dispatcher answer with no job submitted nothing and falls
 through likewise; a truncated answer may hide a job, so stop. Every route carries the loaded plugin's `hook_version`.
 A `cancelled` job stops routing and
-writes outcome plus route reason `sandbox job cancelled`. If it has no readable `end` after 60 minutes,
+writes outcome plus route reason `sandbox job cancelled`. If it has no `end` when the wait stops,
 the handoff fails; inspect before retrying.
 
 Routes list sandbox jobs under `jobs` with `job`, `repo`, `executor` and `started_ms` (clock just before start). When a
