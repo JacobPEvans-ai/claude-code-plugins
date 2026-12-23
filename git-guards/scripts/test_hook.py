@@ -2,11 +2,18 @@
 """Tests for main-branch-guard hook."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+
+# Fixtures and the guard scripts they start must ignore the user's and the
+# system's git config: a global commit-message check or core.hooksPath would
+# make fixture commits fail.
+os.environ["GIT_CONFIG_GLOBAL"] = "/dev/null"
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 HOOK = Path(__file__).parent / "main-branch-guard.py"
 
