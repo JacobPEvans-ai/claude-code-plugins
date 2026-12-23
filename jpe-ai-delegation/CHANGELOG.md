@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.0...jpe-ai-delegation-v1.52.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** find the repository when a named path is missing ([#1114](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1114)) ([3b987c1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3b987c1ce39755b4f0f2be23ca3bf89f73f1a914))
+
 ## [1.52.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.6...jpe-ai-delegation-v1.52.0) (2026-12-23)
 
 
