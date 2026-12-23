@@ -1,5 +1,21 @@
 # Changelog
 
+## [6.103.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.102.0...v6.103.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-65921c07b82b64ee ([4036b58](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4036b5851ba23f2ebc203ffee3315e07a5e8bc0e))
+* **agent:** qwen-code-local run j-bedd1b459ac70560 ([3324cbe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3324cbe9f782817bbbeecdaa34211e51fe25e37d))
+* **agent:** qwen-code-local run j-f4a474cc8b1461a1 ([c9f5969](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c9f5969077cb13d5789eabb9c07dbe437c901004))
+
+
+### Bug Fixes
+
+* **content-guards:** skip markdown validation outside a work tree by printed text ([#1105](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1105)) ([3324cbe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3324cbe9f782817bbbeecdaa34211e51fe25e37d))
+* **homelab-ops:** verify terrakube outputs via tofu state pull ([#1107](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1107)) ([c9f5969](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c9f5969077cb13d5789eabb9c07dbe437c901004))
+* **infra-standards:** point vmid and ip addressing at the live ranges page ([#1106](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1106)) ([4036b58](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4036b5851ba23f2ebc203ffee3315e07a5e8bc0e))
+
 ## [6.102.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.9...v6.102.0) (2026-12-23)
 
 
