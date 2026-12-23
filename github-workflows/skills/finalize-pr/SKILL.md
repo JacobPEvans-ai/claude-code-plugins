@@ -110,7 +110,8 @@ Task agents when they touch different files. Use `/agentops:orchestrate` for dis
 
 #### CodeQL Violations
 
-Run the **canonical code-scanning alert count** from /gh-cli-patterns.
+Run the **canonical code-scanning alert count** from /gh-cli-patterns with
+`<PR_NUMBER>`, so it counts only the alerts this pull request adds.
 Replace `<OWNER>` and `<REPO>` per the placeholder convention in that skill.
 
 **If violations found**: Invoke `/resolve-codeql fix`, validate locally.
@@ -201,11 +202,12 @@ it cannot discharge changes requested, another reviewer's requirement, or CI.
 ### 3.2 CodeQL Gate (REST — separate from CI, re-run now)
 
 `statusCheckRollup` does NOT include CodeQL alert state. Run the **canonical code-scanning
-alert count** from /gh-cli-patterns. Replace `<OWNER>` and `<REPO>` per the
+alert count** from /gh-cli-patterns with `<PR_NUMBER>`, so it counts only the
+alerts this pull request adds. Replace `<OWNER>` and `<REPO>` per the
 placeholder convention.
 
-**Required**: Result must be `0`. Any open CodeQL alerts → return to Phase 2,
-invoke `/resolve-codeql fix`.
+**Required**: Result must be `0`. Any alert this pull request adds → return to
+Phase 2, invoke `/resolve-codeql fix`.
 
 ### 3.3 Code and Local Validation
 

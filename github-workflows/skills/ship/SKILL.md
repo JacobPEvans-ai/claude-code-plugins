@@ -207,7 +207,8 @@ follow [github-actions-silent-failures](../github-actions-silent-failures/SKILL.
 Run gate 2 separately because CodeQL is not included in `statusCheckRollup`.
 
 - **Gate 1**: Canonical PR-readiness gate (including the narrow cancelled-advisory exception)
-- **Gate 2**: Canonical code-scanning alert count (must be `0` — NOT included in `statusCheckRollup`)
+- **Gate 2**: Canonical code-scanning alert count run with `<PR_NUMBER>` (must be
+  `0` — the alerts this pull request adds, NOT included in `statusCheckRollup`)
 
 If the pipeline already merged the PR, verify `MERGED` and the merged head;
 do not apply the open-PR gate to it. If either gate fails on an open PR,

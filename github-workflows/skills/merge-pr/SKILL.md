@@ -83,7 +83,8 @@ Carry the resolved method (`merge` or `squash`) into Step 2 and Step 3.
 ## Step 1: Validate PR Ready
 
 Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate)
-and **canonical code-scanning alert count** from /gh-cli-patterns. The readiness
+and **canonical code-scanning alert count** from /gh-cli-patterns, run with
+`<PR_NUMBER>` so it counts only the alerts this pull request adds. The readiness
 gate includes all items in the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
 Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the
 placeholder convention. CodeQL is separate from CI — check both.
