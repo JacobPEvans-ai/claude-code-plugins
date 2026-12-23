@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.8](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.7...v6.101.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** return a trusted local job's answer and use the repository's present name ([#1096](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1096)) ([fe310d7](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/fe310d7b773c230e0234dca1c7b1cf9300beab20))
+
 ## [6.101.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.6...v6.101.7) (2026-12-22)
 
 
