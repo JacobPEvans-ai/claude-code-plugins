@@ -13,18 +13,9 @@ operational tables an agent needs at edit time without leaving the editor.
 
 ## VMID & IP Addressing
 
-IPs use pattern `192.168.0.{vmid}` (for VMIDs under 256).
-
-| VMID Range | Purpose | Examples |
-| --- | --- | --- |
-| 100-109 | Infrastructure | ansible, pi-hole |
-| 110-149 | Utilities | pve-scripts |
-| 150-169 | AI Dev | claude-code, gemini |
-| 170-179 | Cribl Stream | cribl-stream (171-172) |
-| 180-189 | Cribl Edge | cribl-edge (181-182) |
-| 190-199 | LB/Management | haproxy, splunk-mgmt |
-| 200-299 | VMs | splunk-vm (200) |
-| 9000-9999 | Templates | Not running, no IP |
+Read the ranges on
+[docs.jacobpevans.com/infrastructure/vmid-network-tiers](https://docs.jacobpevans.com/infrastructure/vmid-network-tiers)
+before assigning a number. Never assign one from memory or by continuing a list.
 
 ## Terraform Inventory Contract
 
@@ -33,7 +24,7 @@ Terraform outputs feed Ansible dynamic inventory:
 ```json
 {
   "splunk": {
-    "hosts": ["192.168.0.200"],
+    "hosts": ["192.0.2.10"],
     "vars": { "ansible_port": 22, "ansible_user": "ansible" }
   }
 }
