@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
-import { AGY, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
+import { AGY, AGY_HEADLESS_PROMPT, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
 import { AGY_MODEL_ENV } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
@@ -21,7 +21,7 @@ const CORE_ASK = { decision: 'ask', reason: 'This shell -c script runs rm.' }
 type Call = { argv: string[]; stdin?: string; env?: Record<string, string>; timeoutMs?: number }
 type World = {
   pluginRoot?: string
-  quota?: number; codexStderr?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; catalog?: string; catalogExit?: number; catalogTruncated?: boolean; codexExit?: number; codexSignal?: string | null; codexElapsedMs?: number; answer?: string; label?: string
+  quota?: number; codexStderr?: string; codexStdout?: string; codexWindows?: unknown[]; cursorWindows?: unknown[]; now?: number; gatewayFinish?: string; quotaThrows?: boolean; catalog?: string; catalogExit?: number; catalogTruncated?: boolean; codexExit?: number; codexSignal?: string | null; codexElapsedMs?: number; answer?: string; label?: string
   codexQuota?: 'absent' | 'hangs' | 'refused' | string
   env?: Record<string, string>; definition?: string; files?: Record<string, string>; fsThrows?: boolean; worktreeExit?: number; temporaryExit?: number; shipDirectory?: string; shipDirectoryExit?: number
   childHangs?: boolean | string
@@ -239,7 +239,7 @@ function world(w: World = {}) {
         const outputIndex = argv.indexOf('-o')
         if (outputIndex !== -1) outputFiles.set(argv[outputIndex + 1], output)
         clockNow += w.codexElapsedMs ?? 0
-        return { ...RAN, exitCode: w.codexSignal ? -1 : w.codexExit ?? 0, signal: w.codexSignal, stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
+        return { ...RAN, exitCode: w.codexSignal ? -1 : w.codexExit ?? 0, signal: w.codexSignal, stdout: w.codexStdout ?? `${JSON.stringify({ type: 'thread.started', thread_id: 'fixture' })}\n`, stderr: w.codexStderr ?? '' }
       }
       if (argv[0] === 'codex-quota') {
         if (w.codexQuota === undefined || w.codexQuota === 'absent') throw new Error('spawn codex-quota ENOENT')
@@ -3000,6 +3000,14 @@ describe('routed Codex child', () => {
   const CODEX_SHIP_OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
   const shipTask = { description: '[needs: network] [task: code] [repo: octo/demo]', prompt: 'Implement the change.' }
   const shipFirstSentence = 'You may change the repository named in this task and open a draft pull request there. Your working directory is empty. `gh` reads its credential from the environment.'
+  // An exhausted plan limit, as `codex exec --json` reports it on standard output.
+  const quotaLimit = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 4:49 PM.'
+  const quotaStream = [
+    JSON.stringify({ type: 'turn.started' }),
+    JSON.stringify({ type: 'error', message: quotaLimit }),
+    JSON.stringify({ type: 'turn.failed', error: { message: quotaLimit } }),
+  ].join('\n')
+  const startupWarning = 'warning: unknown configuration key `model_provider`\nsecond start-up line'
 
   test('a Codex child with no output is killed as no_start and routing tries agy', async () => {
     const w = world({ childHangs: 'codex', childStartTimeout: true, agyAvailable: true, agyAnswer: 'agy after no start' })
@@ -3223,6 +3231,19 @@ describe('routed Codex child', () => {
     await w.agent()
     expect(w.writes.some((s) => s.includes('codex failure: codex exec exited with code 127 (line 4: /opt/homebrew/bin/codex: No such file or directory)'))).toBe(true)
     expect(w.writes.join('\n')).not.toContain('abcdefghijklmnopqrstuvwxyz0123')
+  })
+  test('a failed codex run logs the failure from its event stream instead of its error stream', async () => {
+    const w = world({ env: gateways, codexExit: 1, codexStdout: quotaStream, codexStderr: startupWarning })
+    await w.agent()
+    expect(w.writes.some((s) => s.includes(`codex failure: codex exec exited with code 1 (${quotaLimit})`))).toBe(true)
+    expect(w.writes.some((s) => s.includes('hit your usage limit'))).toBe(true)
+    expect(w.writes.join('\n')).not.toContain('unknown configuration key')
+  })
+  test('a codex run that hit its plan limit ends as quota_exhausted', async () => {
+    const w = world({ env: gateways, codexExit: 1, codexStdout: quotaStream, codexStderr: startupWarning })
+    await w.agent()
+    const end = routeEvents(w).find((event) => event.event === 'agent_launch' && event.executor === 'codex' && event.phase === 'end')
+    expect(end).toMatchObject({ outcome: 'quota_exhausted' })
   })
   test('the codex child streams through process.spawn, never the ten-minute process.run', async () => {
     const w = world({ env: gateways })
@@ -4499,7 +4520,7 @@ describe('Antigravity (agy) rung', () => {
     expect(rPriv).toContain('[routed: agy helium, class standard]')
     const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
     expect(agyCall.argv).toEqual([
-      'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', '--print=Implement the change.',
+      'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', `--print=${AGY_HEADLESS_PROMPT}\n\nImplement the change.`,
     ])
     expect(routeEvents(priv).at(-1)).toMatchObject({ chosen: 'agy' })
 
@@ -4511,6 +4532,14 @@ describe('Antigravity (agy) rung', () => {
     await advisory.agent({ subagent_type: 'Plan', description: 'plan', prompt: 'Design the change.' })
     expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('--mode')
     expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('plan')
+  })
+
+  test('the agy prompt opens with the headless rule and keeps the caller prompt last', async () => {
+    const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
+    await w.agent(coding)
+    const print = w.calls.find((c) => c.argv[0] === 'agy')!.argv.at(-1)!
+    expect(print.startsWith(`--print=${AGY_HEADLESS_PROMPT}\n\n`)).toBe(true)
+    expect(print.endsWith('Implement the change.')).toBe(true)
   })
 
   test('agy fails closed with a clear error when AGY_MODEL is unset', async () => {

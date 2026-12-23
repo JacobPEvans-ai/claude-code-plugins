@@ -296,6 +296,9 @@ export function codexArgv(sandbox: Sandbox, route: Route, model: string | undefi
   return ['codex', 'exec', '--json', ...(ship ? codexShipArgs(ship.home) : ['-s', sandbox]), '-c', `model_reasoning_effort="${effort}"`, '--skip-git-repo-check', '-m', model, '-o', outputFile, '-']
 }
 
+// Prefixed to every agy prompt: a headless run has no way to answer an approval ask.
+export const AGY_HEADLESS_PROMPT = 'Run one plain command per tool call: no loops, variables, command substitution or chained commands. This run cannot ask for approval, so any other form ends it without an answer.'
+
 // The last result event carries agy's final response; only successful non-empty results answer the route.
 export function agyAnswer(stdout: string): { text?: string; status?: string } {
   let result: { status?: unknown; response?: unknown } | undefined
@@ -451,7 +454,7 @@ export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed
 export const JOB_ENDS = ['pr_opened', 'answered', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
 export type JobState = { end: JobEnd; duration_ms?: number; pr?: string; output?: string }
-const QUOTA_EXHAUSTED_REASON = /insufficient[_ -]quota|\b(?:usage|quota|credits?|budget)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|reached|out of)\b|\bout of (?:usage|quota|credits?|budget)\b/i
+const QUOTA_EXHAUSTED_REASON = /insufficient[_ -]quota|\b(?:usage|quota|credits?|budget)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|reached|out of)\b|\bout of (?:usage|quota|credits?|budget)\b|\bhit your (?:usage|rate) limit\b/i
 export function jobState(status: unknown): JobState | undefined {
   const { end, state, pr, duration, reason, trust_profile, output } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown; reason?: unknown; trust_profile?: unknown; output?: unknown }
   const answer = trust_profile === 'trusted-local' && typeof output === 'string' ? output.trim() : ''
@@ -823,6 +826,21 @@ export function parseCodexQuota(stdout: string, threshold: number): CodexQuotaRe
   } catch {
     return { kind: 'unknown' }
   }
+}
+
+// The last failure Codex reported on its JSON event stream, from a `turn.failed` or a top-level `error` event.
+export function codexFailure(stdout: string): string | undefined {
+  let message: string | undefined
+  for (const line of stdout.split('\n')) {
+    try {
+      const event = JSON.parse(line)
+      const text = event?.type === 'turn.failed' ? event.error?.message : event?.type === 'error' ? event.message : undefined
+      if (typeof text === 'string' && text.trim()) message = text.trim()
+    } catch {
+      continue
+    }
+  }
+  return message
 }
 
 // Promotions rank first, followed by regular rows and Antigravity. Exhausted rows skip and no row drops by ranking.
