@@ -1060,13 +1060,14 @@ async function gitRoot($: Engine, path: string): Promise<string | undefined> {
   let directory = path
   for (;;) {
     const resolved = await realPath($, directory)
-    if (!resolved) {
+    // GNU realpath also resolves a path whose last part is missing, so only a successful stat proves that it exists.
+    const metadata = resolved ? await $.fs.stat(resolved).catch(() => undefined) : undefined
+    if (!resolved || !metadata) {
       const parent = parentPath(directory)
       if (parent === directory) return undefined
       directory = parent
       continue
     }
-    const metadata = await $.fs.stat(resolved)
     if (metadata.kind === 'file') directory = parentPath(resolved)
     else if (metadata.kind === 'dir' || metadata.kind === 'directory') directory = resolved
     else return undefined

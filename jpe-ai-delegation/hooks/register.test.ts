@@ -41,7 +41,7 @@ type World = {
   answerByPrompt?: Record<string, string>
   gitStatus?: string
   repository?: unknown; movedTo?: string; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
-  originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
+  originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; statThrows?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
   sandboxRuns?: Record<string, { exit: number; output: string }>; jobStatus?: Record<string, unknown>; statusHangs?: boolean; statusExit?: number; logTail?: unknown[]; tailTruncated?: boolean
@@ -117,6 +117,7 @@ function world(w: World = {}) {
     stat: async (path, options) => {
       fsTouches.push(path)
       fsStats.push({ path, resolve: options?.resolve })
+      if (w.statThrows?.includes(path)) throw new Error(`stat ${path} failed: ENOENT`)
       const sessionPath = path === (w.codexSessionPath ?? '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl')
       const rooted = sessionPath || path === '/workspace' || path.startsWith('/workspace/') ||
         Object.keys(w.pathGitRoots ?? {}).some((root) => path === root || path.startsWith(`${root.replace(/\/+$/, '')}/`)) ||
@@ -1543,6 +1544,16 @@ describe('capped ladder', () => {
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
     expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy', 'qwen-code-local'])
+  })
+  test('a named path whose folder is missing still infers the repository through its parent', async () => {
+    const w = world({ quota: 1, env: gateways, originUrl: 'git@github.com:example-org/example-repo.git',
+      unresolvedPaths: ['/workspace/module/example.nix'], statThrows: ['/workspace/module'],
+      pathGitRoots: { '/workspace': '/workspace' }, pathKinds: { '/workspace': 'directory' } })
+    const result = text(await w.agent({ description: '[task: code]', prompt: 'Create module/example.nix beside /workspace/AGENTS.md.' }))
+    expect(result).not.toContain('ENOENT')
+    expect(w.calls.find((c) => c.argv[0] === 'git' && c.argv[3] === 'rev-parse')?.argv[2]).toBe('/workspace')
+    expect(w.fetches).toContainEqual({ url: 'https://api.github.com/repos/example-org/example-repo', body: undefined })
+    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'zcode', 'example-org/example-repo'])
   })
   test('paths in two repositories leave the repository uninferred', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
