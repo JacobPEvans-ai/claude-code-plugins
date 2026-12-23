@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.103.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.103.0...v6.103.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pr-sweep:** give human:review to a second reader ([#1110](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1110)) ([54ae28f](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/54ae28f860015a70249519870e03180bf97bc214))
+
 ## [6.103.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.102.0...v6.103.0) (2026-12-23)
 
 
