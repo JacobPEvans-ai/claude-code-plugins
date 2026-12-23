@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.52.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.6...jpe-ai-delegation-v1.52.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-qwencloud run j-b0e7ac4864816460 ([5ab6a4a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5ab6a4a323c0e1966f71bbbbdd5ad91248ddaa78))
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** report the real cause of a failed executor run ([#1112](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1112)) ([5ab6a4a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5ab6a4a323c0e1966f71bbbbdd5ad91248ddaa78))
+
 ## [1.51.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.51.5...jpe-ai-delegation-v1.51.6) (2026-12-23)
 
 
