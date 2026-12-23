@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.101.9](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.8...v6.101.9) (2026-12-23)
+
+
+### Bug Fixes
+
+* move every shared AI workflow caller to v4 ([#1100](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1100)) ([432e91a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/432e91a00afe2bbc7cf8cb7c36746ecd57e17fed))
+
 ## [6.101.8](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.101.7...v6.101.8) (2026-12-23)
 
 
