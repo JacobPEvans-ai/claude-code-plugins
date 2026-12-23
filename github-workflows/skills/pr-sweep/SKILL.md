@@ -145,7 +145,9 @@ Every PR receives exactly one verdict. Rank up when unsure.
 CLOSE never rests on age or "could not reproduce"; use the same positive
 evidence bar as **issue-sweep** (github-workflows). A PR with a human "do not
 close" or "do not merge" statement, or a review-gate label (such as
-`needs-lead`), is never closed or merged by the sweep — ESCALATE it.
+`needs-lead`), is never closed or merged by the sweep — ESCALATE it. A PR
+with a `human:review` label routes to the second-reader disposition (see
+`dispositions.md`), not to review-gate escalation.
 
 ## Never auto-merge — escalate or hand off
 
@@ -157,6 +159,7 @@ close" or "do not merge" statement, or a review-gate label (such as
   to ESCALATE; the lead session decides.
 - An explicit human "do not merge", review-gate label (e.g. `needs-lead`), or
   prior human refusal routes to ESCALATE. The prior refusal outranks the sweep.
+  A PR with `human:review` routes to second-reader disposition, not escalation.
 - A `/merge-pr` refusal routes to ESCALATE; carry its reason forward verbatim.
 - A PR another session is actively working routes to HANDOFF.
 - A merge gate requiring human approval the sweep cannot give routes to
