@@ -244,16 +244,21 @@ async function readCodexQuota($: Engine): Promise<CodexQuotaRead> {
   }
 }
 
-// The native read behind the metrics feed, cached in the plugin's store: a decisive read serves for four hours and an
-// unknown one for ten minutes. Without a clock reading every call re-runs the command and nothing is cached.
+// The native read behind the metrics feed, cached in the plugin's store: a read carrying its used percent serves for
+// four hours and an unknown one for ten minutes; a decisive read without a percent is never served from the cache.
+// Without a clock reading every call re-runs the command and nothing is cached.
 async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
   const now = await clockNow($)
   try {
     const cached = (await $.store.get(CODEX_QUOTA_KEY)) as NativeQuota | undefined
     const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 &&
       (cached.kind === 'unknown' ? now - cached.at < CODEX_QUOTA_FAILURE_TTL_MS : (cached.kind === 'ok' || cached.kind === 'exhausted') && now - cached.at < CODEX_QUOTA_TTL_MS)
-    // A cached percent is judged against the current threshold, so a threshold change applies before the cache expires.
-    if (fresh && cached) return typeof cached.used === 'number' ? { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' } : cached
+    // A cached percent is judged against the current threshold, so a threshold change applies before the cache
+    // expires. A decisive entry without a percent cannot be re-judged, so it is a cache miss, not a verdict.
+    if (fresh && cached) {
+      if (cached.kind === 'unknown') return cached
+      if (typeof cached.used === 'number') return { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' }
+    }
   } catch {
     // An unreadable store entry is a cache miss.
   }
