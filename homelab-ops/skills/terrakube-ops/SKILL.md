@@ -117,7 +117,7 @@ the ordinary 0-destroy apply gate meaningful.
 1. The run reaches `applied` (CLI exits 0; UI shows a green Applied state)
    **and** the log shows a completion summary with no `Error:` lines — see
    above.
-2. `tofu output` reflects the expected values.
+2. The outputs in `tofu state pull` reflect the expected values.
 3. Re-running `tofu plan` immediately after a clean apply reports "No
    changes" — if it doesn't, something outside the applied config drifted,
    or the apply didn't fully land.
