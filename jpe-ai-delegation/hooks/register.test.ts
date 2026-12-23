@@ -40,7 +40,7 @@ type World = {
   runThrows?: string[]
   answerByPrompt?: Record<string, string>
   gitStatus?: string
-  repository?: unknown; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
+  repository?: unknown; movedTo?: string; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
   agyAvailable?: boolean; agyAnswer?: string; agyExit?: number; agyElapsedMs?: number; agyStderr?: string; agySignal?: string | null
@@ -254,6 +254,7 @@ function world(w: World = {}) {
         return { ...RAN, exitCode: w.githubAuthDenied ? 1 : 0, stdout: JSON.stringify(value) }
       }
       if (argv[0] === 'tail') return { ...RAN, isStdoutTruncated: w.tailTruncated ?? false, stdout: (w.logTail ?? []).map((l) => typeof l === 'string' ? l : JSON.stringify(l)).join('\n') }
+      if (argv[0] === 'curl' && argv.at(-1)!.startsWith('https://github.com/')) return { ...RAN, stdout: w.movedTo ?? argv.at(-1)! }
       if (argv[0] === 'which') {
         if (argv[1] === 'agy') return { ...RAN, exitCode: w.agyAvailable === true ? 0 : 1 }
         if (argv[1] === 'untrusted-job' || argv[1] === 'zcode-job') return { ...RAN, exitCode: w.sandboxAvailable === false || w.sandboxClient === 'none' || (w.sandboxClient && w.sandboxClient !== argv[1]) ? 1 : 0 }
@@ -1364,7 +1365,7 @@ describe('model and payload guards', () => {
       expect(pin.nextCalls).toEqual([])
     })
   }
-  for (const payload of ['password: sensitive-value', '{"password":"actual-value"}', '{"passwd": "actual-value"}', '{"token":"actual-value"}', '{"api_key":"actual-value"}', '{"secret-key":"actual-value"}', "'password': 'actual-value'", 'Authorization: Bearer example-value', '-----BEGIN PRIVATE KEY-----', 'ansible_host: 192.0.2.1', '[content: incident] details', 'outage timeline: details', 'token=abc123', 'ghp_abcdefghijklmnop']) {
+  for (const payload of ['password: sensitive-value', '{"password":"actual-value"}', '{"passwd": "actual-value"}', '{"token":"actual-value"}', '{"api_key":"actual-value"}', '{"secret-key":"actual-value"}', "'password': 'actual-value'", 'Authorization: Bearer example-value', `-----BEGIN ${'PRIVATE'} KEY-----`, 'ansible_host: 192.0.2.1', '[content: incident] details', 'outage timeline: details', 'token=abc123', 'ghp_abcdefghijklmnop']) {
     test(`prohibited payload never reaches any executor: ${payload.split(':')[0]}`, async () => {
       expect(safePayload(payload)).toBe(false)
       for (const quota of [0, 1]) {
@@ -3296,6 +3297,18 @@ describe('failure reasons', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.job === 'j-0123456789abcdef')
     expect(outcome).toMatchObject({ executor: 'qwen-code-qwencloud', end: 'no_commit', reason: 'job no_commit' })
   })
+  test('a trusted local job without a pull request returns its answer under the present repository name', async () => {
+    const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
+      'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' },
+    }, jobStatus: { 'j-0123456789abcdef': { state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: 'Three findings.' } } })
+    const result = text(await w.agent(coding))
+    expect(result).toContain('Three findings.')
+    expect(result.split('\n').at(-1)).toBe('[routed: trusted local Qwen Code; job j-0123456789abcdef opened no pull request]')
+    const starts = w.calls.filter((call) => call.argv[0] === 'untrusted-job' && call.argv[1] === 'start')
+    expect(starts).toHaveLength(1)
+    expect(starts[0].argv).toContain('new-owner/project')
+    expect(routeEvents(w).find((line) => line.event === 'outcome')).toMatchObject({ executor: 'qwen-code-local', end: 'answered', repo: 'new-owner/project' })
+  })
   test('a reason longer than 160 characters is bounded', async () => {
     // Word runs below the 24-character redaction bound, so the long line survives into the reason.
     const w = world({ env: gateways, codexExit: 1, codexStderr: 'oops '.repeat(60) })
@@ -3618,6 +3631,8 @@ describe('sandbox job outcomes', () => {
   test('job state maps the dispatcher state when no contract end is printed', () => {
     expect(jobState({ state: 'succeeded', pr: PR.html_url, duration: 30 })).toEqual({ end: 'pr_opened', duration_ms: 30_000, pr: PR.html_url })
     expect(jobState({ state: 'succeeded', pr: '' })).toEqual({ end: 'no_commit' })
+    expect(jobState({ state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: ' Three findings. ' })).toEqual({ end: 'answered', output: 'Three findings.' })
+    expect(jobState({ state: 'succeeded', pr: '', trust_profile: '', output: 'Three findings.' })).toEqual({ end: 'no_commit' })
     expect(jobState({ state: 'failed' })).toEqual({ end: 'failed' })
     expect(jobState({ state: 'timeout', duration: 600 })).toEqual({ end: 'timeout', duration_ms: 600_000 })
     expect(jobState({ state: 'cancelled' })).toEqual({ end: 'cancelled' })

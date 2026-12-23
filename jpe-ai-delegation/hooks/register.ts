@@ -1183,6 +1183,16 @@ async function repositoryVisibility($: Engine, repo: string): Promise<Repository
   return verdict
 }
 
+// The repository's present name: github.com redirects a moved public one, and a token can be minted only under its owner.
+async function currentRepository($: Engine, repo: string): Promise<string> {
+  try {
+    const moved = await $.process.run(['curl', '-sIL', '-o', '/dev/null', '-w', '%{url_effective}', `https://github.com/${repo}`], { timeoutMs: 10_000 })
+    return (moved.exitCode === 0 && repositoryFromOrigin(moved.stdout)) || repo
+  } catch {
+    return repo
+  }
+}
+
 // The tagged repository, or without a tag the one inferred from the prompt paths, when the task is non-sensitive
 // coding in a verified public repository; otherwise undefined. `codeTask` is an explicit `[task: code]` tag or a
 // `code` classification. Either way GitHub visibility decides.
@@ -1359,13 +1369,13 @@ const pullIn = (repo: string, url: string | undefined): string | undefined => {
   return match?.[1]?.toLowerCase() === repo.toLowerCase() ? match[2] : undefined
 }
 
-// One decision-log write for every outcome found at this placement. A job that ended without its PR records the same
+// One decision-log write for every outcome found at this placement. A job that ended without its PR or an answer records the same
 // `job <end state>` reason its executor's fall-through carries.
 async function logOutcomes($: Engine, ended: { record: JobRecord; state: JobState }[]): Promise<(JobOutcome & { reason?: string })[]> {
   if (!ended.length) return []
   const ts_ms = await clockNow($)
   if (ts_ms === null) return []
-  const outcomes = ended.map(({ record, state }) => ({ job: record.job, repo: record.repo, executor: record.executor, end: state.end, ts_ms, ended_ms: endAnchor(record, state, ts_ms), ...(state.end === 'pr_opened' ? {} : { reason: `job ${state.end}` }) }))
+  const outcomes = ended.map(({ record, state }) => ({ job: record.job, repo: record.repo, executor: record.executor, end: state.end, ts_ms, ended_ms: endAnchor(record, state, ts_ms), ...(state.end === 'pr_opened' || state.end === 'answered' ? {} : { reason: `job ${state.end}` }) }))
   const hook_version = await hookVersion($)
   const lines = outcomes.map((o) => JSON.stringify({ ts_ms, event: 'outcome', job: o.job, repo: o.repo, executor: o.executor, end: o.end, ended_ms: o.ended_ms, ...(o.reason === undefined ? {} : { reason: o.reason }) }))
   if (await logDecision($, lines.join('\n'))) {
@@ -1444,6 +1454,10 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
       // A job still running or with an unreadable end may yet open a PR: never start a duplicate.
       const state = record ? await followJob($, record.job, options.until) : undefined
       if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} job ${record!.job} was cancelled; routing stops for this task`) }
+      if (state?.end === 'answered') {
+        await logDecision($, `route: coding -> ${name}`)
+        return { accepted, record, state, ok: true, result: routedResult(e, `ai-delegation-${tool}`, state.output!, `[routed: ${name}; job ${record!.job} opened no pull request]`, state.duration_ms ?? 0) }
+      }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
       if (record && !state) return { accepted, record, running: true, result: failure(e, `${tool} job ${record.job} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${record.job}`) }
@@ -1772,7 +1786,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
   const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
-  const localRepo = restricted ? undefined : event.kind.value === 'code' ? await trustedLocalRepo($, e) : undefined
+  let localRepo = restricted ? undefined : event.kind.value === 'code' ? await trustedLocalRepo($, e) : undefined
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1872,6 +1886,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         else { skipped[executor] = 'not_installed'; reason = 'not installed' }
       } else if (row.id === 'qwen-code-local' || row.id === 'opencode-local') {
         const homelab = Boolean(localRepo)
+        if (homelab) localRepo = await currentRepository($, localRepo!)
         const mac = !homelab && localPathTask(e) && (row.id !== 'opencode-local' || simpleTask(e.description, e.prompt))
         if (!homelab && !mac) {
           skipped[executor] = 'ineligible'
