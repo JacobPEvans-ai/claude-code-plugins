@@ -3,11 +3,18 @@
 
 import atexit
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# Fixtures and the guard scripts they start must ignore the user's and the
+# system's git config: a global commit-message check or core.hooksPath would
+# make fixture commits fail.
+os.environ["GIT_CONFIG_GLOBAL"] = "/dev/null"
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 SCRIPT = Path(__file__).parent / "git-permission-guard.py"
 
