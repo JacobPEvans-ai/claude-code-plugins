@@ -41,9 +41,13 @@ while gathering evidence.
   diff, whichever the PR's intent supports, then re-run the gate. A PR whose
   diff does not implement its title at all (for example, only whitespace) is
   `ESCALATE` unless a merged PR superseded it (`CLOSE`).
-- **Review-gate labels (`ESCALATE`):** treat labels such as `human:review` and
-  `needs-lead` as review-gate labels. Never merge or close a PR carrying one;
-  route to `ESCALATE`.
+- **Second-reader label (`human:review`):** a session that did not write the PR
+  reads it, decides, removes the label and gives the PR its normal disposition.
+  It never waits for a person. If the sweeping session wrote the PR, route to
+  `HANDOFF`.
+- **Review-gate labels (`ESCALATE`):** treat labels such as `needs-lead` as
+  review-gate labels. Never merge or close a PR carrying one; route to
+  `ESCALATE`.
 
 ## Liveness
 
