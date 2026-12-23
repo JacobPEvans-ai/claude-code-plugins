@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.104.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.103.1...v6.104.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-qwencloud run j-b0e7ac4864816460 ([5ab6a4a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5ab6a4a323c0e1966f71bbbbdd5ad91248ddaa78))
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** report the real cause of a failed executor run ([#1112](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1112)) ([5ab6a4a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5ab6a4a323c0e1966f71bbbbdd5ad91248ddaa78))
+
 ## [6.103.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.103.0...v6.103.1) (2026-12-23)
 
 
