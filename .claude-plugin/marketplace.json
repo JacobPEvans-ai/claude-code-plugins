@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.102.0"
+    "version": "6.103.0"
   },
   "plugins": [
     {
@@ -49,7 +49,7 @@
       "name": "content-guards",
       "source": "./content-guards",
       "description": "Combined content validation and guard plugin that merges token-validator, markdown-validator, webfetch-guard, and issue-limiter functionality",
-      "version": "6.5.3",
+      "version": "6.6.0",
       "author": {
         "name": "JacobPEvans"
       }
@@ -94,7 +94,7 @@
       "name": "homelab-ops",
       "source": "./homelab-ops",
       "description": "High-level operational runbooks for homelab management: DR-node power management, DNS ingress convergence, and secrets-engine identity bring-up",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "author": {
         "name": "JacobPEvans"
       }
@@ -121,7 +121,7 @@
       "name": "infra-standards",
       "source": "./infra-standards",
       "description": "Infrastructure standards for Proxmox, Terraform, Ansible including deployment pipeline, IP addressing, and secrets management",
-      "version": "6.2.1",
+      "version": "6.3.0",
       "author": {
         "name": "JacobPEvans"
       }

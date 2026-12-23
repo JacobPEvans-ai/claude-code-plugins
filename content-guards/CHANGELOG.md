@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.6.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.5.3...content-guards-v6.6.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-bedd1b459ac70560 ([3324cbe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3324cbe9f782817bbbeecdaa34211e51fe25e37d))
+
+
+### Bug Fixes
+
+* **content-guards:** skip markdown validation outside a work tree by printed text ([#1105](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1105)) ([3324cbe](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3324cbe9f782817bbbeecdaa34211e51fe25e37d))
+
 ## [6.5.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.5.2...content-guards-v6.5.3) (2026-12-22)
 
 

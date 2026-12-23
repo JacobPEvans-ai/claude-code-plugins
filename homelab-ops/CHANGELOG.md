@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.2.1...homelab-ops-v1.3.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-f4a474cc8b1461a1 ([c9f5969](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c9f5969077cb13d5789eabb9c07dbe437c901004))
+
+
+### Bug Fixes
+
+* **homelab-ops:** verify terrakube outputs via tofu state pull ([#1107](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1107)) ([c9f5969](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c9f5969077cb13d5789eabb9c07dbe437c901004))
+
 ## [1.2.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.2.0...homelab-ops-v1.2.1) (2026-12-20)
 
 
