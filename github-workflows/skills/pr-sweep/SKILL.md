@@ -154,7 +154,7 @@ merged by the sweep — ESCALATE it.
 - A promotion PR into a production branch routes to ESCALATE and
   `/promote-release`.
 - Changes touching auth, secrets, migrations, permissions, or live infra route
-  to ESCALATE; a human decides.
+  to ESCALATE; the lead session decides.
 - An explicit human "do not merge", review-gate label, or prior human refusal
   routes to ESCALATE. The prior refusal outranks the sweep.
 - A `/merge-pr` refusal routes to ESCALATE; carry its reason forward verbatim.
