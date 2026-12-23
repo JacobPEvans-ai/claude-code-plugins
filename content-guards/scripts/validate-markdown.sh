@@ -47,8 +47,9 @@ if [[ ! -f "$file_path" ]]; then
 fi
 
 # The rules are for committed files: a draft outside a repository, such as a
-# pull request body, has its own format.
-if ! git -C "$(dirname -- "$file_path")" rev-parse --is-inside-work-tree &>/dev/null; then
+# pull request body, has its own format. Outside a work tree rev-parse prints
+# "false" but still exits 0, so the printed text, not the exit code, decides.
+if [[ "$(git -C "$(dirname -- "$file_path")" rev-parse --is-inside-work-tree 2>/dev/null)" != "true" ]]; then
   exit 0
 fi
 

@@ -179,3 +179,15 @@ PY
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "TC13: a lint error inside a bare repository is skipped" {
+  local markdown_file input
+  git init -q --bare "$BATS_TEST_TMPDIR/bare.git"
+  markdown_file="$BATS_TEST_TMPDIR/bare.git/draft.md"
+  printf '# Draft\n\n%s\n' "$(printf 'word %.0s' {1..40})" > "$markdown_file"
+  input=$(jq -n --arg p "$markdown_file" '{tool_input:{file_path:$p}}')
+  run /bin/bash "$SCRIPT" <<< "$input"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
