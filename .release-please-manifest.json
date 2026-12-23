@@ -1,5 +1,5 @@
 {
-  ".": "6.103.0",
+  ".": "6.103.1",
   "ai-cli-harness-better-practices": "4.35.1",
   "ai-delegation": "6.21.0",
   "code-standards": "6.3.0",
@@ -7,7 +7,7 @@
   "content-guards": "6.6.0",
   "git-guards": "6.3.0",
   "git-workflows": "6.6.1",
-  "github-workflows": "6.19.0",
+  "github-workflows": "6.19.1",
   "homelab-ops": "1.3.0",
   "infra-orchestration": "6.4.0",
   "jpe-ai-delegation": "1.51.6",
