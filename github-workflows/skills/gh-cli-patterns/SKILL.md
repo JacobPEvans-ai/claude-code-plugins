@@ -174,45 +174,45 @@ Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` before running.
 
 ```bash
 cscount() {  # $1 = <OWNER>/<REPO>, optional $2 = <PR_NUMBER>
-  local out pr base analyses q
-  if [ -n "${2:-}" ]; then
-    pr="$2"
-    out=$(gh pr view "$pr" --repo "$1" --json baseRefName --jq '.baseRefName') || {
-      printf 'ALERT COUNT UNKNOWN: %s\n' "$out" >&2; return 1; }
-    base="$out"
-    for q in head merge; do  # some repos analyse the merge ref instead
-      analyses=$(gh api "repos/$1/code-scanning/analyses?per_page=100&ref=refs/pull/$pr/$q" \
-                 --jq '.[]|[.ref,.commit_sha[0:8],.category]| @tsv' 2>&1) || {
-        case "$analyses" in
-          *"must be enabled"*|*"no analysis found"*|*"HTTP 404"*) echo 0; return 0 ;;
-          *) printf 'ALERT COUNT UNKNOWN: %s\n' "$analyses" >&2; return 1 ;;
-        esac
-      }
-      [ -n "$analyses" ] && break
-    done
-    [ -n "$analyses" ] || { printf 'ALERT COUNT UNKNOWN: no analysis for refs/pull/%s\n' "$pr" >&2; return 1; }
-    local nums=()
-    for q in "pr=$pr" "ref=refs/heads/$base"; do
-      out=$(gh api "repos/$1/code-scanning/alerts?state=open&per_page=100&$q" \
-            --jq 'map(.number)' 2>&1) || {
-        case "$out" in
-          *"must be enabled"*|*"no analysis found"*|*"HTTP 404"*) echo 0; return 0 ;;
-          *) printf 'ALERT COUNT UNKNOWN: %s\n' "$out" >&2; return 1 ;;
-        esac
-      }
-      nums+=("$(printf '%s' "$out" | tr -d '[] ' | tr ',' '\n' | grep -v '^$' | sort)")
-    done
-    comm -23 <(printf '%s\n' "${nums[0]}") <(printf '%s\n' "${nums[1]}") | grep -c .
+  local out pr base head merge ref q want added baseline
+  csno() { [ "$1" = 2 ] && { echo 0; return 0; }; return 1; }  # off means none
+
+  csgh() {  # one gh call: prints its stdout; 2 = scanning off; 1 = unknown (message shown)
+    local r; r=$("$@" 2>&1) || {
+      case "$r" in
+        *"must be enabled"*|*"no analysis found"*|*"HTTP 404"*) return 2 ;;
+        *) printf 'ALERT COUNT UNKNOWN: %s\n' "$r" >&2; return 1 ;;
+      esac; }
+    printf '%s\n' "$r"
+  }
+
+  if [ -z "${2:-}" ]; then
+    csgh gh api "repos/$1/code-scanning/alerts?state=open&per_page=100" --jq length \
+      || { csno $?; return $?; }
     return 0
   fi
-  if out=$(gh api "repos/$1/code-scanning/alerts?state=open&per_page=100" \
-             --jq 'length' 2>&1); then
-    printf '%s\n' "$out"; return 0
-  fi
-  case "$out" in
-    *"must be enabled"*|*"no analysis found"*|*"HTTP 404"*) echo 0; return 0 ;;
-    *) printf 'ALERT COUNT UNKNOWN: %s\n' "$out" >&2; return 1 ;;
-  esac
+
+  pr="$2"
+  out=$(gh pr view "$pr" --repo "$1" --json baseRefName,headRefOid,potentialMergeCommit \
+        --jq '[.baseRefName,.headRefOid,(.potentialMergeCommit.oid//"")] | @tsv') || {
+    printf 'ALERT COUNT UNKNOWN: %s\n' "$out" >&2; return 1; }
+  IFS=$'\t' read -r base head merge <<< "$out"
+
+  for ref in "head:$head" "merge:$merge"; do  # some repos analyse the merge ref
+    q="${ref%%:*}"; want="${ref#*:}"
+    [ -n "$want" ] || continue
+    out=$(csgh gh api "repos/$1/code-scanning/analyses?per_page=100&ref=refs/pull/$pr/$q" \
+          --jq "any(.[]; .commit_sha == \"$want\")") || { csno $?; return $?; }
+    [ "$out" = true ] || continue  # an analysis of an older commit says nothing
+    added=$(csgh gh api "repos/$1/code-scanning/alerts?state=open&per_page=100&pr=$pr" \
+            --jq 'map(.number)') || { csno $?; return $?; }
+    baseline=$(csgh gh api "repos/$1/code-scanning/alerts?state=open&per_page=100&ref=refs/heads/$base" \
+            --jq 'map(.number)') || { csno $?; return $?; }
+    jq -n --argjson a "$added" --argjson b "$baseline" '($a - $b) | length'
+    return 0
+  done
+  printf 'ALERT COUNT UNKNOWN: no analysis of %s on refs/pull/%s\n' "${head:0:7}" "$pr" >&2
+  return 1
 }
 ```
 
@@ -221,8 +221,9 @@ cscount() {  # $1 = <OWNER>/<REPO>, optional $2 = <PR_NUMBER>
 
 With `<PR_NUMBER>` the count is only the alerts the pull request adds — open on
 the pull request, not on its base branch, compared by alert number. `[]` proves
-nothing (a missing or unanalysed pull request answers `[]` too), so an absent
-analysis for the head commit is **unknown** (`1`), never `0`.
+nothing (a missing or unanalysed pull request answers `[]` too), so the analysis
+must name the commit under review — an absent or stale one is **unknown** (`1`),
+never `0`.
 
 **Never collapse every error to `0`.** Two very different conditions both return
 **HTTP 403**, so branch on the message, not the status code:
