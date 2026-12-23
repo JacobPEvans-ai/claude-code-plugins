@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.7...git-guards-v6.3.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-4e4e28af28045aa2 ([6573632](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/65736329a2925fbcf1771d6ed713a9a533ef5ad1))
+
 ## [6.2.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.2.6...git-guards-v6.2.7) (2026-12-22)
 
 
