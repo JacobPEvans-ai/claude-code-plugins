@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.105.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.105.0...v6.105.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **content-guards:** remove the token, web year and open-item hooks ([#1119](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1119)) ([3f1a4b3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3f1a4b3f677b1f6bc172542dc591249ff9673a7e))
+* **git-guards:** answer with deny or no decision ([#1118](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1118)) ([7e5afd5](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/7e5afd5ccead56dbba41cc7c327628ef09b0bf38))
+
 ## [6.105.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.104.1...v6.105.0) (2026-12-24)
 
 
