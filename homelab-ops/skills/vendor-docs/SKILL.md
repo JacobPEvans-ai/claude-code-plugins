@@ -13,7 +13,8 @@ metadata:
 
 # Vendor documentation by version
 
-The `vendor-docs` tool server holds the vendors' own documentation, with a separate index for each product version.
+The MCP server registered as `vendor-docs` runs [Grounded Docs](https://github.com/arabold/docs-mcp-server). It holds the
+vendors' own documentation, with a separate index for each product version.
 Products change between versions, so an answer from memory or from the newest page is often wrong for the version in use.
 
 ## Steps
@@ -33,6 +34,7 @@ Products change between versions, so an answer from memory or from the newest pa
   versions and a start address.
 - **The server is missing or down.** Say that the answer is not checked against the documentation.
 
-Do not use `fetch_url`: the server has no way out to the internet. Never start a crawler of your own to fill a gap.
+Use only the tools named above. Do not use the server's `fetch_url`, and never start a crawler of your own to fill a gap:
+new pages come only from the product list.
 
 For open-source libraries and frameworks, `context7` covers more products.
