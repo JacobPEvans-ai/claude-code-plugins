@@ -2,12 +2,17 @@
 """Tests for leakage-guard.py detect_leaks() — the pure detection core.
 
 Run: python3 content-guards/scripts/test_leakage_guard.py
-The visibility gate (_is_public_repo) is I/O and fail-open; it is not unit-tested
-here — detect_leaks is the security-relevant logic.
+The visibility gate runs against a stubbed network: it must act only on a repo
+that GitHub serves without a token.
 """
 
 import importlib.util
+import subprocess
+import tempfile
+import urllib.error
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).parent / "leakage-guard.py"
 spec = importlib.util.spec_from_file_location("leakage_guard", str(SCRIPT))
@@ -62,6 +67,30 @@ assert lg.detect_leaks("192.168.1.47/32"), "/32 must not bypass — it is a host
 assert lg._new_content("Edit", {"new_string": "10.4.2.9"}) == "10.4.2.9"
 assert lg._new_content("Edit", {"content": "10.4.2.9"}) == "10.4.2.9"
 assert lg._new_content("Write", {"content": "10.4.2.9"}) == "10.4.2.9"
+
+for url, slug in {
+    "https://github.com/o/r.git": "o/r",
+    "https://github.com/o/r": "o/r",
+    "git@github.com:o/r.git": "o/r",
+    "ssh://git@github.com/o/r.git": "o/r",
+    "https://example.com/o/r.git": None,
+    "https://notgithub.com/o/r.git": None,
+    "https://example.com/github.com/o/r.git": None,
+    "https://user:x@github.com/o/r.git": "o/r",
+}.items():
+    assert lg._github_slug(url) == slug, url
+
+with tempfile.TemporaryDirectory() as repo:
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    subprocess.run(["git", "-C", repo, "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
+    for answer, expect in (
+        ({"return_value": nullcontext()}, "PUBLIC"),
+        ({"side_effect": urllib.error.HTTPError("", 401, "", None, None)}, "PRIVATE"),
+        ({"side_effect": urllib.error.HTTPError("", 429, "", None, None)}, "UNKNOWN"),
+        ({"side_effect": urllib.error.URLError("offline")}, "UNKNOWN"),
+    ):
+        with patch.object(lg.urllib.request, "urlopen", **answer):
+            assert lg._visibility(repo) == expect, expect
 
 print()
 print("ALL TESTS PASSED" if all_pass else "SOME TESTS FAILED")

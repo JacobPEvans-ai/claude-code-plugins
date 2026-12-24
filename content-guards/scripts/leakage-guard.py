@@ -8,7 +8,7 @@ well-known public resolvers.
 
 Scope gate: acts only when the target file's repo is confirmed PUBLIC. Private
 repo, non-git path, or any lookup failure -> do nothing (fail-open). Visibility
-is resolved once per repo via gh and cached.
+is resolved once per repo with a request to GitHub without a token, and cached.
 
 This file is in a public repo, so it hardcodes NO private values - detection is
 generic and value-agnostic. Exit 0 = allow, 2 = block.
@@ -24,6 +24,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 _IP_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(/\d{1,3})?(?![\w.])")
 
@@ -103,6 +105,32 @@ def _repo_root(path: str) -> str | None:
         return None
 
 
+def _github_slug(url: str) -> str | None:
+    """owner/repo of a github.com remote URL (https, ssh or scp form)."""
+    m = re.match(r"(?:\w+://)?(?:[^/@]*@)?github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url.strip())
+    return m.group(1) if m else None
+
+
+def _visibility(root: str) -> str:
+    """Ask the Git endpoint without a token: it serves a public repo and refuses
+    any other. It has no hourly quota, unlike the REST API without a token."""
+    try:
+        r = subprocess.run(
+            ["git", "-C", root, "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=5,
+        )
+        slug = _github_slug(r.stdout) if r.returncode == 0 else None
+        if not slug:
+            return "UNKNOWN"
+        url = f"https://github.com/{slug}.git/info/refs?service=git-upload-pack"
+        with urllib.request.urlopen(url, timeout=10):
+            return "PUBLIC"
+    except urllib.error.HTTPError as e:
+        return "PRIVATE" if e.code in (401, 404) else "UNKNOWN"
+    except (OSError, subprocess.SubprocessError):
+        return "UNKNOWN"
+
+
 def _is_public_repo(path: str) -> bool:
     root = _repo_root(path)
     if not root:
@@ -115,14 +143,7 @@ def _is_public_repo(path: str) -> bool:
                 return json.load(fh).get("visibility") == "PUBLIC"
     except (OSError, ValueError):
         pass
-    try:
-        r = subprocess.run(
-            ["gh", "repo", "view", "--json", "visibility", "--jq", ".visibility"],
-            capture_output=True, text=True, timeout=10, cwd=root,
-        )
-        vis = r.stdout.strip() if r.returncode == 0 else "UNKNOWN"
-    except (OSError, subprocess.SubprocessError):
-        vis = "UNKNOWN"
+    vis = _visibility(root)
     try:
         os.makedirs(_CACHE_DIR, exist_ok=True)
         with open(cache, "w") as fh:

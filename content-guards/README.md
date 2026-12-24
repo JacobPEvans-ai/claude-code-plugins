@@ -11,6 +11,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 - **leakage-guard**: Blocks real private-infra identifiers (host IPs, VMIDs) from being written into a public repo
 - **credential-guard**: Blocks credential-shaped strings, secret redirects into files, and non-private IPs or internal
   names under a public path; warns on a literal password assignment
+- **script question**: Before a script file is written, asks the small Claude model whether a native option, a
+  maintained tool or existing code does the job
 
 ## Usage
 
@@ -30,7 +32,6 @@ plugin name is `content-guards`.
 
 - `jq` - JSON processing
 - `markdownlint-cli2` - Markdown linting
-- `gh` - GitHub CLI
 
 ## Testing
 
