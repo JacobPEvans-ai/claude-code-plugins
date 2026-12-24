@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for gh-specific ASK/DENY decisions in git-permission-guard.py."""
+"""Tests for gh commands in git-permission-guard.py: deny or no decision."""
 
 import json
 import subprocess
@@ -44,7 +44,7 @@ all_pass &= check("gh pr comment deny", "gh pr comment 42 --body 'looks good'", 
 # gh pr comment with --body flag variant
 all_pass &= check("gh pr comment -b flag", "gh pr comment 42 -b 'feedback here'", "deny")
 
-# ASK_GH: formerly asked confirmation, now silent-allowed
+# NO DECISION: gh commands without a deny rule
 all_pass &= check("gh repo delete silent", "gh repo delete owner/repo", "silent_allow")
 all_pass &= check("gh release delete silent", "gh release delete v1.0.0", "silent_allow")
 all_pass &= check("gh issue close silent", "gh issue close 123", "silent_allow")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for git-permission-guard.py ASK/DENY decisions."""
+"""Tests for git-permission-guard.py: deny or no decision."""
 
 import atexit
 import json
@@ -19,7 +19,7 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 SCRIPT = Path(__file__).parent / "git-permission-guard.py"
 
 # Run tests from a non-git temp dir so _is_on_main_branch() fails open (returns False),
-# preventing BLOCKED_ON_MAIN from intercepting tests that expect ask/silent_allow.
+# preventing BLOCKED_ON_MAIN from intercepting tests that expect silent_allow.
 _TMPDIR = tempfile.mkdtemp(prefix="test_guard_")
 atexit.register(shutil.rmtree, _TMPDIR, ignore_errors=True)
 
@@ -190,7 +190,7 @@ all_pass &= check("git commit -n deny", "git commit -n -m msg", "deny")
 # DENY: commit -an (combined short flags including -n)
 all_pass &= check("git commit -an deny", "git commit -an -m msg", "deny")
 
-# ALLOW: commit --amend --no-edit must not be blocked (regression: issue #180)
+# NO DECISION: commit --amend --no-edit must not be blocked (regression: issue #180)
 all_pass &= check("git commit --amend --no-edit allow", "git commit --amend --no-edit", "silent_allow")
 
 # DENY: every segment is checked, whatever comes before it
