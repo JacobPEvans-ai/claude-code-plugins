@@ -65,6 +65,7 @@ all_pass &= check("gh api rulesets deny", "gh api repos/owner/repo/rulesets -X P
 all_pass &= check("gh api protection deny", "gh api repos/owner/repo/branches/main/protection -X PUT", "deny")
 all_pass &= check("gh api delete ruleset deny", "gh api repos/owner/repo/rulesets/123 --method DELETE", "deny")
 all_pass &= check("gh api protection PATCH deny", "gh api -X PATCH repos/owner/repo/branches/main/protection", "deny")
+all_pass &= check("gh api method without a space deny", "gh api -XDELETE repos/owner/repo/rulesets/123", "deny")
 
 # Safe gh api calls must NOT be blocked (no protection/ruleset endpoints)
 all_pass &= check("gh api safe endpoint", "gh api repos/owner/repo/pulls", "silent_allow")

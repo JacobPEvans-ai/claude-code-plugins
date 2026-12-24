@@ -31,7 +31,8 @@ DENY_GIT_ONLY = [
     # Only block explicit value-disabling forms; allow `--get`, `--unset`, and `commit.gpgsign true`.
     (r"^config\s+(?!.*--(?:get|list|unset))(?:\S+\s+)*\b(?:commit|tag)\.gpgsign\s+(?:false|0|off|no)\b", "disables commit/tag signing"),
     (r"^config\s+--unset\s+(?:commit|tag)\.gpgsign\b", "unsetting reverts signing to default-off"),
-    (r"^push\s+.*(--force|--force-with-lease|-f)\b", "force-pushes overwrite remote history"),
+    # A leading "+" on a refspec forces that ref; `-uf` holds the short flag; git accepts `--forc`.
+    (r"^push\b.*\s'?(?:--forc|-\w*f|\+)", "force-pushes overwrite remote history"),
     # Bulk-ref pushes publish every local ref, including local-only bookkeeping
     # refs (agent session bookkeeping branches, scratch branches).
     # git accepts unambiguous long-option prefixes, so match by minimal unique
@@ -95,7 +96,7 @@ DENY_GH = [
 BLOCKED_ON_MAIN = {"add", "commit", "push"}
 
 DENY_GH_REGEX = [
-    (r"api\b(?=.*(?:-X|--method)\s+(?:PUT|PATCH|DELETE))(?=.*\b(?:rulesets|branches/[^/]+/protection)\b)",
+    (r"api\b(?=.*(?:-X\s*|--method[\s=])(?:PUT|PATCH|DELETE))(?=.*\b(?:rulesets|branches/[^/]+/protection)\b)",
      "modifies repository branch protection or rulesets directly",
      "Manage branch protections through the GitHub web interface instead."),
     # REST equivalent of the DENY_GH "pr comment" block: POSTing to an issue's
@@ -103,7 +104,7 @@ DENY_GH_REGEX = [
     # Requires the POST method (a GET listing comments stays allowed) and the
     # issues/{n}/comments shape specifically, so pulls/{n}/comments and
     # pulls/comments/{id} (the sanctioned review-thread endpoints) are unaffected.
-    (r"api\b(?=.*(?:-X\s+|--method[\s=])POST\b)(?=.*\brepos/[^\s/]+/[^\s/]+/issues/\d+/comments\b)",
+    (r"api\b(?=.*(?:-X\s*|--method[\s=])POST\b)(?=.*\brepos/[^\s/]+/[^\s/]+/issues/\d+/comments\b)",
      "creates a top-level issue/PR comment that cannot be resolved or tracked",
      (
          "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead.\n"

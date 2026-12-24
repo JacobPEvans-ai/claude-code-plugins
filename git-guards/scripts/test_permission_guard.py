@@ -178,6 +178,11 @@ all_pass &= check("git push --force origin main", "git push --force origin main"
 # git push --force to any branch is now denied (DENY_GIT_ONLY, tightened policy)
 all_pass &= check("git push --force feature branch", "git push --force origin feature/my-branch", "deny")
 
+# DENY: the other spellings of a forced push
+all_pass &= check("git push with a forced refspec", "git push origin +main", "deny")
+all_pass &= check("git push with joined short flags", "git push -uf origin feature/x", "deny")
+all_pass &= check("git push --follow-tags", "git push --follow-tags", "silent_allow")
+
 # git global option before push must still deny (--no-pager is stripped by extraction loop)
 all_pass &= check("git --no-pager push --force feature branch", "git --no-pager push --force origin feature/my-branch", "deny")
 
