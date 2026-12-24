@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for gh-specific ASK/DENY decisions in git-permission-guard.py."""
+"""Tests for gh commands in git-permission-guard.py: deny or no decision."""
 
 import json
 import subprocess
@@ -44,7 +44,7 @@ all_pass &= check("gh pr comment deny", "gh pr comment 42 --body 'looks good'", 
 # gh pr comment with --body flag variant
 all_pass &= check("gh pr comment -b flag", "gh pr comment 42 -b 'feedback here'", "deny")
 
-# ASK_GH: formerly asked confirmation, now silent-allowed
+# NO DECISION: gh commands without a deny rule
 all_pass &= check("gh repo delete silent", "gh repo delete owner/repo", "silent_allow")
 all_pass &= check("gh release delete silent", "gh release delete v1.0.0", "silent_allow")
 all_pass &= check("gh issue close silent", "gh issue close 123", "silent_allow")
@@ -89,6 +89,11 @@ all_pass &= check("gh api issue comment POST deny, --method flag", "gh api repos
 all_pass &= check("gh api issue comment POST deny, --method= flag", "gh api repos/owner/repo/issues/42/comments --method=POST -f body='hello'", "deny")
 all_pass &= check("gh api issue comment POST deny, absolute URL", "gh api https://api.github.com/repos/owner/repo/issues/42/comments -X POST -f body='hello'", "deny")
 all_pass &= check("gh api issue comment POST deny, leading slash", "gh api /repos/owner/repo/issues/42/comments -X POST -f body='hello'", "deny")
+
+# DENY: the GraphQL form of the same comment
+all_pass &= check("graphql addComment deny", "gh api graphql --raw-field query='mutation { addComment(input: {subjectId: \"PR_kwABC\", body: \"hi\"}) { commentEdge { node { id } } } }'", "deny")
+all_pass &= check("graphql addComment deny, heredoc body", "gh api graphql --input - <<'EOF'\n{\"query\": \"mutation { addComment(input: {}) { clientMutationId } }\"}\nEOF", "deny")
+all_pass &= check("graphql thread reply safe", "gh api graphql --raw-field query='mutation { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"abc\", body: \"hi\"}) { comment { id } } }'", "silent_allow")
 
 # Safe: a GET (no method flag, gh api's default) of the same path must still be allowed
 all_pass &= check("gh api issue comments GET safe", "gh api repos/owner/repo/issues/42/comments", "silent_allow")

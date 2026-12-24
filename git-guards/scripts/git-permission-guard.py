@@ -2,7 +2,7 @@
 """
 Git Permission Guard - Blocks dangerous git/gh commands.
 
-Exit 0 with JSON output for deny/allow decisions.
+Exit 0 with JSON output for a deny; no output means no decision.
 Most Bash commands are not git/gh - early exit is critical for performance.
 """
 
@@ -72,39 +72,6 @@ DENY_GIT_GUIDANCE = {
     "defines an alias that bulk-pushes local refs": "Define the alias to push only the intended branch, such as `git push origin <branch>`.",
 }
 
-# Commands that are allowed, but carry a caution note back to the agent.
-#
-# These used to emit permissionDecision "ask". They no longer do: an ask
-# stops the agent and waits for a human, and in a scheduled run, CI job,
-# container, or overnight session no human arrives — the run stalls until
-# timeout and the session goal is abandoned. Every entry below is recoverable
-# (reflog, re-clone, re-run), so a block was never warranted and a prompt was
-# only ever a speed bump for an attended session.
-#
-# The genuinely unrecoverable git operations stay hard denials in
-# DENY_GIT_ONLY / DENY_ALWAYS / BLOCKED_ON_MAIN — those are unchanged.
-#
-# Ordered from most specific to least specific to avoid false matches.
-GUIDANCE_GIT = [
-    ("commit --amend", "Rewrites the last commit"),
-    ("worktree remove --force", "Removes worktree directory, discarding uncommitted changes"),
-    ("worktree remove -f", "Removes worktree directory, discarding uncommitted changes"),
-    ("cherry-pick", "Rewrites commit history"),
-    ("merge", "Can create merge commits or conflicts"),
-    ("reset", "Can lose uncommitted work permanently"),
-    ("restore", "Can discard local changes"),
-    ("rebase", "Rewrites commit history"),
-    ("clean", "Removes untracked files permanently"),
-    ("rm -rf", "Force-removes files recursively, discarding uncommitted changes permanently"),
-    ("rm -f", "Force-removes files, discarding uncommitted changes permanently"),
-    ("rm --force", "Force-removes files, discarding uncommitted changes permanently"),
-    ("rm -r", "Recursively removes files from working tree and index"),
-    ("prune", "Removes unreferenced objects"),
-    ("gc", "May remove unreferenced objects"),
-]
-
-GUIDANCE_GH = []
-
 DENY_GH = [
     ("pr comment", (
         "gh pr comment creates top-level issue comments that cannot be resolved or tracked.\n"
@@ -145,31 +112,6 @@ DENY_GH_REGEX = [
          "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
      )),
 ]
-
-# Maps incorrect GraphQL mutation names to (correct_name, example_command).
-# Based on log analysis: addPullRequestReviewComment (711 failures),
-# resolvePullRequestReviewThread (162 failures).
-WRONG_MUTATIONS = {
-    "addPullRequestReviewComment": (
-        "addPullRequestReviewThreadReply",
-        (
-            "gh api graphql --raw-field query='"
-            "mutation { addPullRequestReviewThreadReply(input: {"
-            "pullRequestReviewThreadId: \"THREAD_ID\", body: \"reply text\""
-            "}) { comment { id } } }'"
-        ),
-    ),
-    "resolvePullRequestReviewThread": (
-        "resolveReviewThread",
-        (
-            "gh api graphql --raw-field query='"
-            "mutation { resolveReviewThread(input: {"
-            "threadId: \"THREAD_ID\""
-            "}) { thread { id isResolved } } }'"
-        ),
-    ),
-}
-
 
 # Shell tokens that separate independently-executed commands.
 # Backtick is included because `cmd` substitution runs cmd as its own command;
@@ -392,29 +334,9 @@ def deny(reason: str) -> None:
     sys.exit(0)
 
 
-# NOTE: there is deliberately no ask() emitter. This hook only ever decides
-# "deny" or "allow" (optionally with guidance). An "ask" decision blocks on a
-# human, which makes the hook a hang in any unattended run.
-
-
-def allow_with_guidance(reason: str) -> None:
-    """Allow command but show guidance for self-correction."""
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "allow",
-            "permissionDecisionReason": reason,
-        }
-    }))
-    sys.exit(0)
-
-
-def _strip_jq_content(command: str) -> str:
-    """Remove --jq '...' and --jq "..." content to avoid false positives."""
-    command = re.sub(r"--jq\s+'[^']*'", "", command)
-    command = re.sub(r'--jq\s+"[^"]*"', "", command)
-    command = re.sub(r"--jq\s+\S+", "", command)
-    return command
+# NOTE: this hook emits only "deny". An "ask" blocks on a human, which hangs any
+# unattended run. An "allow" would skip the permission check for the whole command,
+# and its reason goes to the debug log only.
 
 
 def _strip_flag_values(command: str) -> str:
@@ -435,17 +357,13 @@ def _strip_flag_values(command: str) -> str:
     return command
 
 
-def check_graphql_guidance(command: str) -> None:
-    """Detect known gh api graphql failure patterns and emit corrective guidance.
+def check_graphql_comment(command: str) -> None:
+    """Deny the GraphQL form of a top-level comment.
 
-    Allows the command to proceed (it will fail naturally) while showing the
-    correct pattern inline so Claude can self-correct immediately.
+    addComment is the GraphQL equivalent of the REST issues/{n}/comments POST
+    and the DENY_GH "pr comment" entry: it creates the same unresolvable
+    top-level comment, on any subject (issue, PR, commit, gist).
     """
-    # addComment is the GraphQL equivalent of the REST issues/{n}/comments POST
-    # and the DENY_GH "pr comment" entry: it creates the same unresolvable
-    # top-level comment, on any subject (issue, PR, commit, gist). Unlike the
-    # WRONG_MUTATIONS below, this mutation is real and would succeed, so it is
-    # a hard deny rather than corrective guidance.
     if re.search(r"\baddComment\s*\(\s*input\s*:", command):
         deny(
             "This command creates a top-level issue/PR comment via the GraphQL API that cannot be "
@@ -453,56 +371,6 @@ def check_graphql_guidance(command: str) -> None:
             "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
             "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
         )
-
-    warnings = []
-
-    # Detection 1 - Shell $variable expansion (excluding --jq content)
-    command_no_jq = _strip_jq_content(command)
-    if re.search(r"\$[a-zA-Z]", command_no_jq):
-        warnings.append(
-            "SHELL VARIABLE EXPANSION: $variable in GraphQL queries is expanded by the shell before\n"
-            "gh receives it, causing syntax errors. Use --raw-field with inline values instead:\n"
-            "\n"
-            "  WRONG:  gh api graphql -f query='mutation { ... threadId: $threadId }'\n"
-            "  CORRECT: gh api graphql --raw-field query='mutation { ... threadId: \"ACTUAL_ID\" }'"
-        )
-
-    # Detection 2 - Wrong mutation names
-    for wrong_name, (correct_name, example) in WRONG_MUTATIONS.items():
-        if re.search(fr"\b{re.escape(wrong_name)}\b\s*\(", command):
-            warnings.append(
-                f"WRONG MUTATION NAME: '{wrong_name}' does not exist in the GitHub GraphQL API.\n"
-                f"Use '{correct_name}' instead.\n"
-                f"\n"
-                f"  Example: {example}"
-            )
-
-    # Detection 3 - -f query= or -F query= flags (Go template processing)
-    if re.search(r"\s-[fF]\s+query=", command):
-        warnings.append(
-            "WRONG FLAG: -f/-F applies Go template processing which causes variable expansion.\n"
-            "Use --raw-field for GraphQL queries:\n"
-            "\n"
-            "  WRONG:  gh api graphql -f query='...'\n"
-            "  CORRECT: gh api graphql --raw-field query='...'"
-        )
-
-    # Detection 4 - Multi-line indicators (trailing backslash or literal \n,
-    # excluding false positives like \node, \name, \null, \number)
-    if command.endswith("\\") or re.search(r"\\n(?![aouei])", command):
-        warnings.append(
-            "MULTI-LINE QUERY: GraphQL queries must be on a single line.\n"
-            "Trailing backslashes and \\n sequences break gh api graphql.\n"
-            "\n"
-            "  WRONG:  gh api graphql --raw-field query=' \\\n"
-            "            mutation { ... }'\n"
-            "  CORRECT: gh api graphql --raw-field query='mutation { ... }'"
-        )
-
-    if warnings:
-        header = "GRAPHQL GUIDANCE: This command has known failure patterns. Correct before retrying:\n\n"
-        body = "\n\n".join(f"[{i + 1}] {w}" for i, w in enumerate(warnings))
-        allow_with_guidance(header + body)
 
 
 def main():
@@ -541,7 +409,7 @@ def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
     """Run the git/gh rules against one command segment.
 
     `command` is the segment; `raw_command` is the untouched original, used for
-    display and for checks that depend on raw shell syntax.
+    the check that also reads heredoc bodies.
     """
     target_dir = ""
 
@@ -643,21 +511,9 @@ def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
             if re.search(pattern, subcommand_for_regex, re.IGNORECASE):
                 deny(f"This command {reason}. {guidance}")
 
-    # Check GraphQL guidance (allow with corrective warnings).
-    # Uses the raw command: segment splitting resolves shell quoting, which
-    # would hide the trailing-backslash / literal-\n multi-line detection.
+    # Uses the raw command, so a query passed in a heredoc body is checked too.
     if is_gh and sub_tokens[:2] == ["api", "graphql"]:
-        check_graphql_guidance(raw_command)
-
-    # Check GUIDANCE patterns - use word boundaries to avoid false matches
-    # (e.g., "merge" shouldn't match "emergency"). These allow the command
-    # and hand the agent a caution note rather than stalling on a prompt.
-    patterns = GUIDANCE_GIT if is_git else GUIDANCE_GH
-    for cmd, risk in patterns:
-        # Match as exact token sequence at start of subcommand
-        cmd_tokens = cmd.split()
-        if len(sub_tokens) >= len(cmd_tokens) and sub_tokens[:len(cmd_tokens)] == cmd_tokens:
-            allow_with_guidance(f"CAUTION: {risk}\nCommand: {raw_command}")
+        check_graphql_comment(raw_command)
 
     # No rule fired for this segment; main() continues with the next one.
 
