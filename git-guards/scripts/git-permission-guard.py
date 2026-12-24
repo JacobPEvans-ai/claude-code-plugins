@@ -73,19 +73,16 @@ DENY_GIT_GUIDANCE = {
     "defines an alias that bulk-pushes local refs": "Define the alias to push only the intended branch, such as `git push origin <branch>`.",
 }
 
+COMMENT_GUIDANCE = (
+    "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead:\n"
+    "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
+    "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md\n"
+    "An answer to a review body or a request to a bot has no thread. Post it with "
+    "`gh api repos/<owner>/<repo>/issues/<number>/comments -f body=...`."
+)
+
 DENY_GH = [
-    ("pr comment", (
-        "gh pr comment creates top-level issue comments that cannot be resolved or tracked.\n"
-        "\n"
-        "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead.\n"
-        "\n"
-        "Use the documented thread workflows for creating review comments, replying, and resolving threads:\n"
-        "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-        "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md\n"
-        "\n"
-        "These workflows create resolvable, line-specific review threads — the only acceptable way to post review\n"
-        "feedback on PRs."
-    )),
+    ("pr comment", f"gh pr comment creates top-level issue comments that cannot be resolved or tracked. {COMMENT_GUIDANCE}"),
 ]
 
 # Regex patterns checked ONLY for gh commands - catches flag-based bypasses
@@ -106,12 +103,7 @@ DENY_GH_REGEX = [
     # pulls/comments/{id} (the sanctioned review-thread endpoints) are unaffected.
     (r"api\b(?=.*(?:-X\s*|--method[\s=])POST\b)(?=.*\brepos/[^\s/]+/[^\s/]+/issues/\d+/comments\b)",
      "creates a top-level issue/PR comment that cannot be resolved or tracked",
-     (
-         "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead.\n"
-         "Use the documented thread workflows for creating review comments, replying, and resolving threads:\n"
-         "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-         "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
-     )),
+     COMMENT_GUIDANCE),
 ]
 
 # Shell operators that end a command. shlex joins neighbours into one token, such as "&&\n" or "\n\n".
@@ -369,9 +361,7 @@ def check_graphql_comment(command: str) -> None:
     if re.search(r"\baddComment\s*\(\s*input\s*:", command):
         deny(
             "This command creates a top-level issue/PR comment via the GraphQL API that cannot be "
-            "resolved or tracked. For code review feedback, you MUST use review threads instead:\n"
-            "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-            "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
+            f"resolved or tracked. {COMMENT_GUIDANCE}"
         )
 
 

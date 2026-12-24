@@ -46,7 +46,7 @@ STATE=$(gh pr view "$PR_NUMBER" --json state --jq '.state')
 Post a comment mentioning `@claude`:
 
 ```bash
-gh pr comment "$PR_NUMBER" --body "@claude review this PR"
+gh api "repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" -f body="@claude review this PR"
 ```
 
 Expected: Claude Code bot picks up the mention and posts a review.
@@ -56,7 +56,7 @@ Expected: Claude Code bot picks up the mention and posts a review.
 Post the Gemini slash command:
 
 ```bash
-gh pr comment "$PR_NUMBER" --body "/gemini review"
+gh api "repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" -f body="/gemini review"
 ```
 
 Expected: Gemini Code Assist bot responds with a review.
