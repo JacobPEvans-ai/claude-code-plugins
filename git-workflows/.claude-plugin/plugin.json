@@ -1,7 +1,7 @@
 {
   "name": "git-workflows",
   "version": "6.6.1",
-  "description": "Local Git standards and troubleshooting",
+  "description": "Local Git standards and pre-commit architecture",
   "author": {
     "name": "JacobPEvans"
   },
@@ -15,9 +15,6 @@
     "workflow"
   ],
   "skills": [
-    "./skills/troubleshoot-rebase",
-    "./skills/troubleshoot-precommit",
-    "./skills/troubleshoot-worktree",
     "./skills/pre-commit-architecture",
     "./skills/git-workflow-standards"
   ]

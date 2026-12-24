@@ -126,6 +126,5 @@ Sequence:
    `git branch -D <branch>`.
 
 Closes the gap where `gh pr close --delete-branch` removes only the remote
-branch and leaves the local branch + worktree behind. Reuses the
-worktree-removal command shape from `/troubleshoot-worktree` and aligns with
+branch and leaves the local branch + worktree behind. Aligns with
 `/prune-branches`'s post-removal state.

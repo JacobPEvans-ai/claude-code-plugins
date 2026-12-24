@@ -1,6 +1,6 @@
 # git-workflows — Architecture
 
-Local Git standards and troubleshooting.
+Local Git standards and pre-commit architecture.
 
 For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 For PR-related operations (refresh, rebase-merge, finalize, merge), see
@@ -20,22 +20,15 @@ flowchart TD
     classDef external fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
 
     subgraph maintenance["Maintenance"]
-        precommit_arch["/pre-commit-architecture"]
-    end
-
-    subgraph troubleshooting["Troubleshooting"]
-        ts_rebase["/troubleshoot-rebase"]
-        ts_precommit["/troubleshoot-precommit"]
-        ts_worktree["/troubleshoot-worktree"]
+        precommit_arch["/pre-commit-architecture"]:::ai
+        git_standards["/git-workflow-standards"]:::ai
     end
 
     subgraph external_deps["External"]
-        superpowers["superpowers:\nusing-git-worktrees"]:::external
-        harness["ai-cli-harness-better-practices\n/wrap-up"]:::external
+        prune["github-workflows\n/prune-branches"]:::external
     end
 
-    ts_worktree -.->|"worktree guidance"| superpowers
-    class precommit_arch,ts_rebase,ts_precommit,ts_worktree ai
+    git_standards -.->|"stale branch cleanup"| prune
 ```
 
 ## Plugin Boundary: Session vs Local vs GitHub
@@ -50,9 +43,9 @@ flowchart LR
         cont["/goal, /session-status\n/replan, /wrap-up"]:::external
     end
 
-    subgraph local["git-workflows — LOCAL git troubleshooting"]
+    subgraph local["git-workflows — LOCAL git standards"]
         direction TB
-        ts["/troubleshoot-*\nrebase, precommit, worktree"]:::ai
+        std["/git-workflow-standards\n/pre-commit-architecture"]:::ai
     end
 
     subgraph remote["github-workflows — GITHUB API operations"]

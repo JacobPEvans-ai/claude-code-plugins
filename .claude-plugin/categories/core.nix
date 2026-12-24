@@ -37,9 +37,7 @@
 
   skills = [
     # jacobpevans project-standards
-    "claude-skill-authoring"
     "skills-registry"
-    "workspace-standards"
     # jacobpevans code-standards
     "code-quality-standards"
     "git-workflow-standards"
@@ -55,9 +53,6 @@
     "ship"
     "trigger-ai-reviews"
     # jacobpevans git-workflows
-    "troubleshoot-precommit"
-    "troubleshoot-rebase"
-    "troubleshoot-worktree"
     "pre-commit-architecture"
     # jacobpevans ai-cli-harness-better-practices
     "goal"
@@ -74,7 +69,6 @@
     "infrastructure-standards"
     # jacobpevans ai-delegation
     "delegate-to-ai"
-    "auto-maintain"
     "premium-agent-orchestration"
     # Delegation mechanics are universal: every session has routine work to
     # hand to a local model, and a skill only some sessions carry is a skill

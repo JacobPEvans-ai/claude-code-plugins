@@ -23,8 +23,7 @@ The executor route, eligibility rules, and routing hook for the maintainer's own
 - **`/openrouter-models`** - Choose among hosted models by current price and context length
   from the public catalog, self-enforce a daily spend budget the router does not meter,
   and respect the free-tier prompt-logging caveat
-- **`/delegate-to-ai`**, **`/auto-maintain`**, **`/multi-model-review`** - Superseded shims that
-  point to `/agentops:orchestrate`, `/agentops:navigate` and `/agentops:council`
+- **`/delegate-to-ai`** - Superseded shim that points to `/agentops:orchestrate`
 
 `local-subagents`, `fast-subagent` and `openrouter-models` are written to be harness-agnostic: they
 use only shell, `curl`, and `jq`, name no model ids, and read their endpoint from the

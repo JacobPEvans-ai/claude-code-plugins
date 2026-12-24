@@ -1,6 +1,6 @@
 # git-workflows
 
-Claude Code plugin for local Git standards and troubleshooting.
+Claude Code plugin for local Git standards and pre-commit architecture.
 
 For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 For PR readiness and rebase-merge workflows, see the `github-workflows` plugin
@@ -15,9 +15,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 
 ## Skills
 
-- **`/troubleshoot-rebase`** - Diagnose and recover from git rebase failures
-- **`/troubleshoot-precommit`** - Troubleshoot pre-commit hook failures and auto-fixes
-- **`/troubleshoot-worktree`** - Troubleshoot git worktree, branch, and refname issues
+- **`/git-workflow-standards`** - Branch hygiene, merge conflict resolution, and worktree cleanup
 - **`/pre-commit-architecture`** - Canonical pre-commit hook architecture: where hook definitions and shared lint configs live
 
 ## Installation
@@ -28,14 +26,12 @@ plugin name is `git-workflows`.
 ## Usage
 
 ```text
-/troubleshoot-rebase
+/pre-commit-architecture
 ```
 
 ## Dependencies
 
 No plugin is invoked programmatically; every skill here uses `git` directly.
-One cross-reference is advisory: `/troubleshoot-worktree` defers to
-`superpowers:using-git-worktrees`.
 
 Skills that *did* orchestrate across plugins — including the `/wrap-up` that
 used to live here — moved to `ai-cli-harness-better-practices`, and their

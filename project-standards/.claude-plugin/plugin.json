@@ -17,9 +17,6 @@
   ],
   "skills": [
     "./skills/agent-builder",
-    "./skills/skill-builder",
-    "./skills/claude-skill-authoring",
-    "./skills/workspace-standards",
     "./skills/skills-registry",
     "./skills/nix-tool-policy",
     "./skills/capture-app-config"

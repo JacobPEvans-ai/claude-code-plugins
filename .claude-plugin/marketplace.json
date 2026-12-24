@@ -75,7 +75,7 @@
     {
       "name": "git-workflows",
       "source": "./git-workflows",
-      "description": "Git worktree initialization, main branch sync, and troubleshooting workflows",
+      "description": "Local Git standards and pre-commit architecture",
       "version": "6.6.1",
       "author": {
         "name": "JacobPEvans"
@@ -183,7 +183,7 @@
     {
       "name": "project-standards",
       "source": "./project-standards",
-      "description": "Agent and skill builders, authoring standards, workspace management, and skills/tools registry lookup",
+      "description": "Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture",
       "version": "6.17.1",
       "author": {
         "name": "JacobPEvans"
