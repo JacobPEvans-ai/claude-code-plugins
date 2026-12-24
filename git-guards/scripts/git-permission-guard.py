@@ -466,9 +466,11 @@ def _check_segment(words: list, raw_command: str, hook_cwd: str) -> None:
 
     # Check DENY_GH patterns (token prefix match on gh subcommand)
     if is_gh:
+        # `-R owner/repo` may stand before or between the words that name the command.
+        named = re.sub(r"(?:^| )(?:-R|--repo)[ =]?\S+", "", subcommand).split()
         for pattern, reason in DENY_GH:
             tokens = pattern.split()
-            if tokens and sub_tokens[:len(tokens)] == tokens:
+            if tokens and named[:len(tokens)] == tokens:
                 deny(reason)
 
     # Check gh-specific regex DENY patterns (flag-based bypasses)

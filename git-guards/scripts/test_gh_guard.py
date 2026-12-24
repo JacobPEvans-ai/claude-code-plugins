@@ -43,6 +43,9 @@ all_pass = True
 all_pass &= check("gh pr comment deny", "gh pr comment 42 --body 'looks good'", "deny")
 # gh pr comment with --body flag variant
 all_pass &= check("gh pr comment -b flag", "gh pr comment 42 -b 'feedback here'", "deny")
+# The repository option may stand between the words
+all_pass &= check("gh pr -R comment", "gh pr -R owner/repo comment 42 -b x", "deny")
+all_pass &= check("gh pr -R view", "gh pr -R owner/repo view 42", "silent_allow")
 
 # NO DECISION: gh commands without a deny rule
 all_pass &= check("gh repo delete silent", "gh repo delete owner/repo", "silent_allow")
