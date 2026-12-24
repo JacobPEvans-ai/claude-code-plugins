@@ -82,6 +82,8 @@ for url, slug in {
 
 with tempfile.TemporaryDirectory() as repo:
     subprocess.run(["git", "init", "-q", repo], check=True)
+    # A new file in a new folder belongs to the same repository.
+    assert lg._repo_root(f"{repo}/new/deep/x.md") == lg._repo_root(f"{repo}/x.md") is not None
     subprocess.run(["git", "-C", repo, "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
     for answer, expect in (
         ({"return_value": nullcontext()}, "PUBLIC"),

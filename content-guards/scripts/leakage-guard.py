@@ -26,6 +26,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 _IP_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(/\d{1,3})?(?![\w.])")
 
@@ -96,8 +97,10 @@ _CACHE_TTL = 3600
 
 def _repo_root(path: str) -> str | None:
     try:
+        # A new file may bring its folder with it, so ask from the nearest one that exists.
+        folder = next(p for p in Path(path).absolute().parents if p.is_dir())
         r = subprocess.run(
-            ["git", "-C", os.path.dirname(path) or ".", "rev-parse", "--show-toplevel"],
+            ["git", "-C", folder, "rev-parse", "--show-toplevel"],
             capture_output=True, text=True, timeout=5,
         )
         return (r.stdout.strip() or None) if r.returncode == 0 else None
