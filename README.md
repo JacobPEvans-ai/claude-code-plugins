@@ -44,7 +44,7 @@ Combined content validation and guard plugin.
 
 - **Type**: Pre/PostToolUse hook
 - **Tools**: Bash, Write, Edit
-- **Purpose**: Token limits, markdown/README validation, webfetch guard, issue/PR backlog limits
+- **Purpose**: Markdown/README validation, public-repo leakage guard, credential guard, script guards
 
 ### git-guards
 
@@ -284,7 +284,7 @@ bats -r .
 bats -r tests/content-guards
 
 # Run a single test file
-bats tests/content-guards/token-limits/validate-token-limits.bats
+bats tests/content-guards/markdown-validator/validate-markdown.bats
 ```
 
 ### Git Hooks

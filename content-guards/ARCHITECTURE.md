@@ -13,12 +13,13 @@ flowchart TD
 
     subgraph PRE ["PreToolUse — before content is written"]
         direction TB
-        TV["validate-token-limits.py\nmatcher: Write | Edit"]:::pre
-        WG["webfetch-guard.py\nmatcher: WebFetch | WebSearch"]:::pre
-        IL["enforce-issue-limits.py\nmatcher: Bash"]:::pre
+        LG["leakage-guard.py\nmatcher: Write | Edit"]:::pre
+        CG["credential-guard.py\nmatcher: Write | Edit | MultiEdit | Bash"]:::pre
+        WS["write-script-guard.sh\nmatcher: Write"]:::pre
+        IS["inline-script-guard.sh\nmatcher: Edit"]:::pre
     end
 
-    TOOL["Tool executes\n(Write, Edit, Bash, WebFetch)"]:::tool
+    TOOL["Tool executes\n(Write, Edit, Bash)"]:::tool
 
     subgraph POST ["PostToolUse — after content is written"]
         direction TB
@@ -27,7 +28,7 @@ flowchart TD
     end
 
     PRE -->|"pass (exit 0)"| TOOL
-    PRE -->|"block (exit 2)"| BLOCKED["Operation denied"]
+    PRE -->|"block"| BLOCKED["Operation denied"]
     TOOL --> POST
     POST -->|"warn"| WARN["Lint warnings injected\ninto assistant context"]
 
@@ -39,11 +40,10 @@ flowchart TD
 
 | Hook | Event | Matcher | What It Does |
 |------|-------|---------|-------------|
-| token-validator | PreToolUse | Write, Edit | Blocks files exceeding token limits |
 | leakage-guard | PreToolUse | Write, Edit | Blocks private host IPs / VMIDs in public-repo writes |
 | credential-guard | PreToolUse | Write, Edit, MultiEdit, Bash | Blocks credential shapes, secret redirects and non-private IPs under a public path; warns on literal passwords |
-| webfetch-guard | PreToolUse | WebFetch, WebSearch | Blocks outdated year references in queries |
-| issue-limiter | PreToolUse | Bash | Caps OPEN issues/PRs, blocks duplicate titles |
+| write-script-guard | PreToolUse | Write | Asks a small model whether a new script outside the script folders is needed |
+| inline-script-guard | PreToolUse | Edit | Blocks long shell code inside `.nix` and workflow YAML files |
 | markdown-validator | PostToolUse | Write, Edit | Runs markdownlint on written files |
 | readme-validator | PostToolUse | Write, Edit | Checks README required sections and badges |
 

@@ -7,11 +7,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 ## Features
 
 - **markdown-validator**: Validates markdown with markdownlint
-- **token-validator**: Enforces configurable file token limits
-- **webfetch-guard**: Blocks outdated year references in web queries
 - **readme-validator**: Checks README files for required sections and badge health
-- **issue-limiter**: Prevents GitHub issue/PR backlog overflow by capping OPEN
-  items, and blocks duplicate titles
 - **leakage-guard**: Blocks real private-infra identifiers (host IPs, VMIDs) from being written into a public repo
 - **credential-guard**: Blocks credential-shaped strings, secret redirects into files, and non-private IPs or internal
   names under a public path; warns on a literal password assignment
@@ -20,10 +16,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 
 No manual invocation required. All hooks activate automatically:
 
-- **token-validator** — blocks files exceeding token limits (PreToolUse: Write, Edit)
-- **webfetch-guard** — blocks outdated year references in web queries (PreToolUse: WebFetch, WebSearch)
-- **issue-limiter** — caps OPEN issues/PRs and blocks duplicate titles on
-  `gh issue create` / `gh pr create` (PreToolUse: Bash)
 - **leakage-guard** — blocks a private host IP or infra VMID in a public-repo write (PreToolUse: Write, Edit)
 - **credential-guard** — one process for four credential rules, no network calls (PreToolUse: Write, Edit, MultiEdit, Bash)
 - **markdown-validator** — runs markdownlint after writes (PostToolUse: Write, Edit)
@@ -37,7 +29,6 @@ plugin name is `content-guards`.
 ## Dependencies
 
 - `jq` - JSON processing
-- `atc` - Token counting tool
 - `markdownlint-cli2` - Markdown linting
 - `gh` - GitHub CLI
 
@@ -50,7 +41,7 @@ Run tests with bats:
 bats -r tests/content-guards
 
 # A single test file
-bats tests/content-guards/token-limits/validate-token-limits.bats
+bats tests/content-guards/markdown-validator/validate-markdown.bats
 ```
 
 Test coverage includes:
@@ -59,8 +50,6 @@ Test coverage includes:
 - Config resolution (project vs fallback)
 - Cross-repo editing scenarios
 - Unbound variable regression prevention (PR #39, #40)
-- Issue/PR open-item hard limits, duplicate detection, and a regression guard
-  that the removed 24h rate limiter stays removed
 - README required section and installation code block validation
 
 ## License
