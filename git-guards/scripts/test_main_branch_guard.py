@@ -130,6 +130,19 @@ if _FIXTURE_OK:
         "deny",
     )
 
+    # A new file in a new folder belongs to the same worktree
+    all_pass &= check(
+        "new folder in main worktree deny",
+        str(_MAIN_WT / "new" / "deep" / "init.txt"),
+        "deny",
+    )
+    (_MAIN_WT / ".gitignore").write_text(".env\n")
+    all_pass &= check(
+        "ignored dotfile in a new folder allow",
+        str(_MAIN_WT / "new" / ".env"),
+        "silent_allow",
+    )
+
     # 2. Edit in feature worktree → allowed
     all_pass &= check(
         "feature worktree allow",
