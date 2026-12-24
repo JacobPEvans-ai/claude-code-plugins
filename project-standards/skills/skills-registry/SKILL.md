@@ -13,9 +13,6 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | Prune dead branches, worktrees | `/prune-branches` | `github-workflows` | Local and remote |
 | Rebase + merge PR | `/rebase-pr` | `github-workflows` | Local rebase-merge |
 | Merge PR | `/merge-pr` | `github-workflows` | Merge commit by default; `--squash`/`-s` to squash |
-| Troubleshoot rebase | `/troubleshoot-rebase` | `git-workflows` | Recover failures |
-| Troubleshoot worktrees | `/troubleshoot-worktree` | `git-workflows` | Fix refname |
-| Troubleshoot pre-commit | `/troubleshoot-precommit` | `git-workflows` | Fix hooks |
 | Pre-commit architecture | `/pre-commit-architecture` | `git-workflows` | Hook/config homes |
 | Shared workflow org refs | `/shared-workflow-org-refs` | `github-workflows` | Literal `uses:` owners |
 | Nix tool policy | `/nix-tool-policy` | `project-standards` | No ad-hoc installs |
@@ -39,7 +36,6 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | Infrastructure | `/infrastructure-standards` | `infra-standards` | IaC standards |
 | Skill authoring | `/agentops:skill-builder` | `agentops` | Create, repair, audit skills |
 | Skill evaluation | `/agentops:skill-eval` | `agentops` | Measure a skill |
-| Workspace management | `/workspace-standards` | `project-standards` | Multi-repo |
 | Capture app config | `/capture-app-config` | `project-standards` | Nix-managed app settings |
 | This registry | `/skills-registry` | `project-standards` | Tool lookup |
 
@@ -86,4 +82,3 @@ All plugins sourced from `jacobpevans-cc-plugins`.
 ## Related Skills
 
 - **`/agentops:skill-builder`** — Use when authoring skills; this repository's limits are in AGENTS.md
-- **workspace-standards** (project-standards) — Use when setting up or managing multi-repo workspaces

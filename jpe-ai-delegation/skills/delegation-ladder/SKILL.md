@@ -196,5 +196,4 @@ and second-opinion reviewer.
 
 - **delegate-to-ai** (ai-delegation) — generic delegation guidance.
 - **local-subagents** (ai-delegation) — local model menu and call contract.
-- **multi-model-review** (ai-delegation) — independent review and synthesis.
 - [Maintainer-specific routing and executor contract](references/estate-routing.md).

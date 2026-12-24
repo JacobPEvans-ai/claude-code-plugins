@@ -81,8 +81,8 @@ records live in [skill sources](skill-sources.md).
 
 ## Conflicts retained explicitly
 
-Anthropic A1 favors less repetition, while local `claude-skill-authoring`
-requires safety rules to remain inline even when repeated. Keep that exception;
+Anthropic A1 favors less repetition, while the local skill authoring limits
+require safety rules to remain inline even when repeated. Keep that exception;
 disclose reference material only. The local byte/token budgets take precedence
 over upstream character/word recommendations; see E1 in the skill register.
 SDK guardrails are reference semantics, not a mandate to add SDK code: use the

@@ -13,7 +13,6 @@ flowchart TD
 
     subgraph standards["project-standards (this plugin)"]
         AA["/agentops:skill-builder\nskill authoring (agentops);\nlimits in AGENTS.md"]:::external
-        WS["/workspace-standards\nCross-project conventions,\nworktree layout, direnv"]:::ai
         SR["/skills-registry\nLookup table for all tools,\nskills, commands, agents"]:::ai
     end
 
@@ -27,7 +26,6 @@ flowchart TD
     end
 
     AA -.->|"governs structure of"| governed
-    WS -.->|"governs workspace layout"| governed
     SR -.->|"indexes all components in"| governed
 ```
 
@@ -37,5 +35,4 @@ This plugin does not participate in any runtime workflow. It provides reference
 documentation that governs how all other plugins are authored and organized:
 
 - **/agentops:skill-builder** — skill authoring; this repository's limits are in AGENTS.md
-- **/workspace-standards** — worktree layout, cross-repo conventions, direnv
 - **/skills-registry** — canonical lookup for discovering available capabilities

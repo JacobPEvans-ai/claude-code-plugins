@@ -59,7 +59,7 @@ Combined git security and workflow protection via PreToolUse hooks.
 Local Git standards and troubleshooting.
 
 - **Type**: Command/Skill-based plugin
-- **Skills**: `/git-workflow-standards`, `/troubleshoot-rebase`, `/troubleshoot-precommit`, `/troubleshoot-worktree`, `/pre-commit-architecture`
+- **Skills**: `/git-workflow-standards`, `/pre-commit-architecture`
 - **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 ### github-workflows
@@ -89,7 +89,7 @@ On-demand skill-based plugins that load specific standards as context.
 | **ansible** | `/ansible-conventions` | Ansible repository layout, linting, testing, dependencies, releases, and secrets |
 | **cribl** | `/cribl-pack-conventions` | Cribl pack structure, validation, tests, releases, and secrets |
 | **splunk** | `/splunk-app-conventions` | Splunk app and deployment layout, validation, releases, and secrets |
-| **project-standards** | `/agent-builder`, `/skill-builder`, `/claude-skill-authoring`, `/workspace-standards`, `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Agent and skill builders, authoring standards, workspace, skills registry, Nix tool policy, and app config capture |
+| **project-standards** | `/agent-builder`, `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Agent builder, skills registry, Nix tool policy, and app config capture |
 
 ### homelab-ops
 

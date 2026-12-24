@@ -133,7 +133,3 @@ pre-commit install
 - `gitleaks` is not in `cachix/git-hooks.nix`'s built-in hook set yet.
   Consumers that want it wire it as a custom hook locally; a follow-up
   adds it to the base profile.
-
-## Related Skills
-
-- **troubleshoot-precommit** (git-workflows) — Troubleshoot pre-commit hook failures and auto-fixes
