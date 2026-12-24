@@ -113,62 +113,70 @@ DENY_GH_REGEX = [
      )),
 ]
 
-# Shell tokens that separate independently-executed commands.
-# Backtick is included because `cmd` substitution runs cmd as its own command;
-# shlex's default punctuation set omits it, which left it as a bypass.
-_SEPARATORS = {"&&", "||", "|", "|&", ";", ";;", "&", "(", ")", "{", "}", "`", "\n"}
+# Shell operators that end a command. shlex joins neighbours into one token, such as "&&\n" or "\n\n".
+# Backtick is included because `cmd` substitution runs cmd as its own command.
+_SEPARATOR = re.compile(r"[();|&`\n]+|[{}]")
 
-# shlex's default punctuation set is "();<>|&" — backtick added, same reason.
+# shlex's default punctuation set is "();<>|&": backtick and newline also end a word.
 _PUNCTUATION = "();<>|&`\n"
 
-# Wrappers whose -c argument is itself a command to inspect.
-_SHELL_RUNNERS = {"bash", "sh", "zsh", "dash", "ksh"}
+# Group 1 is text the shell drops: a comment, and the backslash that joins a line with the next one.
+# Quoted text matches first, so a "#" inside it stays.
+_DROPPED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|(\\\n|(?<![^\s;|&()])#[^\n]*)|\\.""", re.DOTALL)
+
+# Programs to inspect, by name or by path. The argument of a shell's `-c` is itself a command.
+_PROGRAM = re.compile(r"(?:\S*/bin/)?(?:git|gh|bash|sh|zsh|dash|ksh)")
+
+# Global git options that take the next word as their value.
+_GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}
 
 
 def _split_segments(command: str, depth: int = 0) -> list:
-    """Split a shell command into independently-executed command segments.
+    """Return the word list of each command that a shell line runs.
 
-    Without this, `cd /repo && git push --all` bypasses every git rule here,
-    because the guard's git/gh detection only looked at the start of the whole
-    command string.
-
-    Quoted content survives as a single token and is re-quoted on rejoin, so a
-    commit message mentioning a blocked command stays inert. On malformed shell
-    input shlex raises ValueError; falling back to the whole command preserves
-    the previous behaviour rather than failing open on a parse error.
+    Quoted content survives as a single word, so a commit message mentioning a
+    blocked command stays inert. On malformed shell input shlex raises
+    ValueError; words then end at spaces and operators, quoted or not.
     """
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=_PUNCTUATION)
+        lexer = shlex.shlex(
+            _DROPPED.sub(lambda m: "" if m.group(1) else m.group(), command),
+            posix=True, punctuation_chars=_PUNCTUATION,
+        )
         lexer.whitespace_split = True
         lexer.whitespace = " \t\r"
+        lexer.commenters = ""
         tokens = list(lexer)
     except ValueError:
-        return [command]
+        tokens = re.findall(r"[();|&`\n]+|[^\s();|&`]+", command)
 
     segments, current = [], []
     for tok in tokens:
-        if tok in _SEPARATORS:
-            if current:
-                segments.append(current)
-                current = []
+        if _SEPARATOR.fullmatch(tok):
+            segments.append(current)
+            current = []
         else:
             current.append(tok)
-    if current:
-        segments.append(current)
+    segments.append(current)
 
     out = []
     for seg in segments:
         seg = _strip_env_prefix(seg)
         if not seg:
             continue
-        # Recurse into `bash -c '<command>'` style wrappers.
-        if depth < 3 and seg[0].rsplit("/", 1)[-1] in _SHELL_RUNNERS:
-            for i, tok in enumerate(seg[1:-1], start=1):
-                if tok == "-c":
-                    out.extend(_split_segments(seg[i + 1], depth + 1))
-                    break
-        out.append(" ".join(shlex.quote(t) for t in seg))
-    return out or [command]
+        out.append(seg)
+        # Another command can start the program, such as `env`, `then`, `xargs` or `timeout 60`.
+        start = next((i for i, word in enumerate(seg) if _PROGRAM.fullmatch(word)), None)
+        if start is None:
+            continue
+        name, args = os.path.basename(seg[start]), seg[start + 1:]
+        if name in ("git", "gh"):
+            if name != seg[0]:
+                out.append([name, *args])
+        elif depth < 3:
+            script = next((arg for flag, arg in zip(args, args[1:]) if re.fullmatch(r"-\w*c", flag)), "")
+            out.extend(_split_segments(script, depth + 1))
+    return out
 
 
 def _strip_env_prefix(tokens: list) -> list:
@@ -241,16 +249,9 @@ def _strip_heredoc_bodies(command: str) -> str:
     return "".join(kept_lines)
 
 
-def _deny_always_reason(command: str):
-    try:
-        tokens = _strip_env_prefix(shlex.split(command))
-    except ValueError:
-        return None
-    if not tokens:
-        return None
-
-    executable = os.path.basename(tokens[0])
-    arguments = tokens[1:]
+def _deny_always_reason(words: list):
+    executable = os.path.basename(words[0])
+    arguments = words[1:]
     touches_git_hooks = any(".git/hooks" in arg for arg in arguments)
 
     if executable == "pre-commit" and arguments[:1] == ["uninstall"]:
@@ -399,56 +400,51 @@ def main():
     # chained after another (`cd /repo && git push --all`) is still inspected.
     # Any check that fires exits the process, so the first hit wins.
     for segment in segments:
+        if segment[0] == "cd":
+            target = next((word for word in segment[1:] if not word.startswith("-")), "")
+            folder = _resolve_effective_dir(target, hook_cwd)
+            # A folder that is not known here, such as "$dir" or a new worktree, changes nothing.
+            if os.path.isdir(folder):
+                hook_cwd = folder
         _check_segment(segment, raw_command, hook_cwd)
 
     # Allow by default (exit 0, no output)
     sys.exit(0)
 
 
-def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
+def _check_segment(words: list, raw_command: str, hook_cwd: str) -> None:
     """Run the git/gh rules against one command segment.
 
-    `command` is the segment; `raw_command` is the untouched original, used for
+    `words` is the segment; `raw_command` is the untouched original, used for
     the check that also reads heredoc bodies.
     """
-    target_dir = ""
-
     # EARLY EXIT: Most commands are not git/gh
-    is_git = command.startswith("git ") or command == "git"
-    is_gh = command.startswith("gh ") or command == "gh"
+    is_git = words[0] == "git"
+    is_gh = words[0] == "gh"
     if not is_git and not is_gh:
         return
 
-    # Extract subcommand (handle -C <path>, -c <key=value>) + collect git config options
+    target_dir = ""
+    git_config_opts = []
+    sub_tokens = words[1:]
     if is_git:
-        rest = command[4:] if command.startswith("git ") else ""
-        git_config_opts = []
-        # Strip git global options to find actual subcommand
-        while rest:
-            # -C <path>
-            m = re.match(r'^-C\s+("[^"]+"|\'[^\']+\'|\S+)\s*(.*)', rest)
-            if m:
-                target_dir = m.group(1).strip("'\"")
-                rest = m.group(2).strip()
-                continue
-            # -c <key=value>
-            m = re.match(r'^-c\s+("[^"]+"|\'[^\']+\'|\S+)\s*(.*)', rest)
-            if m:
-                git_config_opts.append(m.group(1).strip("'\""))
-                rest = m.group(2).strip()
-                continue
-            # Boolean global options take no argument (different parse from -C/-c)
-            m = re.match(r'^(-p|-P|--paginate|--no-pager|--no-replace-objects|--bare)\s*(.*)', rest)
-            if m:
-                rest = m.group(2).strip()
-                continue
-            break
-        subcommand = rest
-    else:
-        git_config_opts = []
-        subcommand = command[3:] if command.startswith("gh ") else ""
-
-    sub_tokens = subcommand.split()
+        # Strip git global options to find the actual subcommand
+        while sub_tokens and sub_tokens[0].startswith("-"):
+            option = sub_tokens.pop(0)
+            if option in _GIT_VALUE_OPTIONS and sub_tokens:
+                value = sub_tokens.pop(0)
+                if option == "-C":
+                    target_dir = value
+                elif option == "-c":
+                    git_config_opts.append(value)
+        verb = sub_tokens[0] if sub_tokens else ""
+        if verb == "clone":
+            # `git clone -c key=value` writes the setting into the new repository.
+            git_config_opts += [value for flag, value in zip(sub_tokens, sub_tokens[1:]) if flag == "-c"]
+        elif verb in ("commit", "merge", "tag"):
+            # A word with a space or a line break in it is the message or another value, never a flag.
+            sub_tokens = [word for word in sub_tokens if not re.search(r"\s", word)]
+    subcommand = " ".join(shlex.quote(word) for word in sub_tokens)
 
     # Check git-specific DENY patterns against extracted subcommand (after early
     # exit to avoid false positives from matching substrings in non-git commands)
@@ -465,28 +461,6 @@ def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
             # Only deny explicit false values; allow `=true` and missing-value (which means true).
             if re.match(r"^(?:commit|tag)\.gpgsign\s*=\s*(?:false|0|off|no)\b", opt, re.IGNORECASE):
                 deny("This command disables commit/tag signing. Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.")
-        # Fallback: detect -c core.hooksPath remaining in the subcommand when the
-        # extraction loop broke early on an unrecognised git global option.
-        # Successfully parsed -c opts are stripped from subcommand, so this
-        # only fires for opts the loop didn't reach.
-        # Use shlex tokenisation to avoid false positives from commit messages
-        # that contain the literal substring (e.g. -m "... -c core.hooksPath ...").
-        # On ValueError (malformed shell input such as unclosed quotes), treat as
-        # non-matching: malformed input cannot be a valid -c core.hooksPath bypass,
-        # and falling back to .split() would reintroduce the false-positive this
-        # check was added to prevent.
-        try:
-            subcmd_tokens = shlex.split(subcommand)
-        except ValueError:
-            subcmd_tokens = []
-        for i, tok in enumerate(subcmd_tokens):
-            if tok == "-c" and i + 1 < len(subcmd_tokens):
-                config_token = subcmd_tokens[i + 1]
-                if re.match(r"^core\.hooksPath(=|$)", config_token, re.IGNORECASE):
-                    deny("This command bypasses configured hooks. Restore the repository hook path with `git config --unset core.hooksPath`.")
-                if re.match(r"^(?:commit|tag)\.gpgsign\s*=\s*(?:false|0|off|no)\b", config_token, re.IGNORECASE):
-                    deny("This command disables commit/tag signing. Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.")
-
         if sub_tokens and sub_tokens[0] in BLOCKED_ON_MAIN and _is_on_main_branch(_resolve_effective_dir(target_dir, hook_cwd)):
             deny(
                 f"'git {sub_tokens[0]}' is not allowed on the main branch. "

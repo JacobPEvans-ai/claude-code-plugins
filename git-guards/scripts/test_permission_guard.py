@@ -190,6 +190,10 @@ all_pass &= check("git commit -n deny", "git commit -n -m msg", "deny")
 # DENY: commit -an (combined short flags including -n)
 all_pass &= check("git commit -an deny", "git commit -an -m msg", "deny")
 
+# The message is no flag, whatever it holds; flags after it count
+all_pass &= check("flag text in the message", "git commit -m 'show only head -n 5'", "silent_allow")
+all_pass &= check("flag after a long message", "git commit -m 'first\n\nsecond' --no-verify", "deny")
+
 # NO DECISION: commit --amend --no-edit must not be blocked (regression: issue #180)
 all_pass &= check("git commit --amend --no-edit allow", "git commit --amend --no-edit", "silent_allow")
 
@@ -286,6 +290,8 @@ all_pass &= check("git -C rm plain", "git -C ~/git/.github/main rm .github/workf
 all_pass &= check("git -C commit --no-verify", 'git -C /some/path commit -m "msg" --no-verify', "deny")
 all_pass &= check("git -C reset --hard", "git -C /some/path reset --hard HEAD", "silent_allow")
 all_pass &= check("git -C -c core.hooksPath deny", "git -C /some/path -c core.hooksPath=/dev/null commit -m test", "deny")
+all_pass &= check("git --git-dir push --force", "git --git-dir /some/path/.git push --force", "deny")
+all_pass &= check("git clone -c core.hooksPath", "git clone -c core.hooksPath=/dev/null /some/path", "deny")
 all_pass &= check("git -C restore", "git -C /some/path restore file.txt", "silent_allow")
 
 # core.hooksPath: setting it is denied; reading and unsetting it are the remediation path
@@ -376,6 +382,20 @@ if _GIT_FIXTURE_OK:
         "silent_allow",
         hook_cwd=str(_MAIN_WT),
     )
+
+    # 9. The branch is the one of the folder that `cd` leads to
+    all_pass &= check_cwd(
+        "cd feature-wt from main-wt CWD allowed",
+        f"cd {_FEAT_WT} && git commit -m msg",
+        "silent_allow",
+        hook_cwd=str(_MAIN_WT),
+    )
+    all_pass &= check_cwd(
+        "cd main-wt from feature-wt CWD denied",
+        f"cd {_MAIN_WT} && git commit -m msg",
+        "deny",
+        hook_cwd=str(_FEAT_WT),
+    )
 else:
     print("SKIP: git fixture unavailable, skipping BLOCKED_ON_MAIN worktree tests")
 
@@ -419,6 +439,13 @@ all_pass &= check("bash -c git push --all", "bash -c 'git push --all'", "deny")
 all_pass &= check("command substitution git push --all",
                   "echo $(git push --all)", "deny")
 all_pass &= check("backtick git push --all", "echo `git push --all`", "deny")
+all_pass &= check("operator at the line end", "cd /tmp/x &&\ngit push --all", "deny")
+all_pass &= check("blank line", "git status\n\ngit push --all", "deny")
+all_pass &= check("line after a comment", "git status # it's fine\ngit push --all", "deny")
+all_pass &= check("continued line", "git push \\\n  --all", "deny")
+all_pass &= check("behind another program", "timeout 60 git push --all", "deny")
+all_pass &= check("shell with joined options", "bash -lc 'git push --all'", "deny")
+all_pass &= check("program by path", "/usr/bin/git push --all", "deny")
 
 # DENY: alias creation that bakes in a bulk push
 all_pass &= check("git config alias push --all",
@@ -438,6 +465,10 @@ all_pass &= check("git push --tags allow",
 # anchor must keep it working (regression guard for the deny pattern above).
 all_pass &= check("git stash push --all allow",
                   "git stash push --all", "silent_allow")
+
+# ALLOW: a folder named git is not the program, and a comment is not a command
+all_pass &= check("folder named git", "ls ~/git push --all", "silent_allow")
+all_pass &= check("commented command", "git status # git push --all", "silent_allow")
 
 # ALLOW: prose mentioning the blocked command stays inert inside quotes
 all_pass &= check("commit message mentioning push --all",
