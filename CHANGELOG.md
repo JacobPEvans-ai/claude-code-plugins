@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.105.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.104.1...v6.105.0) (2026-12-24)
+
+
+### Features
+
+* **ci:** remove the unused agent jobs ([#1116](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1116)) ([a98ddf4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a98ddf403195ff83e3a9783a52c13fdfe3b44675))
+
 ## [6.104.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.104.0...v6.104.1) (2026-12-23)
 
 
