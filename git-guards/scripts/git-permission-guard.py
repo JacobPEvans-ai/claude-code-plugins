@@ -6,6 +6,7 @@ Exit 0 with JSON output for a deny; no output means no decision.
 Most Bash commands are not git/gh - early exit is critical for performance.
 """
 
+import itertools
 import json
 import os
 import re
@@ -108,7 +109,7 @@ DENY_GH_REGEX = [
 
 # Shell operators that end a command. shlex joins neighbours into one token, such as "&&\n" or "\n\n".
 # Backtick is included because `cmd` substitution runs cmd as its own command.
-_SEPARATOR = re.compile(r"[();|&`\n]+|[{}]")
+_SEPARATOR = re.compile(r"[();|&`\n]+|[<>]\(|[{}]")
 
 # shlex's default punctuation set is "();<>|&": backtick and newline also end a word.
 _PUNCTUATION = "();<>|&`\n"
@@ -127,7 +128,7 @@ _GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--
 
 
 def _split_segments(command: str, depth: int = 0) -> list:
-    """Return the word list of each command that a shell line runs.
+    """Return the word list of each command that a shell line runs, and ["("] and [")"] around a subshell.
 
     Quoted content survives as a single word, so a commit message mentioning a
     blocked command stays inert. On malformed shell input shlex raises
@@ -145,10 +146,12 @@ def _split_segments(command: str, depth: int = 0) -> list:
     except ValueError:
         tokens = re.findall(r"[();|&`\n]+|[^\s();|&`]+", command)
 
-    segments, current = [], []
+    segments, current, backtick = [], [], itertools.cycle("()")
     for tok in tokens:
         if _SEPARATOR.fullmatch(tok):
             segments.append(current)
+            # "(" and ")" are segments too: they limit a `cd`. Backticks open and close in turn.
+            segments.extend([next(backtick) if char == "`" else char] for char in tok if char in "()`")
             current = []
         else:
             current.append(tok)
@@ -157,9 +160,9 @@ def _split_segments(command: str, depth: int = 0) -> list:
     out = []
     for seg in segments:
         for word in seg:
-            # A quoted `$(...)` runs its text.
+            # A quoted `$(...)` runs its text, which holds the ")".
             if "$(" in word and depth < 3:
-                out.extend(_split_segments(_strip_heredoc_bodies(word.split("$(", 1)[1]), depth + 1))
+                out += [["("], *_split_segments(_strip_heredoc_bodies(word.split("$(", 1)[1]), depth + 1)]
         seg = _strip_env_prefix(seg)
         if not seg:
             continue
@@ -174,7 +177,7 @@ def _split_segments(command: str, depth: int = 0) -> list:
                 out.append([name, *args])
         elif depth < 3:
             script = next((arg for flag, arg in zip(args, args[1:]) if re.fullmatch(r"-\w*c", flag)), "")
-            out.extend(_split_segments(script, depth + 1))
+            out += [["("], *_split_segments(script, depth + 1), [")"]]
     return out
 
 
@@ -396,13 +399,18 @@ def main():
     # Every git/gh rule below is evaluated per command segment, so a git command
     # chained after another (`cd /repo && git push --all`) is still inspected.
     # Any check that fires exits the process, so the first hit wins.
+    previous, outer = hook_cwd, []
     for segment in segments:
-        if segment[0] == "cd":
+        if segment == ["("]:
+            outer.append(hook_cwd)
+        elif segment == [")"] and outer:
+            hook_cwd = outer.pop()
+        elif segment[0] == "cd":
             target = next((word for word in segment[1:] if not word.startswith("-")), "")
-            folder = _resolve_effective_dir(target, hook_cwd)
+            folder = previous if "-" in segment else _resolve_effective_dir(target, hook_cwd)
             # A folder that is not known here, such as "$dir" or a new worktree, changes nothing.
             if os.path.isdir(folder):
-                hook_cwd = folder
+                previous, hook_cwd = hook_cwd, folder
         _check_segment(segment, raw_command, hook_cwd)
 
     # Allow by default (exit 0, no output)

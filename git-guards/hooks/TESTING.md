@@ -4,7 +4,8 @@
 
 `git-permission-guard.py` checks each command of a line: after an operator, on
 a new line, in `$(...)`, in `bash -c '...'`, or behind a program that starts
-it, such as `timeout 60`. It follows `cd` to know the branch.
+it, such as `timeout 60`. It follows `cd` to know the branch; a `cd` in a
+subshell ends with the subshell.
 
 Quoted text, comments and heredoc bodies are not commands, so
 `git commit -m 'git push --all'` stays allowed. Unquoted words are read as a

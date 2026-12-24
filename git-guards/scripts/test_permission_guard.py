@@ -402,6 +402,12 @@ if _GIT_FIXTURE_OK:
         "deny",
         hook_cwd=str(_FEAT_WT),
     )
+    # A subshell, a substitution and a script for a shell keep their `cd` to themselves
+    for form in (f"(cd {_FEAT_WT} && ls)", f"d=$(cd {_FEAT_WT}; pwd)", f'd="$(cd {_FEAT_WT}; pwd)"', f"d=`cd {_FEAT_WT}; pwd`",
+                 f"diff <(cd {_FEAT_WT}; ls) x", f"bash -c 'cd {_FEAT_WT} && ls'", f"cd {_FEAT_WT}; cd -"):
+        all_pass &= check_cwd(f"commit after {form.replace(_GITBASE, '')}", f"{form}; git commit -m x", "deny",
+                              hook_cwd=str(_MAIN_WT))
+    all_pass &= check_cwd("commit inside a subshell", f"(cd {_FEAT_WT} && git commit -m x)", "silent_allow", hook_cwd=str(_MAIN_WT))
 else:
     print("SKIP: git fixture unavailable, skipping BLOCKED_ON_MAIN worktree tests")
 
