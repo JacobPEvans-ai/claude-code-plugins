@@ -48,7 +48,7 @@
     {
       "name": "content-guards",
       "source": "./content-guards",
-      "description": "Combined content validation and guard plugin that merges token-validator, markdown-validator, webfetch-guard, and issue-limiter functionality",
+      "description": "Content validation and guards: markdown and README validators, credential and leakage guards, and script guards",
       "version": "6.6.0",
       "author": {
         "name": "JacobPEvans"
