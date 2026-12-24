@@ -8,8 +8,8 @@ it, such as `timeout 60`. It follows `cd` to know the branch.
 
 Quoted text, comments and heredoc bodies are not commands, so
 `git commit -m 'git push --all'` stays allowed. Unquoted words are read as a
-command: `echo git push --all` is denied. One exception: a heredoc body for
-`gh api graphql` is checked.
+command: `echo git push --all` is denied. Three exceptions are checked: a quoted
+`$(...)`, a heredoc body that a shell runs, and one for `gh api graphql`.
 
 ## Branch Isolation in Guard Tests
 

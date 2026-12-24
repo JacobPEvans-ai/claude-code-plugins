@@ -117,8 +117,10 @@ _PUNCTUATION = "();<>|&`\n"
 # Quoted text matches first, so a "#" inside it stays.
 _DROPPED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|(\\\n|(?<![^\s;|&()])#[^\n]*)|\\.""", re.DOTALL)
 
-# Programs to inspect, by name or by path. The argument of a shell's `-c` is itself a command.
-_PROGRAM = re.compile(r"(?:\S*/bin/)?(?:git|gh|bash|sh|zsh|dash|ksh)")
+# Programs to inspect, by name or by path. A shell runs the argument of `-c` and a here-document.
+_SHELL = r"(?:\S*/bin/)?(?:bash|sh|zsh|dash|ksh)"
+_PROGRAM = re.compile(_SHELL + r"|(?:\S*/bin/)?(?:git|gh|rm|chmod|pre-commit)")
+_SHELL_HEREDOC = re.compile(rf"(?:^|[\s;|&(]){_SHELL}(?:\s+-\w+)*\s*<<")
 
 # Global git options that take the next word as their value.
 _GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}
@@ -154,6 +156,10 @@ def _split_segments(command: str, depth: int = 0) -> list:
 
     out = []
     for seg in segments:
+        for word in seg:
+            # A quoted `$(...)` runs its text.
+            if "$(" in word and depth < 3:
+                out.extend(_split_segments(_strip_heredoc_bodies(word.split("$(", 1)[1]), depth + 1))
         seg = _strip_env_prefix(seg)
         if not seg:
             continue
@@ -163,7 +169,7 @@ def _split_segments(command: str, depth: int = 0) -> list:
         if start is None:
             continue
         name, args = os.path.basename(seg[start]), seg[start + 1:]
-        if name in ("git", "gh"):
+        if not re.fullmatch(_SHELL, name):
             if name != seg[0]:
                 out.append([name, *args])
         elif depth < 3:
@@ -237,7 +243,7 @@ def _strip_heredoc_bodies(command: str) -> str:
 
         kept_lines.append(line)
         marker = _heredoc_delimiter(line)
-        if marker:
+        if marker and not _SHELL_HEREDOC.search(line):
             delimiter, strip_tabs = marker
     return "".join(kept_lines)
 

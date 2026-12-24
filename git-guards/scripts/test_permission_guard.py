@@ -217,6 +217,7 @@ all_pass &= check("rm .git/hooks", "rm .git/hooks/pre-commit", "deny")
 # DENY: direct standalone hook-disabling commands remain blocked.
 all_pass &= check("pre-commit uninstall", "pre-commit uninstall", "deny")
 all_pass &= check("chmod removes hook execute bit", "chmod -x .git/hooks/pre-commit", "deny")
+all_pass &= check("hook removal behind another word", "if true; then rm .git/hooks/pre-commit; fi", "deny")
 
 deny_always_prose = "pre-commit uninstall; rm -rf .git/hooks; chmod -x .git/hooks"
 all_pass &= check(
@@ -451,6 +452,8 @@ all_pass &= check("continued line", "git push \\\n  --all", "deny")
 all_pass &= check("behind another program", "timeout 60 git push --all", "deny")
 all_pass &= check("shell with joined options", "bash -lc 'git push --all'", "deny")
 all_pass &= check("program by path", "/usr/bin/git push --all", "deny")
+all_pass &= check("command substitution in quotes", 'out="$(git push --all 2>&1)"', "deny")
+all_pass &= check("script in a here-document", "bash <<'EOF'\ngit push --all\nEOF", "deny")
 
 # DENY: alias creation that bakes in a bulk push
 all_pass &= check("git config alias push --all",
@@ -470,6 +473,11 @@ all_pass &= check("git push --tags allow",
 # anchor must keep it working (regression guard for the deny pattern above).
 all_pass &= check("git stash push --all allow",
                   "git stash push --all", "silent_allow")
+
+# ALLOW: the text of a message or body in "$(cat <<'EOF' ...)" is not a command
+all_pass &= check("message from a here-document in quotes",
+                  "git commit -m \"$(cat <<'EOF'\ndocs: explain\n\ngit push --all is refused\nEOF\n)\"",
+                  "silent_allow")
 
 # ALLOW: a folder named git is not the program, and a comment is not a command
 all_pass &= check("folder named git", "ls ~/git push --all", "silent_allow")
