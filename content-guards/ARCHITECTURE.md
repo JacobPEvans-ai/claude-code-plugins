@@ -15,7 +15,7 @@ flowchart TD
         direction TB
         LG["leakage-guard.py\nmatcher: Write | Edit"]:::pre
         CG["credential-guard.py\nmatcher: Write | Edit | MultiEdit | Bash"]:::pre
-        WS["write-script-guard.sh\nmatcher: Write"]:::pre
+        WS["script question (prompt hook)\nmatcher: Write"]:::pre
         IS["inline-script-guard.sh\nmatcher: Edit"]:::pre
     end
 
@@ -42,7 +42,7 @@ flowchart TD
 |------|-------|---------|-------------|
 | leakage-guard | PreToolUse | Write, Edit | Blocks private host IPs / VMIDs in public-repo writes |
 | credential-guard | PreToolUse | Write, Edit, MultiEdit, Bash | Blocks credential shapes, secret redirects and non-private IPs under a public path; warns on literal passwords |
-| write-script-guard | PreToolUse | Write | Asks a small model whether a new script outside the script folders is needed |
+| script question | PreToolUse | Write | A native prompt hook for `.sh`, `.bash`, `.py`, `.js`, `.ts` and `.mjs`: asks whether a native option, a maintained tool or existing code does the job |
 | inline-script-guard | PreToolUse | Edit | Blocks long shell code inside `.nix` and workflow YAML files |
 | markdown-validator | PostToolUse | Write, Edit | Runs markdownlint on written files |
 | readme-validator | PostToolUse | Write, Edit | Checks README required sections and badges |
