@@ -42,7 +42,7 @@ flowchart TD
 |------|-------|---------|-------------|
 | leakage-guard | PreToolUse | Write, Edit | Blocks private host IPs / VMIDs in public-repo writes |
 | credential-guard | PreToolUse | Write, Edit, MultiEdit, Bash | Blocks credential shapes, secret redirects and non-private IPs under a public path; warns on literal passwords |
-| script question | PreToolUse | Write | A native prompt hook for `.sh`, `.bash`, `.py`, `.js`, `.ts` and `.mjs`: asks whether a native option, a maintained tool or existing code does the job |
+| script question | PreToolUse | Write | A native prompt hook for shell, Python, JavaScript and TypeScript files: asks whether a native option, a maintained tool or existing code does the job |
 | inline-script-guard | PreToolUse | Edit | Blocks long shell code inside `.nix` and workflow YAML files |
 | markdown-validator | PostToolUse | Write, Edit | Runs markdownlint on written files |
 | readme-validator | PostToolUse | Write, Edit | Checks README required sections and badges |
