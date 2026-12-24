@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-workflows-v6.6.1...git-workflows-v6.6.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* remove superseded skills that other skills and rules replace ([#1121](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1121)) ([79f69b1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/79f69b145a6b8d1326f4c39136e9f6b08c7f2b9e))
+
 ## [6.6.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-workflows-v6.6.0...git-workflows-v6.6.1) (2026-12-05)
 
 

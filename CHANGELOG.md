@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.105.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.105.1...v6.105.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **content-guards:** native script question and token-free visibility check ([#1122](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1122)) ([3fb0d01](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3fb0d01eb92c1ad2c391e58f2b92d6f04c1485d8))
+
 ## [6.105.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.105.0...v6.105.1) (2026-12-24)
 
 
