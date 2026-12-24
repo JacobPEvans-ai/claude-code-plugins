@@ -56,11 +56,11 @@ Combined git security and workflow protection via PreToolUse hooks.
 
 ### git-workflows
 
-Local Git standards and troubleshooting.
+Local Git standards and pre-commit architecture.
 
 - **Type**: Command/Skill-based plugin
 - **Skills**: `/git-workflow-standards`, `/pre-commit-architecture`
-- **Purpose**: Local Git standards and troubleshooting. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- **Purpose**: Local Git standards and pre-commit architecture. For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 ### github-workflows
 
