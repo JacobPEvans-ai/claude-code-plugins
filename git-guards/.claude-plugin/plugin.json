@@ -1,6 +1,6 @@
 {
   "name": "git-guards",
-  "version": "6.3.0",
+  "version": "6.3.1",
   "description": "Git security and workflow protection via PreToolUse hooks - dangerous-command and main-branch edit guards",
   "author": {
     "name": "JacobPEvans"

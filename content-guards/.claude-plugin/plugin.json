@@ -1,6 +1,6 @@
 {
   "name": "content-guards",
-  "version": "6.6.0",
+  "version": "6.6.1",
   "description": "Combined content validation and guard plugin: markdown-validator, readme-validator, credential guard, public-repo leakage guard, and script/wrapper-generation guards",
   "author": {
     "name": "JacobPEvans"
