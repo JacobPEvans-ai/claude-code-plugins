@@ -1,6 +1,6 @@
 {
   "name": "git-workflows",
-  "version": "6.6.1",
+  "version": "6.6.2",
   "description": "Local Git standards and pre-commit architecture",
   "author": {
     "name": "JacobPEvans"

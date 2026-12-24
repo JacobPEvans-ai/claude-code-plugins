@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.105.1"
+    "version": "6.105.2"
   },
   "plugins": [
     {
@@ -22,7 +22,7 @@
       "name": "ai-delegation",
       "source": "./ai-delegation",
       "description": "Delegate tasks to AI models, orchestrate premium-model work, and run autonomous maintenance loops",
-      "version": "6.21.0",
+      "version": "6.21.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -49,7 +49,7 @@
       "name": "content-guards",
       "source": "./content-guards",
       "description": "Content validation and guards: markdown and README validators, credential and leakage guards, and script guards",
-      "version": "6.6.1",
+      "version": "6.6.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -67,7 +67,7 @@
       "name": "ai-cli-harness-better-practices",
       "source": "./ai-cli-harness-better-practices",
       "description": "Harness-agnostic session continuity: goal statements, status snapshots, cold resume, replanning, and wrap-up. No git or GitHub required.",
-      "version": "4.35.1",
+      "version": "4.35.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -76,7 +76,7 @@
       "name": "git-workflows",
       "source": "./git-workflows",
       "description": "Local Git standards and pre-commit architecture",
-      "version": "6.6.1",
+      "version": "6.6.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -85,7 +85,7 @@
       "name": "github-workflows",
       "source": "./github-workflows",
       "description": "PR management, multi-repo PR finalization, and issue shaping with Shape Up methodology",
-      "version": "6.19.1",
+      "version": "6.19.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -112,7 +112,7 @@
       "name": "jpe-ai-delegation",
       "source": "./jpe-ai-delegation",
       "description": "Specific to the maintainer's own setup and not intended for general use",
-      "version": "1.52.1",
+      "version": "1.52.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -184,7 +184,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture",
-      "version": "6.17.1",
+      "version": "6.17.2",
       "author": {
         "name": "JacobPEvans"
       }
