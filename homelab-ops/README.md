@@ -14,6 +14,8 @@ operations, and resumable ZFS transfers.
   quorum-respecting rolling node updates, and the shape of joining a new node to a cluster
 - **`/monitoring-first`** - Read infrastructure and service state from monitoring,
   close telemetry gaps, and route critical alerts and issue notifications
+- **`/vendor-docs`** - Look up product documentation for the exact version in use,
+  in a self-hosted index
 - **`/terrakube-ops`** - Canonical Terrakube login/plan/apply workflow, the gated
   targeted-apply path, workspace lock recovery, the offline-mirror gotcha, the
   token-rotation trap, and the refresh-only 0/0/0 gate for importing existing
@@ -44,6 +46,7 @@ plugin name is `homelab-ops`.
 /homelab-runbooks
 /proxmox-cluster-ops
 /monitoring-first
+/vendor-docs
 /terrakube-ops
 /pxe-netboot
 /llm-router-ops

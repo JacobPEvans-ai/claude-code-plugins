@@ -18,6 +18,7 @@
     "./skills/homelab-runbooks",
     "./skills/proxmox-cluster-ops",
     "./skills/monitoring-first",
+    "./skills/vendor-docs",
     "./skills/terrakube-ops",
     "./skills/pxe-netboot",
     "./skills/llm-router-ops",
