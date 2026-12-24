@@ -1,6 +1,6 @@
 # git-guards — Architecture
 
-Always-on protection through three hooks that intercept operations across every workflow.
+Always-on protection through two hooks that intercept operations across every workflow.
 Unlike guidance-based plugins that load on demand, these hooks run unconditionally for
 every matching tool invocation.
 
@@ -12,12 +12,10 @@ flowchart TD
     PT_EDIT["PreToolUse: Edit / Write / NotebookEdit"]
 
     PT_BASH -->|"matcher: Bash"| PG["git-permission-guard.py\n(PreToolUse)"]
-    PT_BASH -->|"matcher: Bash"| TG["commit-trailer-guard.py\n(PreToolUse)"]
     PT_EDIT -->|"matcher: Edit, Write, NotebookEdit"| MBG["main-branch-guard.py\n(PreToolUse)"]
 
     PG --> PG_CLASSIFY{"Classify\ncommand"}
     PG_CLASSIFY -->|"force-push to main\nhook bypass --no-verify\nmerge on main\nhard reset\nbranch -D on main\ngh pr comment"| PG_BLOCK["permissionDecision: deny\n(BLOCKED)"]
-    PG_CLASSIFY -->|"merge, rebase, reset, restore\nclean, gc, prune, worktree remove"| PG_CONFIRM["permissionDecision: allow\n+ CAUTION guidance"]
     PG_CLASSIFY -->|"Everything else"| PG_ALLOW["exit 0 / no decision\n(allowed)"]
 
     MBG --> MBG_CHECK{"On main\nbranch?"}
@@ -28,8 +26,8 @@ flowchart TD
     classDef block fill:#ffebee,stroke:#c62828,color:#b71c1c
     classDef allow fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
 
-    class PG,TG,MBG hook
-    class PG_BLOCK,PG_CONFIRM,MBG_BLOCK block
+    class PG,MBG hook
+    class PG_BLOCK,MBG_BLOCK block
     class PG_ALLOW,MBG_ALLOW allow
 ```
 
@@ -42,7 +40,6 @@ flowchart LR
     subgraph OUTER["git-guards — always active"]
         direction TB
         PG2["git-permission-guard.py\nfires on every Bash call"]
-        TG2["commit-trailer-guard.py\nfires on every Bash call"]
         MBG2["main-branch-guard.py\nfires on every file edit"]
 
         subgraph INNER["All other plugin operations"]
@@ -59,7 +56,7 @@ flowchart LR
     end
 
     classDef hook fill:#fff3e0,stroke:#e65100,color:#bf360c
-    class PG2,TG2,MBG2 hook
+    class PG2,MBG2 hook
 ```
 
 ## Fail-Open Philosophy
@@ -70,14 +67,14 @@ with no decision and the operation proceeds. Blocking is signalled by emitting a
 
 These hooks never emit `permissionDecision: ask`. An ask stops the agent and waits for a
 human, so in a scheduled run, CI job, container, or overnight session it stalls until
-timeout and the session goal is abandoned. Risky-but-recoverable commands are allowed
-with a `CAUTION` reason attached instead; only unrecoverable ones are denied.
+timeout and the session goal is abandoned. They never emit `permissionDecision: allow` either:
+risky-but-recoverable commands such as `git reset` get no decision, so the session's own
+permission mode decides.
 
 | Outcome | Mechanism | Effect |
 |---------|-----------|--------|
 | Intentional allow | exit 0, no decision | Operation proceeds |
 | Intentional block | exit 0 with `permissionDecision: deny` | Operation denied |
-| Allow with caution | exit 0 with `permissionDecision: allow` + reason | Proceeds; agent sees the warning |
 | Hook crash / error | exit 0 (no JSON) | Fail-open — proceeds anyway |
 
 ## Relationship to git-workflows and github-workflows skills
@@ -88,5 +85,5 @@ git-guards and the git-workflow-standards/pr-standards skills are complementary:
 |-----------|-----------|---------------|
 | Activation | Automatic — every operation | On demand — loaded when relevant |
 | Mechanism | `permissionDecision` JSON on stdout | Skill text injected into context |
-| Effect | Hard block or confirmation prompt | Soft guidance and conventions |
+| Effect | Hard block | Soft guidance and conventions |
 | Scope | Runtime tool calls | Planning and workflow decisions |

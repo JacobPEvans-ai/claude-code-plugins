@@ -90,6 +90,11 @@ all_pass &= check("gh api issue comment POST deny, --method= flag", "gh api repo
 all_pass &= check("gh api issue comment POST deny, absolute URL", "gh api https://api.github.com/repos/owner/repo/issues/42/comments -X POST -f body='hello'", "deny")
 all_pass &= check("gh api issue comment POST deny, leading slash", "gh api /repos/owner/repo/issues/42/comments -X POST -f body='hello'", "deny")
 
+# DENY: the GraphQL form of the same comment
+all_pass &= check("graphql addComment deny", "gh api graphql --raw-field query='mutation { addComment(input: {subjectId: \"PR_kwABC\", body: \"hi\"}) { commentEdge { node { id } } } }'", "deny")
+all_pass &= check("graphql addComment deny, heredoc body", "gh api graphql --input - <<'EOF'\n{\"query\": \"mutation { addComment(input: {}) { clientMutationId } }\"}\nEOF", "deny")
+all_pass &= check("graphql thread reply safe", "gh api graphql --raw-field query='mutation { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"abc\", body: \"hi\"}) { comment { id } } }'", "silent_allow")
+
 # Safe: a GET (no method flag, gh api's default) of the same path must still be allowed
 all_pass &= check("gh api issue comments GET safe", "gh api repos/owner/repo/issues/42/comments", "silent_allow")
 
