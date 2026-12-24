@@ -107,7 +107,7 @@ def _repo_root(path: str) -> str | None:
 
 def _github_slug(url: str) -> str | None:
     """owner/repo of a github.com remote URL (https, ssh or scp form)."""
-    m = re.search(r"(?:^|[/@])github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url.strip())
+    m = re.match(r"(?:\w+://)?(?:[^/@]*@)?github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url.strip())
     return m.group(1) if m else None
 
 

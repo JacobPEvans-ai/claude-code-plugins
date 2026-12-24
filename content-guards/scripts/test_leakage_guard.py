@@ -75,6 +75,8 @@ for url, slug in {
     "ssh://git@github.com/o/r.git": "o/r",
     "https://example.com/o/r.git": None,
     "https://notgithub.com/o/r.git": None,
+    "https://example.com/github.com/o/r.git": None,
+    "https://user:x@github.com/o/r.git": "o/r",
 }.items():
     assert lg._github_slug(url) == slug, url
 
