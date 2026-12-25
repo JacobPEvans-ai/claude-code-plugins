@@ -15,6 +15,9 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Spawn router and permission judge** - Apply the maintainer-specific policy documented in the delegation-ladder
   references; untagged spawns are classified on the on-host router's `small` alias and shell permission asks are judged
   on its `medium` alias, so neither utility call spends the Codex subscription
+- **Nothing in the session prompt** - The router infers the kind of work and its repository, so a session makes a plain
+  `Agent` call. Tags still win when present. A prompt that names no path belongs to the session's repository for the
+  trusted local lane only; a public sandbox lane still needs a tag or a path in a verified public repository
 - **Codex eligibility** - When the metrics feed has no fresh Codex row, the hook reads the native `codex-quota`
   command instead (cached for four hours, failures for ten minutes) and skips Codex unless it exits 0 below the
   100-percent used threshold, so a subscription is used in full

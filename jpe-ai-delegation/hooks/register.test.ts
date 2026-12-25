@@ -40,6 +40,7 @@ type World = {
   runThrows?: string[]
   answerByPrompt?: Record<string, string>
   gitStatus?: string
+  gitBranch?: string
   repository?: unknown; movedTo?: string; properties?: unknown; githubPrivateAuth?: boolean; githubAuthDenied?: boolean; pr?: unknown; githubError?: boolean; githubInvalidJson?: boolean
   originUrl?: string; pathRealpaths?: Record<string, string>; pathGitRoots?: Record<string, string>; unresolvedPaths?: string[]; statThrows?: string[]; pathKinds?: Record<string, 'file' | 'directory'>
   untrustedJobExit?: number; untrustedJobOutput?: string; sandboxAvailable?: boolean; sandboxClient?: 'untrusted-job' | 'zcode-job' | 'none'; unknownTools?: string[]; untrustedJobThrows?: boolean; untrustedJobTimeout?: boolean; untrustedJobTruncated?: boolean
@@ -224,6 +225,7 @@ function world(w: World = {}) {
       }
       if (argv[0] === 'git') {
         if (argv[3] === 'status') return { ...RAN, stdout: w.gitStatus ?? '' }
+        if (argv[3] === 'branch') return { ...RAN, stdout: w.gitBranch ?? '' }
         if (argv[3] === 'rev-parse' && argv[4] === '--show-toplevel') {
           const candidate = argv[2]
           const mapped = Object.entries(w.pathGitRoots ?? {}).filter(([root]) => candidate === root || candidate.startsWith(`${root.replace(/\/+$/, '')}/`)).sort(([a], [b]) => b.length - a.length)[0]?.[1]
@@ -2200,20 +2202,12 @@ describe('judge and session policy', () => {
       expect(runs(w)).toEqual([])
     }
   })
-  for (const [quota, status] of [[0, 'available'], [1, 'exhausted'], [2, 'unavailable']] as const) {
-    test(`session injects ${status} quota and the complete routing policy`, async () => {
-      const w = world({ quota })
-      await w.invoke('session.start', { cwd: '/workspace' })
-      const r = await w.invoke('prompt.compose', {}, { sections: [] })
-      expect(r.sections).toHaveLength(1)
-      const policy = r.sections[0].text
-      expect(policy).not.toContain('Check codex-quota first')
-      expect(policy).toStartWith(`codex-quota: ${status}\nThe jpe-ai-delegation hook places every Agent spawn.`)
-      for (const fragment of ['Tag self-contained text [class: text]', 'put all text in the prompt', 'on-host local model first', 'well-defined coding [class: simple]', 'trusted local Qwen Code', 'Qwen Cloud, ZCode and OpenCode Go', 'non-sensitive [task: code] work in a verified public repository', 'ready PR', 'leak-scanned before merge', 'never auto-merge', 'Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh', 'Antigravity (agy) uses its configured helium model without an effort flag', 'Tag open-web work [needs: network]', 'add [repo: owner/repository] when it must ship', 'Tag read-only GitHub work [task: code] [repo: owner/repository]', 'No Agent spawn runs on a Claude model', 'secrets, credentials, inventory or incident content never go to an executor']) expect(policy).toContain(fragment)
-      expect(policy).not.toContain('Antigravity stays a second-opinion reviewer, never an executor')
-      expect(policy).not.toMatch(/harness|headless/i)
-    })
-  }
+  test('the session prompt says nothing about delegation', () => {
+    const events: string[] = []
+    register(((event: string) => { events.push(event); return { catch: () => {} } }) as never)
+    expect(events).toContain('session.start')
+    expect(events).not.toContain('prompt.compose')
+  })
 })
 
 describe('scoring and eligibility policy', () => {
@@ -4628,6 +4622,19 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
     await w.agent(privateCode)
     const call = w.calls.find((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start')!
     expect(call.argv.slice(0, 8)).toEqual(['untrusted-job', 'start', '--tool', 'qwen-code-local', '--profile', 'trusted-local', 'owner/private', 'Implement the change.'])
+  })
+
+  test('a spawn that names no path runs on the trusted local profile in the clean, pushed session repository, never on a public row', async () => {
+    const session = { quota: 1, agyAvailable: false, originUrl: 'https://github.com/example-org/example-repo.git', pathGitRoots: { '/workspace': '/workspace' }, pathKinds: { '/workspace': 'directory' }, gitBranch: 'main', env: { LITELLM_LOCAL_BASE_URL: 'http://router.test' }, gatewayAnswer: { small: 'code' } }
+    const call = { description: undefined, prompt: 'Add a retry to the uploader.' }
+    const w = world(session)
+    await w.agent(call)
+    expect(w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start').map((c) => c.argv.slice(2, 7))).toEqual([['--tool', 'qwen-code-local', '--profile', 'trusted-local', 'example-org/example-repo']])
+    for (const change of [{ gitStatus: ' M src/a.ts' }, { gitBranch: '' }, { pathGitRoots: {} }]) {
+      const local = world({ ...session, ...change })
+      await local.agent(call)
+      expect(local.calls.some((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start')).toBe(false)
+    }
   })
 
   test('a private review whose subscriptions are out gets its answer from the trusted local profile', async () => {
