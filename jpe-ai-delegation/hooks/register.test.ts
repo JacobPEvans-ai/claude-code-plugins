@@ -2793,7 +2793,7 @@ describe('codex quota from the native command', () => {
   // Private work reaches only the codex row, so its eligibility is the whole decision.
   const privateCode = { repository: { visibility: 'private', private: true } }
   test('a native read below the threshold keeps Codex eligible with its used percent', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
+    const w = world({ sandboxAvailable: false, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', quota_source: { codex: 'codex-quota' }, scores: { codex: { exhausted: false, used: 40, line: null } } })
     expect(codexQuotaCalls(w).map((c) => c.argv)).toEqual([['codex-quota']])
@@ -2817,37 +2817,30 @@ describe('codex quota from the native command', () => {
       expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', skipped: { codex: why } })
     })
   }
-  test('the four-hour cache serves later routes without a second codex-quota call', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
+  test('the ten-minute cache serves later routes without a second codex-quota call', async () => {
+    const w = world({ sandboxAvailable: false, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
     await w.agent(coding)
     expect(codexQuotaCalls(w)).toHaveLength(1)
     expect(w.storeMap.get('codex-quota')).toMatchObject({ kind: 'ok', used: 40 })
-    w.setNow(1_000_000 + 14_400_000)
-    await w.agent(coding)
-    expect(codexQuotaCalls(w)).toHaveLength(2)
-  })
-  test('a cached percent is re-judged against the current threshold without a new codex-quota call', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
-    w.storeMap.set('codex-quota', { kind: 'exhausted', used: 85, at: 1_000_000 })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
-    expect(codexQuotaCalls(w)).toHaveLength(0)
-  })
-  test('an unknown native read is retried after ten minutes', async () => {
-    const w = world({ quotaUrl: null, codexQuota: 'absent', ...privateCode })
-    await w.agent(coding)
-    await w.agent(coding)
-    expect(codexQuotaCalls(w)).toHaveLength(1)
-    expect(w.storeMap.get('codex-quota')).toMatchObject({ kind: 'unknown' })
     w.setNow(1_000_000 + 600_000)
     await w.agent(coding)
     expect(codexQuotaCalls(w)).toHaveLength(2)
   })
-  test('a fresh feed row for codex still decides; the native command is not consulted', async () => {
-    const w = world({ codexQuota: 'codex-quota: available {"p":85.0,"s":null}' })
+  test('a cached percent is re-judged against the current threshold without a new codex-quota call', async () => {
+    const w = world({ sandboxAvailable: false, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}', ...privateCode })
+    w.storeMap.set('codex-quota', { kind: 'exhausted', used: 85, at: 1_000_000 })
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
-    expect(codexQuotaCalls(w)).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', scores: { codex: { used: 50, line: 50 } }, quota_source: { 'codex/weekly': 'provider' } })
+    expect(codexQuotaCalls(w)).toHaveLength(0)
+  })
+  test('a codex-quota refusal beats a fresh feed row; any other answer leaves the feed in charge', async () => {
+    for (const codexQuota of ['refused', 'absent', 'codex-quota: available {"p":85.0,"s":null}']) {
+      const w = world({ codexQuota, ...privateCode, pr: PR })
+      await w.agent(coding)
+      const { skipped, scores, quota_source: source } = routeEvents(w).at(-1)
+      if (codexQuota === 'refused') expect([skipped.codex, scores.codex.exhausted, source.codex]).toEqual(['exhausted', true, 'codex-quota'])
+      else expect([skipped.codex, scores.codex.used, source.codex, source['codex/weekly']]).toEqual([undefined, 50, undefined, 'provider'])
+    }
   })
 })
 

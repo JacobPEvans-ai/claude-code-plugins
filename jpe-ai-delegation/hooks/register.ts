@@ -21,9 +21,6 @@ const KIND_OUTPUT_TOKENS = 16
 const NO_THINKING = { chat_template_kwargs: { enable_thinking: false } }
 const JUDGE_TIMEOUT_MS = 60_000
 const CODEX_QUOTA_TIMEOUT_MS = 15_000
-// A decisive native read serves for four hours; an unknown one is retried after ten minutes.
-const CODEX_QUOTA_TTL_MS = 14_400_000
-const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
 const AGY_USAGE_KEY = 'agy-usage-at'
 // The detached background path waits at most this long for a cooling executor row before it gives up.
@@ -244,14 +241,13 @@ async function readCodexQuota($: Engine): Promise<CodexQuotaRead> {
   }
 }
 
-// The native read behind the metrics feed, cached in the plugin's store: a decisive read serves for four hours and an
-// unknown one for ten minutes. Without a clock reading every call re-runs the command and nothing is cached.
+// The native read behind the metrics feed, cached in the plugin's store for ten minutes. Without a clock reading every
+// call re-runs the command and nothing is cached.
 async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
   const now = await clockNow($)
   try {
     const cached = (await $.store.get(CODEX_QUOTA_KEY)) as NativeQuota | undefined
-    const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 &&
-      (cached.kind === 'unknown' ? now - cached.at < CODEX_QUOTA_FAILURE_TTL_MS : (cached.kind === 'ok' || cached.kind === 'exhausted') && now - cached.at < CODEX_QUOTA_TTL_MS)
+    const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 && now - cached.at < QUOTA_REFRESH_MS
     // A cached percent is judged against the current threshold, so a threshold change applies before the cache expires.
     if (fresh && cached) return typeof cached.used === 'number' ? { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' } : cached
   } catch {
@@ -268,10 +264,11 @@ async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
   return read
 }
 
-// The native read decides codex whenever the feed left it without a score: eligible below the threshold with its used
-// percent recorded, exhausted at or above it or on a refusal, and quota_unknown when no decisive read is possible.
+// A refusal by the native read always wins. Below the threshold it decides codex only when the feed left it without a
+// score, and codex is quota_unknown when neither has an answer.
 async function applyNativeCodex($: Engine, view: QuotaView): Promise<void> {
   const read = await nativeCodexQuota($)
+  if (read.kind !== 'exhausted' && view.scores.codex) return
   if (read.kind === 'unknown') {
     view.nativeSkips.codex = 'quota_unknown'
     return
@@ -281,7 +278,6 @@ async function applyNativeCodex($: Engine, view: QuotaView): Promise<void> {
 }
 
 // Scores for table rows that name a quota executor, judged for staleness at this moment. Rows without one stay unknown.
-// When the feed leaves codex without a score, the native `codex-quota` read decides instead.
 async function currentQuota($: Engine, table: readonly ExecutorRow[]): Promise<QuotaView> {
   const read = await quotaRows($)
   const ms = await clockNow($)
@@ -302,8 +298,7 @@ async function currentQuota($: Engine, table: readonly ExecutorRow[]): Promise<Q
     const score = r.quota ? rowScore(adapted.rows, r.quota, now) : undefined
     if (score) view.scores[r.id] = score
   }
-  // The feed is the decider only while it answers for codex; a missing or stale codex row falls to the native read.
-  if (view.scores.codex === undefined && ids.includes('codex')) await applyNativeCodex($, view)
+  if (ids.includes('codex') && !view.scores.codex?.exhausted) await applyNativeCodex($, view)
   return view
 }
 

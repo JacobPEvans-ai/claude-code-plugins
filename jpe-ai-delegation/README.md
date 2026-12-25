@@ -18,9 +18,9 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Nothing in the session prompt** - The router infers the kind of work and its repository, so a session makes a plain
   `Agent` call. Tags still win when present. A prompt that names no path belongs to the session's repository for the
   trusted local lane only; a public sandbox lane still needs a tag or a path in a verified public repository
-- **Codex eligibility** - When the metrics feed has no fresh Codex row, the hook reads the native `codex-quota`
-  command instead (cached for four hours, failures for ten minutes) and skips Codex unless it exits 0 below the
-  100-percent used threshold, so a subscription is used in full
+- **Codex eligibility** - The hook skips Codex whenever the native `codex-quota` command refuses, whatever the metrics
+  feed says. It keeps each answer for ten minutes. When the feed has no fresh Codex row, Codex runs only if
+  `codex-quota` exits 0 below the 100-percent used threshold
 - **No Claude rung** - No spawn runs on a Claude model: native custom agents take the executor ladder, and when no
   non-Claude executor answers the spawn is refused with `no non-Claude executor answered; nothing ran`, or, when an
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
