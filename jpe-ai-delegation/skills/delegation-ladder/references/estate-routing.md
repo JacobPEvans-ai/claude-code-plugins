@@ -1,50 +1,55 @@
-# Maintainer-specific delegation procedures
+# Delegation hook reference
 
-`jpe-ai-delegation` is enabled in the always-on `core` category. Its hooks
-classify routable Agent calls, judge the bypass-immune shell-removal ask, and
-put the session's `codex-quota` status in the system prompt.
+Read this page to configure or debug the hook. [The delegation-ladder skill](../SKILL.md) covers daily use. The code in
+`hooks/register.ts` and `hooks/lib/policy.ts` is the source for every rule here.
 
-The binding ladder order, sensitivity split, quota checks and eligibility
-rules live in [the delegation-ladder skill](../SKILL.md); this page only adds
-session mechanics.
+## Settings
 
-## Session mechanics
+| Setting | Effect |
+| --- | --- |
+| `AGENT_QUOTA_QUERY_URL` | Metrics store with the `agent_quota_*` series. No default; unset means unknown quota |
+| `AGENT_QUOTA_TOKEN_FILE` | File with one bearer token for an https URL, read at call time and never logged |
+| `AGENT_ROUTE_SANDBOX_TOOLS` | Limits the sandbox tools; unset enables every row's tool |
+| `AI_LOCAL_CLI_ROUTER_KEY`, `AI_LOCAL_CLI_KEY_COMMAND` | Router key, or the command that prints it, for local coding on dirty or unpushed paths |
+| `AGY_MODEL` | Antigravity model; the operator's Nix sets it from the model registry |
+| `~/.config/ai-delegation/executors.json` | JSON array that overrides rows by `id` or adds rows; invalid rows are dropped and logged |
+| `~/.config/ai-delegation/retired.json` | JSON object of agent type to replacement command; a missing file retires nothing |
 
-The hook reads Codex quota from the metrics store at `AGENT_QUOTA_QUERY_URL`, not `codex-quota`.
-The session status line says `available`, `exhausted` (a live window at
-100%) or `unavailable` (no usable quota row). None of these stops dispatch; a
-failed Codex invocation moves to the next executor.
+In `executors.json`, only subscription-trusted rows may set `private_ok`, and sandbox rows never may. A `promotion` row
+requires `expires`. A `billing: "paid"` row requires a positive `budget_daily_usd` and a `budget_key`, and serves public
+work only while that key's remaining budget is fresh and above zero.
 
-Mandatory topics override model selection and name `[class: bulk-complex]`;
-explicit `plan` and `deep` tags retain their read-only sandbox. Codex routing
-follows AGENTS.md, 'Delegation routing' in the shared instructions repository;
-the command builder enforces its model and effort pair. `Explore` and `Plan`
-spawns stay read-only. Sonnet, Opus and Fable choices are denied, including
-custom-agent definitions. Worktree isolation creates a separate checkout for Codex rather
-than selecting a later executor. Custom-agent instructions are loaded before
-classification; unresolved definitions fail closed. An agent type the operator
-retired in `~/.config/ai-delegation/retired.json` stops dispatch at once and
-names the replacement command; the plugin ships no map, so a missing or
-unreadable file retires nothing.
+## Order
 
-The permission judge answers the bypass-immune shell ask on the on-host
-`medium` alias through `LITELLM_LOCAL_BASE_URL`, never spending the Codex
-subscription. Any failure or unparsed verdict leaves the core dialog open for
-the person; a failure never allows. Prohibited inline content is screened
-locally before any classifier, judge or executor receives it; the lead
-classifies all remaining context before dispatch.
+1. **Eligibility.** A row runs only if it may see the payload and meets every need. Absolute local paths and worktrees
+   need a local workspace, which a public sandbox lacks. Public coding tries the untrusted sandboxes first; private work
+   uses only Codex, Antigravity and trusted local rows. Repository visibility is cached for one hour.
+2. **Local text.** Generic text work goes to the on-host `small` alias, or `medium` for a larger prompt. An untagged spawn
+   is classified once by `small`; a failed classification leaves routing unchanged. An empty, cut or late answer falls
+   through.
+3. **Quota.** The hook reads quota once per session and refreshes it every 10 minutes. It drops an executor with a live
+   window at 100% and ranks the rest by headroom against pace, then price. A sample older than 15 minutes is
+   `quota_stale`, a missing series `quota_missing` and a failed query `quota_unreachable`.
+4. **Fall through.** Failure or an empty answer moves to the next row. Only a forbidden model, a retired agent type, a
+   prohibited payload, a cancelled job or a sandbox job that might still open a PR stops routing early.
 
-## Executor contract
+## Limits and cooldowns
 
-The main session is the trusted lead: it owns intent, scope, security decisions,
-architecture, final verification, and user communication. Delegates execute
-bounded work and return evidence; they do not change product intent or claim
-completion on the lead's behalf. Keep private content and privileged actions on
-approved local routes.
+- A routed child must send its first event within 60 seconds. It is `stalled` after three empty five-minute checks and is
+  stopped after four hours.
+- For one repository, two failures in an executor's last three ended jobs skip it for 60 minutes, or until the UTC hour
+  ends when it was rate limited.
+- Across repositories, three failures in 60 minutes with no newer success skip the executor for 30 minutes.
+- An outside stop, such as a session restart, is `cancelled` and does not count.
+- `route` lines name each skipped row's reason: `ineligible`, `exhausted`, `expired`, `not_installed`, `failed`,
+  `recent_failures`, `budget_unknown` or `budget_spent`.
 
-## Repository and follow-up routing
+## Fixed rules
 
-Use one project thread per repository; see the
-[claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
-File follow-up work as a Vikunja task, never a GitHub issue. Shared doctrine:
-`prompt://dryvist/auto-ai-agent/model-delegation`.
+- No Claude model runs a spawn, whatever the caller, the agent definition or the isolation mode asks for.
+- `Explore`, `Plan`, `plan` and `deep` work stays in a read-only sandbox. Custom-agent instructions are kept; a missing
+  definition stops dispatch.
+- The permission judge uses the on-host `medium` alias. A failure or an unclear verdict leaves the dialog open for the
+  person and never allows.
+- Test overrides for `agent-route`: `AGENT_ROUTE_CODEX_QUOTA=available|exhausted`,
+  `AGENT_ROUTE_SANDBOX_AVAILABLE=yes|no` and `AGENT_ROUTE_AGY_AVAILABLE=yes|no`.
