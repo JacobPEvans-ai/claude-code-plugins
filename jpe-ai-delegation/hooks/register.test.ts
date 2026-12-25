@@ -4638,6 +4638,17 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
     expect(call.argv.slice(0, 8)).toEqual(['untrusted-job', 'start', '--tool', 'qwen-code-local', '--profile', 'trusted-local', 'owner/private', 'Implement the change.'])
   })
 
+  test('a private review whose subscriptions are out gets its answer from the trusted local profile', async () => {
+    const w = world({
+      codexExit: 1, agyAvailable: false, repository: { visibility: 'private', private: true },
+      sandboxRuns: { 'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' } },
+      jobStatus: { 'j-0123456789abcdef': { state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: 'Three findings.' } },
+    })
+    expect(text(await w.agent({ description: '[class: deep] [repo: owner/private]', prompt: 'Review the design.' }))).toContain('Three findings.')
+    expect(w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start').map((c) => c.argv.slice(2, 7))).toEqual([['--tool', 'qwen-code-local', '--profile', 'trusted-local', 'owner/private']])
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'other' }, fell_through_from: ['codex', 'agy'], chosen: 'qwen-code-local' })
+  })
+
   test('an unpushed Mac path uses qwen headless argv in its worktree', async () => {
     const w = world({
       quota: 1, repository: { visibility: 'private', private: true }, env: { AI_LOCAL_CLI_ROUTER_KEY: 'router-key' },

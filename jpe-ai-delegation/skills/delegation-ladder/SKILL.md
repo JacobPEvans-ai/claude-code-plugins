@@ -61,7 +61,8 @@ when routing stops:
    The client prefers `untrusted-job`, falls back to `zcode-job`, and retries Qwen Cloud once with its legacy tool
    name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
    Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, ZCode, OpenCode Go, Codex, Cursor, agy, then
-   local Qwen Code. Private coding tries Codex, agy, then local Qwen Code. ZCode and Qwen Cloud rows use the `zcode` and
+   local Qwen Code. All other work, private coding included, tries Codex, agy, then local Qwen Code when the task names a
+   repository. ZCode and Qwen Cloud rows use the `zcode` and
    `qwencloud` quota series for ranking when present. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for `[class: simple]`,
    `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
    Clean, pushed repos use the homelab job with `--profile trusted-local`; dirty or unpushed Mac paths run `qwen` or

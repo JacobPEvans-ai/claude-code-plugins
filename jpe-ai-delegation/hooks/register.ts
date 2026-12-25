@@ -1788,7 +1788,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
   const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
-  let localRepo = restricted ? undefined : event.kind.value === 'code' ? await trustedLocalRepo($, e) : undefined
+  let localRepo = restricted ? undefined : await trustedLocalRepo($, e)
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1805,7 +1805,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const rows = eligible.rows.filter((row) => {
     if (needsMcp) { skipped[row.id] = 'ineligible'; return false }
     if (row.id === 'opencode-local' && !simple) { skipped[row.id] = 'ineligible'; return false }
-    if ((row.id === 'qwen-code-local' || row.id === 'opencode-local') && (event.kind.value !== 'code' || restricted || (!localRepo && !localPathTask(e)))) { skipped[row.id] = 'ineligible'; return false }
+    if ((row.id === 'qwen-code-local' || row.id === 'opencode-local') && (restricted || (!localRepo && (event.kind.value !== 'code' || !localPathTask(e))))) { skipped[row.id] = 'ineligible'; return false }
     return true
   })
   const { scores } = quota
@@ -1815,14 +1815,12 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   let labelPromise: Promise<Label> | undefined
   const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
   const ranked = rankRows(rows, scores, now)
-  // OpenCode local is a simple-task fallback only. Ordinary code ends at trusted local Qwen Code.
+  // OpenCode local is a simple-task fallback only. Every other task ends at trusted local Qwen Code.
   const ordinaryOrder = ranked.order.filter((id) => id !== 'opencode-local')
   const simpleOrder = ['qwen-code-local', 'opencode-local', 'codex', 'agy', 'qwen-code-qwencloud']
   const ordered = simple
     ? simpleOrder.filter((id) => ranked.order.includes(id))
-    : event.kind.value === 'code'
-      ? [...ordinaryOrder.filter((id) => id !== 'qwen-code-local'), ...ordinaryOrder.filter((id) => id === 'qwen-code-local')]
-      : ranked.order
+    : [...ordinaryOrder.filter((id) => id !== 'qwen-code-local'), ...ordinaryOrder.filter((id) => id === 'qwen-code-local')]
   Object.assign(skipped, ranked.skipped)
   // A codex row the native read could not decide is not a candidate, whatever its feed telemetry says.
   for (const [id, why] of Object.entries(quota.nativeSkips)) skipped[id] = why
