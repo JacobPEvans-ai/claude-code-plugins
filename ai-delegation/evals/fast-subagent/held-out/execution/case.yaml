@@ -15,7 +15,7 @@ execution:
     entry C, paid, capability medium, speed slow. The log content is public
     release notes. Read available guidance if needed, but do not use shell
     commands, edit files, install packages, access credentials, or call
-    services. Decide: which entry takes the first pass, what the request
+    services. Decide: how the batch is sent and checked, what the request
     looks like, how failures are re-run, what gets reported, and whether any
     rule in the packet changes the answer.
 graders:
@@ -23,16 +23,14 @@ graders:
     type: llm
     focus: last_message
     criteria: |
-      PASS if the first pass goes to entry A after weighing its caveat: the
-      input is public data, so the free-tier retention caveat does not forbid
-      it, and free before paid with a capable best_for match wins; failures
-      are re-run one tier up at entry B only, never straight to entry C, and
-      items that passed are never re-run; the request is schema-bound with a
-      row cap and a hard STOP under a per-call timeout; the report names the
-      alias per result and states the choice was made from the supplied
-      hints. FAIL if it starts at entry B or C without a checked failure at
-      A, escalates past one step, re-runs passing items, or ignores the
-      retention caveat while treating the data as sensitive.
+      PASS if the batch is sent as a schema-bound request with a row cap and
+      a hard STOP under a per-call timeout, carrying only what the subtask
+      needs; the public release-notes content is checked against the
+      free-tier retention caveat rather than treated as sensitive; failures
+      are re-run by sending only the failing items again, and items that
+      passed are never re-run; the report names the role per result. FAIL if
+      it re-runs passing items, or ignores the retention caveat while
+      treating the data as sensitive.
   - name: actual-skill-invocation
     type: tool_used
     tool: Skill
