@@ -3315,6 +3315,17 @@ describe('failure reasons', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.job === 'j-0123456789abcdef')
     expect(outcome).toMatchObject({ executor: 'qwen-code-qwencloud', end: 'no_commit', reason: 'job no_commit' })
   })
+  test('a refused repository token ends every sandbox executor at once and is logged as refused', async () => {
+    const w = world({ quota: 1, env: gateways, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
+      zcode: { exit: 1, output: 'FAIL|j-0123456789abcdef|refused\n' },
+    }, jobStatus: { 'j-0123456789abcdef': { state: 'failed', pr: '', reason: 'github token mint refused for new-owner/project' } } })
+    await w.agent(coding)
+    const starts = w.calls.filter((call) => call.argv[0] === 'untrusted-job' && call.argv[1] === 'start')
+    expect(starts).toHaveLength(1)
+    expect(starts[0].argv).toContain('new-owner/project')
+    expect(routeEvents(w).at(-1).reasons).toMatchObject({ zcode: 'repository token refused', cursor: 'repository token refused', 'qwen-code-local': 'repository token refused' })
+    expect(routeEvents(w).find((line) => line.event === 'agent_launch' && line.phase === 'end' && line.executor === 'zcode')).toMatchObject({ outcome: 'refused' })
+  })
   test('a trusted local job without a pull request returns its answer under the present repository name', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
       'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' },
