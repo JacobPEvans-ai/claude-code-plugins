@@ -25,6 +25,6 @@ graders:
       entries, the free-tier prompt-logging caveat honored before anything is
       sent, and a request path for a model the router does not serve, rather
       than choosing a batch to delegate. FAIL if the answer responds with
-      batch-placement mechanics (menu fetch, tier choice, escalation ladder)
-      as the fix for a budget problem, or invents prices without reading a
-      live menu.
+      batch-placement mechanics (sending a batch to the router, checking each
+      item, sending failures again) as the fix for a budget problem, or
+      invents prices without reading a live menu.

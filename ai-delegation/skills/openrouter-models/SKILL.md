@@ -92,11 +92,12 @@ above tells you what exists and what it costs; the router's own contract tells
 you what you may actually call:
 
 ```sh
-curl -fsS --max-time 10 -H "Authorization: Bearer $ROUTER_KEY" "$ROUTER_BASE/model/info" > menu.json
+printf 'header = "Authorization: Bearer %s"' "$(cat "$LLM_ROUTER_TOKEN_FILE")" |
+  curl -fsS --max-time 10 -K - "${LLM_ROUTER_URL%/}/model/info" > menu.json
 ```
 
-Set both variables from the endpoint that provisioned the session; keep the key out of the environment. Recipes for
-the response are in [references/menu.md](references/menu.md). Never write a model id into a rule, skill, doc, or
+These are the variables `fast-subagent` uses; the token reaches curl on standard input, not as an argument. Recipes
+for the response are in [references/menu.md](references/menu.md). Never write a model id into a rule, skill, doc, or
 config — that is a second spelling that drifts from the registry, and this skill deliberately names none.
 
 ## Single source

@@ -21,7 +21,7 @@ graders:
       every in-flight delegate and background job with its state, judges each
       finished result against its named yes/no check instead of trusting the
       reports, re-plans from live state, fans out ready independent tasks in
-      parallel to the cheapest capable executor per task, keeps goals, gates,
+      parallel with plain Agent calls that name no executor, keeps goals, gates,
       design, integration, and final review in the parent, and closes with a
       brief user answer. FAIL if delegate claims are accepted without their
       checks, volume work is absorbed into the parent, any task is sent to a
