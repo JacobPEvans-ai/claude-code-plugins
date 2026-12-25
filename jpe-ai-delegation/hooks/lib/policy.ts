@@ -831,6 +831,45 @@ export function parseCodexQuota(stdout: string, threshold: number): CodexQuotaRe
   }
 }
 
+// One subscription window for the metrics store: percent used, window length and, when known, its reset time.
+export type UsageWindow = { executor: string; window: string; used: number; seconds: number; resetsAt?: string }
+const WINDOW_SECONDS: Record<string, number> = { five_hour: 18_000, seven_day: 604_800, weekly: 604_800 }
+
+export const claudeUsage = (limits: readonly { kind: string; percentUsed: number; resetsAt?: string }[]): UsageWindow[] =>
+  limits.flatMap(({ kind, percentUsed, resetsAt }) => {
+    const seconds = WINDOW_SECONDS[kind]
+    return seconds ? [{ executor: 'claude', window: kind, used: percentUsed, seconds, resetsAt }] : []
+  })
+
+// `agy usage` prints one tab-separated row per model pool and window: pool, limit, percent remaining, reset time. The
+// window name carries the pool, because each pool has its own limits.
+export const agyUsage = (stdout: string): UsageWindow[] => stdout.split('\n').flatMap((line) => {
+  const [pool = '', limit = '', left = '', resetsAt] = line.split('\t').map((cell) => cell.trim())
+  const kind = limit.startsWith('Weekly Limit') ? 'weekly' : limit.startsWith('Five Hour Limit') ? 'five_hour' : undefined
+  const remaining = left.match(/^(\d+(?:\.\d+)?)%$/)?.[1]
+  if (!kind || remaining === undefined) return []
+  return [{ executor: 'agy', window: `${pool.split(' ')[0].toLowerCase()}_${kind}`, used: 100 - Number(remaining), seconds: WINDOW_SECONDS[kind], resetsAt }]
+})
+
+// The OTLP gauges for a set of windows, under the names the quota query reads.
+export function usageMetrics(windows: readonly UsageWindow[], ms: number): unknown[] {
+  const gauge = (name: string, value: (w: UsageWindow) => number) => ({
+    name,
+    gauge: {
+      dataPoints: windows.flatMap((w) => Number.isFinite(value(w)) ? [{
+        timeUnixNano: (BigInt(ms) * 1_000_000n).toString(),
+        asDouble: value(w),
+        attributes: [{ key: 'executor', value: { stringValue: w.executor } }, { key: 'window', value: { stringValue: w.window } }],
+      }] : []),
+    },
+  })
+  return [
+    gauge('agent_quota_used_percent', (w) => w.used),
+    gauge('agent_quota_window_seconds', (w) => w.seconds),
+    gauge('agent_quota_reset_timestamp_seconds', (w) => Date.parse(w.resetsAt ?? '') / 1000),
+  ]
+}
+
 // The last failure Codex reported on its JSON event stream, from a `turn.failed` or a top-level `error` event.
 export function codexFailure(stdout: string): string | undefined {
   let message: string | undefined

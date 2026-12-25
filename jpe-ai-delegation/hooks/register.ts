@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
-import { CODEX_SHIP_ENV_SCRUB, promptPaths, repositoryTag } from './lib/policy'
-import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, Verdict } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, agyUsage, claudeUsage, promptPaths, repositoryTag, usageMetrics } from './lib/policy'
+import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
 
@@ -25,6 +25,7 @@ const CODEX_QUOTA_TIMEOUT_MS = 15_000
 const CODEX_QUOTA_TTL_MS = 14_400_000
 const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
+const AGY_USAGE_KEY = 'agy-usage-at'
 // The detached background path waits at most this long for a cooling executor row before it gives up.
 const BACKGROUND_WAIT_MAX_MS = 2_700_000
 const QUOTA_TIMEOUT_MS = 3_000
@@ -1553,41 +1554,67 @@ function reportRouteTelemetryFailure($: Engine): void {
   }
 }
 
-// One OTLP log record carrying a decision-log line as its body, with the event name and a flat attribute map.
-async function exportTelemetry($: Engine, line: string, ts_ms: number | null, hook_version: string | null, eventName: string, attributes: Record<string, string | number | null | undefined>): Promise<void> {
+const collectorEndpoint = async ($: Engine): Promise<string | undefined> => (await $.env.get('OTEL_EXPORTER_OTLP_ENDPOINT'))?.trim().replace(/\/+$/, '')
+const TELEMETRY_RESOURCE = { attributes: [{ key: 'service.name', value: { stringValue: 'ai-delegation' } }] }
+
+async function postTelemetry($: Engine, signal: 'logs' | 'metrics', payload: () => unknown): Promise<void> {
   try {
     const outcome = await withTimeout($, (async () => {
-      const endpoint = (await $.env.get('OTEL_EXPORTER_OTLP_ENDPOINT'))?.trim().replace(/\/+$/, '')
+      const endpoint = await collectorEndpoint($)
       if (!endpoint) return 'unconfigured'
       const headers = routeTelemetryHeaders(await $.env.get('OTEL_EXPORTER_OTLP_HEADERS'))
-      const record = {
-        ...(ts_ms === null ? {} : { timeUnixNano: (BigInt(ts_ms) * 1_000_000n).toString() }),
-        severityText: 'INFO',
-        body: { stringValue: line },
-        attributes: [
-          { key: 'event.name', value: { stringValue: eventName } },
-          ...Object.entries(attributes).flatMap(([key, value]) => value === null || value === undefined ? [] : [{ key, value: typeof value === 'number' ? { intValue: String(value) } : { stringValue: value } }]),
-        ],
-      }
-      const payload = {
-        resourceLogs: [{
-          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'ai-delegation' } }] },
-          scopeLogs: [{
-            scope: { name: 'jpe-ai-delegation', version: hook_version },
-            logRecords: [record],
-          }],
-        }],
-      }
-      const response = await $.http.fetch(`${endpoint}/v1/logs`, {
+      const response = await $.http.fetch(`${endpoint}/v1/${signal}`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload()),
       })
       return response.ok ? 'sent' : 'refused'
     })(), LOG_TIMEOUT_MS)
     if (outcome === 'refused') reportRouteTelemetryFailure($)
   } catch {
     reportRouteTelemetryFailure($)
+  }
+}
+
+// One OTLP log record carrying a decision-log line as its body, with the event name and a flat attribute map.
+const exportTelemetry = ($: Engine, line: string, ts_ms: number | null, hook_version: string | null, eventName: string, attributes: Record<string, string | number | null | undefined>): Promise<void> =>
+  postTelemetry($, 'logs', () => ({
+    resourceLogs: [{
+      resource: TELEMETRY_RESOURCE,
+      scopeLogs: [{
+        scope: { name: 'jpe-ai-delegation', version: hook_version },
+        logRecords: [{
+          ...(ts_ms === null ? {} : { timeUnixNano: (BigInt(ts_ms) * 1_000_000n).toString() }),
+          severityText: 'INFO',
+          body: { stringValue: line },
+          attributes: [
+            { key: 'event.name', value: { stringValue: eventName } },
+            ...Object.entries(attributes).flatMap(([key, value]) => value === null || value === undefined ? [] : [{ key, value: typeof value === 'number' ? { intValue: String(value) } : { stringValue: value } }]),
+          ],
+        }],
+      }],
+    }],
+  }))
+
+// Percentages and reset times only: no login or account detail is read or sent.
+async function exportUsage($: Engine, windows: readonly UsageWindow[]): Promise<void> {
+  const now = await clockNow($)
+  if (now === null || !windows.length) return
+  await postTelemetry($, 'metrics', () => ({ resourceMetrics: [{ resource: TELEMETRY_RESOURCE, scopeMetrics: [{ scope: { name: 'jpe-ai-delegation' }, metrics: usageMetrics(windows, now) }] }] }))
+}
+
+// `agy usage` takes seconds, so sessions that start close together share one read.
+async function exportAgyUsage($: Engine): Promise<void> {
+  try {
+    const now = await clockNow($)
+    if (now === null || !(await collectorEndpoint($))) return
+    const last = await $.store.get(AGY_USAGE_KEY)
+    if (typeof last === 'number' && now >= last && now - last < QUOTA_REFRESH_MS) return
+    await $.store.set(AGY_USAGE_KEY, now)
+    const result = await withTimeout($, $.process.run(['agy', 'usage'], { timeoutMs: CODEX_QUOTA_TIMEOUT_MS, env: { PATH: await childPath($) } }), CODEX_QUOTA_TIMEOUT_MS)
+    if (result.exitCode === 0) await exportUsage($, agyUsage(result.stdout))
+  } catch {
+    // No agy, or no answer in time: the metrics store keeps the last reading.
   }
 }
 
@@ -2018,6 +2045,12 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     interactive = e.isInteractive === true
     void quotaRows($)
+    void exportAgyUsage($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('session.measure', ($, e, next) => {
+    if (e.changed.includes('rateLimits')) void exportUsage($, claudeUsage(e.rateLimits))
     return next(e)
   }).catch(($, e, next) => next(e))
 

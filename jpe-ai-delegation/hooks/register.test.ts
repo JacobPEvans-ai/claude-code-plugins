@@ -263,6 +263,7 @@ function world(w: World = {}) {
         if (argv[1] === 'qwen' || argv[1] === 'opencode' || (argv[1] !== undefined && w.localCliAvailable?.includes(argv[1]))) return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1] ?? '') ? 0 : 1 }
         return { ...RAN, exitCode: w.sandboxAvailable === false ? 1 : 0 }
       }
+      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: 'Gemini Models\tWeekly Limit Remaining\t79%\t2026-12-26T22:44:13Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n' }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
         clockNow += w.agyElapsedMs ?? 0
         const stdout = [
@@ -313,7 +314,7 @@ function world(w: World = {}) {
         return { ok: true, text: JSON.stringify(instantQuery([...series('codex', codex, at), ...(w.cursorWindows ? series('cursor', w.cursorWindows, at) : [])])) }
       }
       fetches.push({ url, body: init.body })
-      if (url.endsWith('/v1/logs')) {
+      if (/\/v1\/(logs|metrics)$/.test(url)) {
         if (w.collectorThrows) throw new Error('collector request failed')
         if (w.collectorTimeout) {
           Promise.resolve().then(() => timeoutCallbacks.get(5_000)?.())
@@ -4006,6 +4007,43 @@ describe('route telemetry collector', () => {
     const record = JSON.parse(collectorFetches(w)[0].body!).resourceLogs[0].scopeLogs[0].logRecords[0]
     expect(routeEvents(w).at(-1)).toMatchObject({ ts_ms: null })
     expect(record).not.toHaveProperty('timeUnixNano')
+  })
+})
+
+describe('subscription usage', () => {
+  const env = { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://collector.example.test:4318' }
+  const points = (w: ReturnType<typeof world>) => w.allFetches.filter((fetch) => fetch.url.endsWith('/v1/metrics'))
+    .flatMap((fetch) => JSON.parse(fetch.body!).resourceMetrics[0].scopeMetrics[0].metrics as { name: string; gauge: { dataPoints: { asDouble: number; attributes: { value: { stringValue: string } }[] }[] } }[])
+    .flatMap((metric) => metric.gauge.dataPoints.map((p) => [metric.name.replace('agent_quota_', ''), ...p.attributes.map((a) => a.value.stringValue), p.asDouble].join(' ')))
+  const start = { cwd: '/workspace', isInteractive: true }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  test('a moved rate limit posts Claude windows, and any other measurement posts nothing', async () => {
+    const w = world({ env })
+    const rateLimits = [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-26T00:00:00Z' }, { kind: 'spend_limit', percentUsed: 4 }]
+    await w.invoke('session.measure', { changed: ['context'], rateLimits })
+    await settle()
+    expect(points(w)).toEqual([])
+    await w.invoke('session.measure', { changed: ['rateLimits'], rateLimits })
+    await settle()
+    expect(points(w)).toEqual(['used_percent claude five_hour 23.5', 'window_seconds claude five_hour 18000', 'reset_timestamp_seconds claude five_hour 1798243200'])
+  })
+
+  test('sessions that start close together share one agy reading, and none is taken without a collector', async () => {
+    const w = world({ env })
+    await w.invoke('session.start', start)
+    await settle()
+    await w.invoke('session.start', start)
+    await settle()
+    expect(points(w)).toEqual([
+      'used_percent agy gemini_weekly 21', 'used_percent agy claude_five_hour 0',
+      'window_seconds agy gemini_weekly 604800', 'window_seconds agy claude_five_hour 18000',
+      'reset_timestamp_seconds agy gemini_weekly 1798325053',
+    ])
+    const unconfigured = world()
+    await unconfigured.invoke('session.start', start)
+    await settle()
+    expect(unconfigured.calls.filter((call) => call.argv[0] === 'agy')).toEqual([])
   })
 })
 
