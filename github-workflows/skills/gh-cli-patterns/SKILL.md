@@ -323,7 +323,7 @@ EOF
 )"
 ```
 
-Same pattern for `gh pr create`, `gh pr comment`, `gh issue comment`. Never use `--body-file`.
+Same pattern for `gh pr create` and `gh issue comment`. Never use `--body-file`.
 
 ## Related Skills
 

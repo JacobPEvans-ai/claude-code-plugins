@@ -15,7 +15,7 @@ flowchart TD
     PT_EDIT -->|"matcher: Edit, Write, NotebookEdit"| MBG["main-branch-guard.py\n(PreToolUse)"]
 
     PG --> PG_CLASSIFY{"Classify\ncommand"}
-    PG_CLASSIFY -->|"force-push to main\nhook bypass --no-verify\nmerge on main\nhard reset\nbranch -D on main\ngh pr comment"| PG_BLOCK["permissionDecision: deny\n(BLOCKED)"]
+    PG_CLASSIFY -->|"force push, bulk push\nhook or signing bypass\nadd, commit, push on main\ngh pr comment\nruleset change"| PG_BLOCK["permissionDecision: deny\n(BLOCKED)"]
     PG_CLASSIFY -->|"Everything else"| PG_ALLOW["exit 0 / no decision\n(allowed)"]
 
     MBG --> MBG_CHECK{"On main\nbranch?"}

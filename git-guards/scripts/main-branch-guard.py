@@ -26,6 +26,11 @@ def deny(reason: str) -> None:
     sys.exit(0)
 
 
+def nearest_folder(file_path: str) -> Path:
+    """Nearest folder above the file that exists: a new file may bring its folder with it."""
+    return next(p for p in Path(file_path).absolute().parents if p.is_dir())
+
+
 def is_in_git_worktree(file_path: str) -> bool:
     """Check if the file's directory is inside a git work tree.
 
@@ -34,12 +39,10 @@ def is_in_git_worktree(file_path: str) -> bool:
     0 — so we must inspect the output, not just the exit code. Returns False
     for bare-repo siblings, scratch dirs, and any path outside a work tree.
     """
-    path = Path(file_path)
-    file_dir = str(path.parent)
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
-            cwd=file_dir,
+            cwd=nearest_folder(file_path),
             capture_output=True,
             text=True,
         )
@@ -51,12 +54,10 @@ def is_in_git_worktree(file_path: str) -> bool:
 
 def get_current_branch(file_path: str) -> str:
     """Get the current git branch from the file's directory."""
-    path = Path(file_path)
-    file_dir = str(path.parent)
     try:
         result = subprocess.run(
             ["git", "branch", "--show-current"],
-            cwd=file_dir,
+            cwd=nearest_folder(file_path),
             capture_output=True,
             text=True,
         )
@@ -68,17 +69,15 @@ def get_current_branch(file_path: str) -> str:
 
 
 def is_gitignored(file_path: str) -> bool:
-    """Run `git check-ignore` from the file's directory.
+    """Run `git check-ignore` from the nearest folder that exists.
 
-    Pass only the basename and set cwd to the parent so the lookup is correct
-    regardless of whether the input was absolute or relative. Exit 0 = ignored;
-    anything else (1, 128, OSError) is treated as not ignored.
+    Exit 0 = ignored; anything else (1, 128, OSError) is treated as not ignored.
     """
-    path = Path(file_path)
     try:
+        folder = nearest_folder(file_path)
         result = subprocess.run(
-            ["git", "check-ignore", "-q", "--", path.name],
-            cwd=str(path.parent),
+            ["git", "check-ignore", "-q", "--", Path(file_path).absolute().relative_to(folder)],
+            cwd=folder,
             capture_output=True,
         )
         return result.returncode == 0

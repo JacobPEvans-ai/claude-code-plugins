@@ -43,6 +43,9 @@ all_pass = True
 all_pass &= check("gh pr comment deny", "gh pr comment 42 --body 'looks good'", "deny")
 # gh pr comment with --body flag variant
 all_pass &= check("gh pr comment -b flag", "gh pr comment 42 -b 'feedback here'", "deny")
+# The repository option may stand between the words
+all_pass &= check("gh pr -R comment", "gh pr -R owner/repo comment 42 -b x", "deny")
+all_pass &= check("gh pr -R view", "gh pr -R owner/repo view 42", "silent_allow")
 
 # NO DECISION: gh commands without a deny rule
 all_pass &= check("gh repo delete silent", "gh repo delete owner/repo", "silent_allow")
@@ -65,6 +68,7 @@ all_pass &= check("gh api rulesets deny", "gh api repos/owner/repo/rulesets -X P
 all_pass &= check("gh api protection deny", "gh api repos/owner/repo/branches/main/protection -X PUT", "deny")
 all_pass &= check("gh api delete ruleset deny", "gh api repos/owner/repo/rulesets/123 --method DELETE", "deny")
 all_pass &= check("gh api protection PATCH deny", "gh api -X PATCH repos/owner/repo/branches/main/protection", "deny")
+all_pass &= check("gh api method without a space deny", "gh api -XDELETE repos/owner/repo/rulesets/123", "deny")
 
 # Safe gh api calls must NOT be blocked (no protection/ruleset endpoints)
 all_pass &= check("gh api safe endpoint", "gh api repos/owner/repo/pulls", "silent_allow")

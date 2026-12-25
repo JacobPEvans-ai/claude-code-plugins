@@ -6,6 +6,7 @@ Exit 0 with JSON output for a deny; no output means no decision.
 Most Bash commands are not git/gh - early exit is critical for performance.
 """
 
+import itertools
 import json
 import os
 import re
@@ -31,7 +32,8 @@ DENY_GIT_ONLY = [
     # Only block explicit value-disabling forms; allow `--get`, `--unset`, and `commit.gpgsign true`.
     (r"^config\s+(?!.*--(?:get|list|unset))(?:\S+\s+)*\b(?:commit|tag)\.gpgsign\s+(?:false|0|off|no)\b", "disables commit/tag signing"),
     (r"^config\s+--unset\s+(?:commit|tag)\.gpgsign\b", "unsetting reverts signing to default-off"),
-    (r"^push\s+.*(--force|--force-with-lease|-f)\b", "force-pushes overwrite remote history"),
+    # A leading "+" on a refspec forces that ref; `-uf` holds the short flag; git accepts `--forc`.
+    (r"^push\b.*\s'?(?:--forc|-\w*f|\+)", "force-pushes overwrite remote history"),
     # Bulk-ref pushes publish every local ref, including local-only bookkeeping
     # refs (agent session bookkeeping branches, scratch branches).
     # git accepts unambiguous long-option prefixes, so match by minimal unique
@@ -72,19 +74,16 @@ DENY_GIT_GUIDANCE = {
     "defines an alias that bulk-pushes local refs": "Define the alias to push only the intended branch, such as `git push origin <branch>`.",
 }
 
+COMMENT_GUIDANCE = (
+    "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead:\n"
+    "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
+    "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md\n"
+    "An answer to a review body or a request to a bot has no thread. Post it with "
+    "`gh api repos/<owner>/<repo>/issues/<number>/comments -f body=...`."
+)
+
 DENY_GH = [
-    ("pr comment", (
-        "gh pr comment creates top-level issue comments that cannot be resolved or tracked.\n"
-        "\n"
-        "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead.\n"
-        "\n"
-        "Use the documented thread workflows for creating review comments, replying, and resolving threads:\n"
-        "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-        "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md\n"
-        "\n"
-        "These workflows create resolvable, line-specific review threads — the only acceptable way to post review\n"
-        "feedback on PRs."
-    )),
+    ("pr comment", f"gh pr comment creates top-level issue comments that cannot be resolved or tracked. {COMMENT_GUIDANCE}"),
 ]
 
 # Regex patterns checked ONLY for gh commands - catches flag-based bypasses
@@ -95,7 +94,7 @@ DENY_GH = [
 BLOCKED_ON_MAIN = {"add", "commit", "push"}
 
 DENY_GH_REGEX = [
-    (r"api\b(?=.*(?:-X|--method)\s+(?:PUT|PATCH|DELETE))(?=.*\b(?:rulesets|branches/[^/]+/protection)\b)",
+    (r"api\b(?=.*(?:-X\s*|--method[\s=])(?:PUT|PATCH|DELETE))(?=.*\b(?:rulesets|branches/[^/]+/protection)\b)",
      "modifies repository branch protection or rulesets directly",
      "Manage branch protections through the GitHub web interface instead."),
     # REST equivalent of the DENY_GH "pr comment" block: POSTing to an issue's
@@ -103,72 +102,83 @@ DENY_GH_REGEX = [
     # Requires the POST method (a GET listing comments stays allowed) and the
     # issues/{n}/comments shape specifically, so pulls/{n}/comments and
     # pulls/comments/{id} (the sanctioned review-thread endpoints) are unaffected.
-    (r"api\b(?=.*(?:-X\s+|--method[\s=])POST\b)(?=.*\brepos/[^\s/]+/[^\s/]+/issues/\d+/comments\b)",
+    (r"api\b(?=.*(?:-X\s*|--method[\s=])POST\b)(?=.*\brepos/[^\s/]+/[^\s/]+/issues/\d+/comments\b)",
      "creates a top-level issue/PR comment that cannot be resolved or tracked",
-     (
-         "For code review feedback, you MUST use review threads (line-specific, resolvable comments) instead.\n"
-         "Use the documented thread workflows for creating review comments, replying, and resolving threads:\n"
-         "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-         "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
-     )),
+     COMMENT_GUIDANCE),
 ]
 
-# Shell tokens that separate independently-executed commands.
-# Backtick is included because `cmd` substitution runs cmd as its own command;
-# shlex's default punctuation set omits it, which left it as a bypass.
-_SEPARATORS = {"&&", "||", "|", "|&", ";", ";;", "&", "(", ")", "{", "}", "`", "\n"}
+# Shell operators that end a command. shlex joins neighbours into one token, such as "&&\n" or "\n\n".
+# Backtick is included because `cmd` substitution runs cmd as its own command.
+_SEPARATOR = re.compile(r"[();|&`\n]+|[<>]\(|[{}]")
 
-# shlex's default punctuation set is "();<>|&" — backtick added, same reason.
+# shlex's default punctuation set is "();<>|&": backtick and newline also end a word.
 _PUNCTUATION = "();<>|&`\n"
 
-# Wrappers whose -c argument is itself a command to inspect.
-_SHELL_RUNNERS = {"bash", "sh", "zsh", "dash", "ksh"}
+# Group 1 is text the shell drops: a comment, and the backslash that joins a line with the next one.
+# Quoted text matches first, so a "#" inside it stays.
+_DROPPED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|(\\\n|(?<![^\s;|&()])#[^\n]*)|\\.""", re.DOTALL)
+
+# Programs to inspect, by name or by path. A shell runs the argument of `-c` and a here-document.
+_SHELL = r"(?:\S*/bin/)?(?:bash|sh|zsh|dash|ksh)"
+_PROGRAM = re.compile(_SHELL + r"|(?:\S*/bin/)?(?:git|gh|rm|chmod|pre-commit)")
+_SHELL_HEREDOC = re.compile(rf"(?:^|[\s;|&(]){_SHELL}(?:\s+-\w+)*\s*<<")
+
+# Global git options that take the next word as their value.
+_GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}
 
 
 def _split_segments(command: str, depth: int = 0) -> list:
-    """Split a shell command into independently-executed command segments.
+    """Return the word list of each command that a shell line runs, and ["("] and [")"] around a subshell.
 
-    Without this, `cd /repo && git push --all` bypasses every git rule here,
-    because the guard's git/gh detection only looked at the start of the whole
-    command string.
-
-    Quoted content survives as a single token and is re-quoted on rejoin, so a
-    commit message mentioning a blocked command stays inert. On malformed shell
-    input shlex raises ValueError; falling back to the whole command preserves
-    the previous behaviour rather than failing open on a parse error.
+    Quoted content survives as a single word, so a commit message mentioning a
+    blocked command stays inert. On malformed shell input shlex raises
+    ValueError; words then end at spaces and operators, quoted or not.
     """
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=_PUNCTUATION)
+        lexer = shlex.shlex(
+            _DROPPED.sub(lambda m: "" if m.group(1) else m.group(), command),
+            posix=True, punctuation_chars=_PUNCTUATION,
+        )
         lexer.whitespace_split = True
         lexer.whitespace = " \t\r"
+        lexer.commenters = ""
         tokens = list(lexer)
     except ValueError:
-        return [command]
+        tokens = re.findall(r"[();|&`\n]+|[^\s();|&`]+", command)
 
-    segments, current = [], []
+    segments, current, backtick = [], [], itertools.cycle("()")
     for tok in tokens:
-        if tok in _SEPARATORS:
-            if current:
-                segments.append(current)
-                current = []
+        if _SEPARATOR.fullmatch(tok):
+            segments.append(current)
+            # "(" and ")" are segments too: they limit a `cd`. Backticks open and close in turn.
+            segments.extend([next(backtick) if char == "`" else char] for char in tok if char in "()`")
+            current = []
         else:
             current.append(tok)
-    if current:
-        segments.append(current)
+    segments.append(current)
 
     out = []
     for seg in segments:
+        for word in seg:
+            # A quoted `$(...)` runs its text, which holds the ")".
+            if "$(" in word and depth < 3:
+                out += [["("], *_split_segments(_strip_heredoc_bodies(word.split("$(", 1)[1]), depth + 1)]
         seg = _strip_env_prefix(seg)
         if not seg:
             continue
-        # Recurse into `bash -c '<command>'` style wrappers.
-        if depth < 3 and seg[0].rsplit("/", 1)[-1] in _SHELL_RUNNERS:
-            for i, tok in enumerate(seg[1:-1], start=1):
-                if tok == "-c":
-                    out.extend(_split_segments(seg[i + 1], depth + 1))
-                    break
-        out.append(" ".join(shlex.quote(t) for t in seg))
-    return out or [command]
+        out.append(seg)
+        # Another command can start the program, such as `env`, `then`, `xargs` or `timeout 60`.
+        start = next((i for i, word in enumerate(seg) if _PROGRAM.fullmatch(word)), None)
+        if start is None:
+            continue
+        name, args = os.path.basename(seg[start]), seg[start + 1:]
+        if not re.fullmatch(_SHELL, name):
+            if name != seg[0]:
+                out.append([name, *args])
+        elif depth < 3:
+            script = next((arg for flag, arg in zip(args, args[1:]) if re.fullmatch(r"-\w*c", flag)), "")
+            out += [["("], *_split_segments(script, depth + 1), [")"]]
+    return out
 
 
 def _strip_env_prefix(tokens: list) -> list:
@@ -236,21 +246,14 @@ def _strip_heredoc_bodies(command: str) -> str:
 
         kept_lines.append(line)
         marker = _heredoc_delimiter(line)
-        if marker:
+        if marker and not _SHELL_HEREDOC.search(line):
             delimiter, strip_tabs = marker
     return "".join(kept_lines)
 
 
-def _deny_always_reason(command: str):
-    try:
-        tokens = _strip_env_prefix(shlex.split(command))
-    except ValueError:
-        return None
-    if not tokens:
-        return None
-
-    executable = os.path.basename(tokens[0])
-    arguments = tokens[1:]
+def _deny_always_reason(words: list):
+    executable = os.path.basename(words[0])
+    arguments = words[1:]
     touches_git_hooks = any(".git/hooks" in arg for arg in arguments)
 
     if executable == "pre-commit" and arguments[:1] == ["uninstall"]:
@@ -367,9 +370,7 @@ def check_graphql_comment(command: str) -> None:
     if re.search(r"\baddComment\s*\(\s*input\s*:", command):
         deny(
             "This command creates a top-level issue/PR comment via the GraphQL API that cannot be "
-            "resolved or tracked. For code review feedback, you MUST use review threads instead:\n"
-            "  - github-workflows/skills/resolve-pr-threads/graphql-queries.md\n"
-            "  - github-workflows/skills/resolve-pr-threads/rest-api-patterns.md"
+            f"resolved or tracked. {COMMENT_GUIDANCE}"
         )
 
 
@@ -398,57 +399,57 @@ def main():
     # Every git/gh rule below is evaluated per command segment, so a git command
     # chained after another (`cd /repo && git push --all`) is still inspected.
     # Any check that fires exits the process, so the first hit wins.
+    previous, outer = hook_cwd, []
     for segment in segments:
+        if segment == ["("]:
+            outer.append(hook_cwd)
+        elif segment == [")"] and outer:
+            hook_cwd = outer.pop()
+        elif segment[0] == "cd":
+            target = next((word for word in segment[1:] if not word.startswith("-")), "")
+            folder = previous if "-" in segment else _resolve_effective_dir(target, hook_cwd)
+            # A folder that is not known here, such as "$dir" or a new worktree, changes nothing.
+            if os.path.isdir(folder):
+                previous, hook_cwd = hook_cwd, folder
         _check_segment(segment, raw_command, hook_cwd)
 
     # Allow by default (exit 0, no output)
     sys.exit(0)
 
 
-def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
+def _check_segment(words: list, raw_command: str, hook_cwd: str) -> None:
     """Run the git/gh rules against one command segment.
 
-    `command` is the segment; `raw_command` is the untouched original, used for
+    `words` is the segment; `raw_command` is the untouched original, used for
     the check that also reads heredoc bodies.
     """
-    target_dir = ""
-
     # EARLY EXIT: Most commands are not git/gh
-    is_git = command.startswith("git ") or command == "git"
-    is_gh = command.startswith("gh ") or command == "gh"
+    is_git = words[0] == "git"
+    is_gh = words[0] == "gh"
     if not is_git and not is_gh:
         return
 
-    # Extract subcommand (handle -C <path>, -c <key=value>) + collect git config options
+    target_dir = ""
+    git_config_opts = []
+    sub_tokens = words[1:]
     if is_git:
-        rest = command[4:] if command.startswith("git ") else ""
-        git_config_opts = []
-        # Strip git global options to find actual subcommand
-        while rest:
-            # -C <path>
-            m = re.match(r'^-C\s+("[^"]+"|\'[^\']+\'|\S+)\s*(.*)', rest)
-            if m:
-                target_dir = m.group(1).strip("'\"")
-                rest = m.group(2).strip()
-                continue
-            # -c <key=value>
-            m = re.match(r'^-c\s+("[^"]+"|\'[^\']+\'|\S+)\s*(.*)', rest)
-            if m:
-                git_config_opts.append(m.group(1).strip("'\""))
-                rest = m.group(2).strip()
-                continue
-            # Boolean global options take no argument (different parse from -C/-c)
-            m = re.match(r'^(-p|-P|--paginate|--no-pager|--no-replace-objects|--bare)\s*(.*)', rest)
-            if m:
-                rest = m.group(2).strip()
-                continue
-            break
-        subcommand = rest
-    else:
-        git_config_opts = []
-        subcommand = command[3:] if command.startswith("gh ") else ""
-
-    sub_tokens = subcommand.split()
+        # Strip git global options to find the actual subcommand
+        while sub_tokens and sub_tokens[0].startswith("-"):
+            option = sub_tokens.pop(0)
+            if option in _GIT_VALUE_OPTIONS and sub_tokens:
+                value = sub_tokens.pop(0)
+                if option == "-C":
+                    target_dir = value
+                elif option == "-c":
+                    git_config_opts.append(value)
+        verb = sub_tokens[0] if sub_tokens else ""
+        if verb == "clone":
+            # `git clone -c key=value` writes the setting into the new repository.
+            git_config_opts += [value for flag, value in zip(sub_tokens, sub_tokens[1:]) if flag == "-c"]
+        elif verb in ("commit", "merge", "tag"):
+            # A word with a space or a line break in it is the message or another value, never a flag.
+            sub_tokens = [word for word in sub_tokens if not re.search(r"\s", word)]
+    subcommand = " ".join(shlex.quote(word) for word in sub_tokens)
 
     # Check git-specific DENY patterns against extracted subcommand (after early
     # exit to avoid false positives from matching substrings in non-git commands)
@@ -465,28 +466,6 @@ def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
             # Only deny explicit false values; allow `=true` and missing-value (which means true).
             if re.match(r"^(?:commit|tag)\.gpgsign\s*=\s*(?:false|0|off|no)\b", opt, re.IGNORECASE):
                 deny("This command disables commit/tag signing. Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.")
-        # Fallback: detect -c core.hooksPath remaining in the subcommand when the
-        # extraction loop broke early on an unrecognised git global option.
-        # Successfully parsed -c opts are stripped from subcommand, so this
-        # only fires for opts the loop didn't reach.
-        # Use shlex tokenisation to avoid false positives from commit messages
-        # that contain the literal substring (e.g. -m "... -c core.hooksPath ...").
-        # On ValueError (malformed shell input such as unclosed quotes), treat as
-        # non-matching: malformed input cannot be a valid -c core.hooksPath bypass,
-        # and falling back to .split() would reintroduce the false-positive this
-        # check was added to prevent.
-        try:
-            subcmd_tokens = shlex.split(subcommand)
-        except ValueError:
-            subcmd_tokens = []
-        for i, tok in enumerate(subcmd_tokens):
-            if tok == "-c" and i + 1 < len(subcmd_tokens):
-                config_token = subcmd_tokens[i + 1]
-                if re.match(r"^core\.hooksPath(=|$)", config_token, re.IGNORECASE):
-                    deny("This command bypasses configured hooks. Restore the repository hook path with `git config --unset core.hooksPath`.")
-                if re.match(r"^(?:commit|tag)\.gpgsign\s*=\s*(?:false|0|off|no)\b", config_token, re.IGNORECASE):
-                    deny("This command disables commit/tag signing. Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.")
-
         if sub_tokens and sub_tokens[0] in BLOCKED_ON_MAIN and _is_on_main_branch(_resolve_effective_dir(target_dir, hook_cwd)):
             deny(
                 f"'git {sub_tokens[0]}' is not allowed on the main branch. "
@@ -495,9 +474,11 @@ def _check_segment(command: str, raw_command: str, hook_cwd: str) -> None:
 
     # Check DENY_GH patterns (token prefix match on gh subcommand)
     if is_gh:
+        # `-R owner/repo` may stand before or between the words that name the command.
+        named = re.sub(r"(?:^| )(?:-R|--repo)[ =]?\S+", "", subcommand).split()
         for pattern, reason in DENY_GH:
             tokens = pattern.split()
-            if tokens and sub_tokens[:len(tokens)] == tokens:
+            if tokens and named[:len(tokens)] == tokens:
                 deny(reason)
 
     # Check gh-specific regex DENY patterns (flag-based bypasses)

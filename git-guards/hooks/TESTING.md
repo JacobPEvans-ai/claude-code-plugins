@@ -2,16 +2,15 @@
 
 ## Mentioning a blocked command in commit text
 
-`git-permission-guard.py` splits a command into segments and checks each one,
-so a blocked command reached through `&&`, `;`, `|`, `` ` ``, `$(...)` or
-`bash -c` is caught. Quoted text is not: `git commit -m 'git push --all'`
-stays allowed because the message is one token.
+`git-permission-guard.py` checks each command of a line: after an operator, on
+a new line, in `$(...)`, in `bash -c '...'`, or behind a program that starts
+it, such as `timeout 60`. It follows `cd` to know the branch; a `cd` in a
+subshell ends with the subshell.
 
-A **bare heredoc body is raw text, not a token** — prose inside
-`git commit -F - <<'EOF' … EOF` that begins a line with a blocked command is
-read as its own segment and denied. Fails closed, which is the right
-direction, but when writing docs about a blocked command, put the mention in
-quotes or indent it rather than starting a heredoc line with it.
+Quoted text, comments and heredoc bodies are not commands, so
+`git commit -m 'git push --all'` stays allowed. Unquoted words are read as a
+command: `echo git push --all` is denied. Three exceptions are checked: a quoted
+`$(...)`, a heredoc body that a shell runs, and one for `gh api graphql`.
 
 ## Branch Isolation in Guard Tests
 

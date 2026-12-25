@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Tests for shlex ValueError handling in git-permission-guard.py.
 
-Specifically covers the path introduced in the fix for false positives:
-when shlex.split() raises ValueError on malformed shell input (e.g. unclosed
-quotes), the guard treats the subcommand as non-matching (safe fail) rather
-than falling back to str.split(), which would reintroduce false-positive denies.
+When shlex raises ValueError on malformed shell input, such as an unclosed
+quote, the guard splits the text at spaces and operators and checks each command.
 """
 
 import json
@@ -51,13 +49,10 @@ def check(label: str, cmd: str, expected_decision: str) -> bool:
 
 all_pass = True
 
-# --no-pager is now stripped by the extraction loop before -c is processed.
-# The loop extracts -c core.hooksPath=/dev/null directly -> deny fires via the
-# direct git_config_opts path even though the trailing commit message is
-# malformed (unclosed quote). The shlex ValueError path is irrelevant here.
+# The rules still apply to every command of the text.
 all_pass &= check(
-    "--no-pager stripped; -c core.hooksPath extracted directly -> deny (shlex path irrelevant)",
-    'git --no-pager -c core.hooksPath=/dev/null commit -m "unclosed',
+    "ValueError: second command of the text",
+    'git status; git --no-pager -c core.hooksPath=/dev/null commit -m "unclosed',
     "deny",
 )
 
