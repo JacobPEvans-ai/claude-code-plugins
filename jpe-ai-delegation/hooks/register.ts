@@ -1197,7 +1197,7 @@ async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promi
     const root = tagged ? undefined : await repositoryRoot($, e)
     const repo = tagged ?? (root ? await inferredRepository($, root) : undefined)
     if (!repo) return undefined
-    return await repositoryVisibility($, repo) === 'public' ? repo : undefined
+    return await repositoryVisibility($, repo) === 'public' ? await currentRepository($, repo) : undefined
   } catch {
     await logDecision($, 'public repository could not be verified')
     return undefined
@@ -1433,7 +1433,7 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
         await logDecision($, `route: coding -> ${name}`)
         return { accepted, record, state, ok: true, result: routedResult(e, `ai-delegation-${tool}`, state.output!, `[routed: ${name}; job ${record!.job} opened no pull request]`, state.duration_ms ?? 0) }
       }
-      if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: boundedReason(`job ${state.end}`) }
+      if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: state.token_refused ? 'repository token refused' : boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
       if (record && !state) return { accepted, record, running: true, result: failure(e, `${tool} job ${record.job} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${record.job}`) }
       pullUrl = state?.pr
@@ -1818,8 +1818,15 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const tools = await sandboxTools($)
   // One pass over the ranked rows: the first answer wins, and every fall-through is recorded on the route event.
   const runRows = async (): Promise<unknown | undefined> => {
+    let tokenRefused = false
     for (const executor of ordered.filter((id) => quota.nativeSkips[id] === undefined)) {
       const row = rows.find((r) => r.id === executor)!
+      // The next sandbox would ask for the token this repository was just refused; the Mac placement needs none.
+      if (tokenRefused && row.transport === 'sandbox' && (row.trust === 'sandbox-public' || localRepo)) {
+        skipped[executor] = 'failed'
+        event.reasons[executor] = 'repository token refused'
+        continue
+      }
       if (row.transport === 'codex' || row.transport === 'agy') {
         const attemptNow = await clockNow($)
         if (attemptNow !== null && recentAttemptFailures(attemptHistory(await decisionLogLines($), attemptNow), executor, attemptNow)) {
@@ -1870,6 +1877,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
           const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, localRepo!, row.tool!, executor, { trusted: true, until }))
           if (run.record) event.jobs.push(run.record)
           if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
+          tokenRefused ||= run.state?.token_refused === true
           if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
           reason = run.reason
           cancelled = run.state?.end === 'cancelled'
@@ -1901,6 +1909,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model, until }))
         if (run.record) event.jobs.push(run.record)
         if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
+        tokenRefused ||= run.state?.token_refused === true
         if (!run.result) skipped[executor] = run.state || run.refused ? 'failed' : 'not_installed'
         reason = run.reason
         cancelled = run.state?.end === 'cancelled'

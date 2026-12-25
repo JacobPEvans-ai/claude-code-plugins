@@ -446,23 +446,28 @@ export function mergeExecutorRows(base: readonly ExecutorRow[], override: unknow
 
 export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed' | 'failed' | 'recent_failures' | 'budget_unknown' | 'budget_spent' | 'quota_unknown'
 
-// How a sandbox job ended, from the dispatcher's `status`: a failed quota reason maps to `rate_limited`; otherwise an
+// How a sandbox job ended, from the dispatcher's `status`: a failed quota reason maps to `rate_limited`, a
+// refused repository token to `refused`; otherwise an
 // `end` in JOB_ENDS decides, or `state` maps to an end: `succeeded` with a non-empty `pr` is `pr_opened`, with an empty
 // one `answered` for a trusted-local job that has output, otherwise `no_commit`; `failed` and `timeout` map to themselves; `cancelled` and `cancelling` map to `cancelled`; `running`
 // and anything else are no end yet. `duration` (whole seconds the job ran) only dates the end.
 export const JOB_ENDS = ['pr_opened', 'answered', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
-export type JobState = { end: JobEnd; duration_ms?: number; pr?: string; output?: string }
+export type JobState = { end: JobEnd; duration_ms?: number; pr?: string; output?: string; token_refused?: true }
+// The dispatcher got no GitHub token for the repository; every sandbox executor asks for the same one.
+const TOKEN_REFUSED_REASON = /\btoken mint refused\b/i
 const QUOTA_EXHAUSTED_REASON = /insufficient[_ -]quota|\b(?:usage|quota|credits?|budget)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|reached|out of)\b|\bout of (?:usage|quota|credits?|budget)\b|\bhit your (?:usage|rate) limit\b/i
 export function jobState(status: unknown): JobState | undefined {
   const { end, state, pr, duration, reason, trust_profile, output } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown; reason?: unknown; trust_profile?: unknown; output?: unknown }
   const answer = trust_profile === 'trusted-local' && typeof output === 'string' ? output.trim() : ''
   const quotaExhausted = typeof reason === 'string' && QUOTA_EXHAUSTED_REASON.test(reason)
+  const tokenRefused = typeof reason === 'string' && TOKEN_REFUSED_REASON.test(reason)
+  const failed: JobEnd = quotaExhausted ? 'rate_limited' : tokenRefused ? 'refused' : 'failed'
   let ended: JobEnd | undefined
-  if (end === 'failed' && quotaExhausted) ended = 'rate_limited'
+  if (end === 'failed') ended = failed
   else if ((JOB_ENDS as readonly unknown[]).includes(end)) ended = end as JobEnd
   else if (state === 'succeeded') ended = typeof pr === 'string' && pr !== '' ? 'pr_opened' : answer ? 'answered' : 'no_commit'
-  else if (state === 'failed') ended = quotaExhausted ? 'rate_limited' : state
+  else if (state === 'failed') ended = failed
   else if (state === 'timeout') ended = state
   else if (state === 'cancelled' || state === 'cancelling') ended = 'cancelled'
   if (ended === undefined) return undefined
@@ -471,6 +476,7 @@ export function jobState(status: unknown): JobState | undefined {
     ...(typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { duration_ms: duration * 1000 } : {}),
     ...(ended === 'pr_opened' && typeof pr === 'string' && pr !== '' ? { pr } : {}),
     ...(ended === 'answered' ? { output: answer } : {}),
+    ...(ended === 'refused' && tokenRefused ? { token_refused: true as const } : {}),
   }
 }
 // `started_ms` is the hook's clock just before `untrusted-job start`, so it is at or before the job's real start.
