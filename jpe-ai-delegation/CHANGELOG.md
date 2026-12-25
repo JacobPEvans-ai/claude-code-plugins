@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.55.0...jpe-ai-delegation-v1.55.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** shorten the delegation-ladder skill ([#1142](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1142)) ([9b8d270](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9b8d270eb80dd3d4b5a6a883edefefd63cb999c0))
+
 ## [1.55.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.54.0...jpe-ai-delegation-v1.55.0) (2026-12-25)
 
 
