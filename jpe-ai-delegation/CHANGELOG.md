@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.3...jpe-ai-delegation-v1.52.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** answer text work on small or medium and record each attempt ([#1130](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1130)) ([2d9a1ac](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/2d9a1ac18a217099ac5bb063fa37af20f7f753c3))
+
 ## [1.52.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.2...jpe-ai-delegation-v1.52.3) (2026-12-25)
 
 
