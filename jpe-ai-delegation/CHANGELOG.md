@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.53.2...jpe-ai-delegation-v1.54.0) (2026-12-25)
+
+
+### Features
+
+* **ai-delegation:** shorten orchestrator mode and fold local-subagents ([#1138](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1138)) ([f7ef9a5](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f7ef9a50bc59c275a8fb3851e174f442779bf33d))
+
 ## [1.53.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.53.1...jpe-ai-delegation-v1.53.2) (2026-12-25)
 
 
