@@ -1,8 +1,8 @@
 # Menu recipes
 
-Extra `jq` over the `/model/info` response saved as `menu.json` in step 3 of
-`local-subagents`. Nothing here names a model; every recipe selects from what
-the router actually returns.
+Extra `jq` over the `/model/info` response that `openrouter-models` saves as
+`menu.json`. Nothing here names a model; every recipe selects from what the
+router actually returns.
 
 ## Aliases only (roles, not physical ids)
 

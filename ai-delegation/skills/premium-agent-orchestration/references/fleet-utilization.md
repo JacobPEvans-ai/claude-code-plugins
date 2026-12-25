@@ -1,9 +1,8 @@
 # Fleet utilization
 
 An orchestrator keeps every worker and its subagents busy so no session's
-cached context is wasted. This file is the procedure behind the skill's
-"Keep the fleet working" section. Read that section for the rule; read this
-file to run it.
+cached context is wasted. This file is the procedure for a lead that runs
+several worker sessions.
 
 ## 1. States
 
@@ -44,9 +43,7 @@ proof, and its next item.
 
 A worker with independent items runs them concurrently; the delegation hook
 places each spawn. Size the fan-out to the work and to measured machine
-load, never to a fixed cap. The skill's "Substrate resilience" section
-governs live availability and limits; this rule adds utilization, not new
-caps.
+load, never to a fixed cap.
 
 ## 6. No keep-warm pings
 

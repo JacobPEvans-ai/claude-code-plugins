@@ -106,7 +106,7 @@ justification the script needs to exist.
 
 - **script-guard hooks** (this plugin) — block unnecessary script writes; this
   skill supplies the native alternative they assume exists.
-- **local-subagents** (ai-delegation) — the local agent a repeated job gets
+- **fast-subagent** (ai-delegation) — the local agent a repeated job gets
   when no native feature fits.
 - **native-first is stack-agnostic** — it is not Nix-specific. On a Nix machine,
   a repo's `nix-tool-policy` rule adds the Nix-specific rungs on top of this ladder.
