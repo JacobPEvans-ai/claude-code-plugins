@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.36.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.35.2...ai-cli-harness-better-practices-v4.36.0) (2026-12-25)
+
+
+### Features
+
+* **ai-delegation:** shorten orchestrator mode and fold local-subagents ([#1138](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1138)) ([f7ef9a5](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f7ef9a50bc59c275a8fb3851e174f442779bf33d))
+
 ## [4.35.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.35.1...ai-cli-harness-better-practices-v4.35.2) (2026-12-24)
 
 
