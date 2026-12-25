@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.53.0...jpe-ai-delegation-v1.53.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** stop at a refused repository token and follow repository renames ([#1134](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1134)) ([7c19eb0](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/7c19eb0d91247fc67fb44ee7977b4a0d820c35d9))
+
 ## [1.53.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.4...jpe-ai-delegation-v1.53.0) (2026-12-25)
 
 
