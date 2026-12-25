@@ -38,6 +38,9 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   private fallback, with OpenCode local tried only for `[class: simple]` work
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
+- **Subscription usage** - The same collector receives `agent_quota_used_percent`, `agent_quota_window_seconds` and
+  `agent_quota_reset_timestamp_seconds` for the Claude and agy windows. Claude's come from the session, agy's from
+  `agy usage` at most every ten minutes. Only percentages and times are sent, never a login
 
 ## Installation
 
