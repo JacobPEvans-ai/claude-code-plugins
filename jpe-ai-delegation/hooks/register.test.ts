@@ -53,7 +53,7 @@ type World = {
   appendDenied?: boolean; appendThrows?: boolean
   collectorStatus?: number; collectorThrows?: boolean; collectorTimeout?: boolean
   localDefaultWindow?: number
-  localCliAnswer?: string; localCliHelp?: string; localCliAvailable?: string[]
+  localCliAnswer?: string; localCliAvailable?: string[]
 }
 
 // Exercise the registered hooks with all IO captured; no subprocess or HTTP request escapes the fixture.
@@ -290,7 +290,6 @@ function world(w: World = {}) {
         return { ...RAN, exitCode: w.untrustedJobExit ?? 0, stdout: w.untrustedJobOutput ?? `DONE|j-0123456789abcdef|${PR.html_url}\n` }
       }
       if (argv[0] === 'qwen' || argv[0] === 'opencode') {
-        if (argv[1] === '--help') return { ...RAN, stdout: w.localCliHelp ?? '' }
         return { ...RAN, stdout: w.localCliAnswer ?? 'local result' }
       }
       return RAN
@@ -1535,7 +1534,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Create /tmp/example/repo/new-feature.ts with the helper.' })
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches).toContainEqual({ url: 'https://api.github.com/repos/example-org/example-repo', body: undefined })
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy', 'qwen-code-local'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy'] })
   })
   test('a path whose nearest existing parent is outside any repository is not inferred', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/example-org/example-repo.git',
@@ -1543,7 +1542,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Create /tmp/example/absent/child/new.ts and run the checks.' })
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy', 'qwen-code-local'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy'])
   })
   test('a named path whose folder is missing still infers the repository through its parent', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'git@github.com:example-org/example-repo.git',
@@ -1562,7 +1561,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Update /tmp/example/repo/src/main.ts and /tmp/example/other/notes.md.' })
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.some((f) => f.url.startsWith('https://api.github.com/repos/'))).toBe(false)
-    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy', 'qwen-code-local'])
+    expect(routeEvents(w).at(-1).eligible).toEqual(['codex', 'agy'])
   })
   test('a relative prompt path resolves against the session directory and infers the repository', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'git@github.com:example-org/example-repo.git', pathGitRoots: { '/workspace': '/workspace' } })
@@ -1575,7 +1574,7 @@ describe('capped ladder', () => {
     await w.agent({ description: '[task: code]', prompt: 'Update ~/src/main.ts.' })
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches).toContainEqual({ url: 'https://api.github.com/repos/example-org/example-repo', body: undefined })
-    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy', 'qwen-code-local'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ eligible: ['codex', 'agy'] })
   })
   test('an explicit repository tag wins without running inference', async () => {
     const w = world({ quota: 1, env: gateways, originUrl: 'https://github.com/other-org/other-repo.git',
@@ -4649,31 +4648,30 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'other' }, fell_through_from: ['codex', 'agy'], chosen: 'qwen-code-local' })
   })
 
-  test('an unpushed Mac path uses qwen headless argv in its worktree', async () => {
+  test('an unpushed Mac path runs OpenCode in its worktree', async () => {
     const w = world({
       quota: 1, repository: { visibility: 'private', private: true }, env: { AI_LOCAL_CLI_ROUTER_KEY: 'router-key' },
-      localCliAvailable: ['qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      localCliAvailable: ['opencode'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
       gitStatus: ' M src/a.ts',
     })
-    const result = text(await w.agent({ description: '[task: code]', prompt: 'Edit /Users/test/repo/src/a.ts.' }))
-    expect(result).toContain('[routed: trusted local Qwen Code')
-    const call = w.spawned.find((argv) => argv.includes('qwen'))!
+    const result = text(await w.agent({ description: '[class: simple]', prompt: 'Edit /Users/test/repo/src/a.ts.' }))
+    expect(result).toContain('[routed: trusted local OpenCode')
+    const call = w.spawned.find((argv) => argv.includes('opencode'))!
     expect(call).toContain('/Users/test/repo')
-    expect(call).toContain('-p')
     expect(call).toContain('Edit /Users/test/repo/src/a.ts.')
   })
 
-  test('a configured local key command prefixes qwen argv without receiving the router key', async () => {
+  test('a configured local key command prefixes the OpenCode argv without receiving the router key', async () => {
     const prompt = 'Edit /Users/test/repo/src/a.ts.'
     const w = world({
       quota: 1, repository: { visibility: 'private', private: true },
       env: { AI_LOCAL_CLI_KEY_COMMAND: 'aikey-command \t  local-cli', PATH: '/custom/bin', USER: 'test-user', LOGNAME: 'test-login', TMPDIR: '/tmp/session' },
-      localCliAvailable: ['aikey-command', 'qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      localCliAvailable: ['aikey-command', 'opencode'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
       gitStatus: ' M src/a.ts',
     })
-    const result = text(await w.agent({ description: '[task: code]', prompt }))
-    expect(result).toContain('[routed: trusted local Qwen Code')
-    const expectedArgv = ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', '/Users/test/repo', 'aikey-command', 'local-cli', 'qwen', '-p', prompt]
+    const result = text(await w.agent({ description: '[class: simple]', prompt }))
+    expect(result).toContain('[routed: trusted local OpenCode')
+    const expectedArgv = ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', '/Users/test/repo', 'aikey-command', 'local-cli', 'opencode', 'run', prompt]
     expect(w.spawned.find((argv) => argv.includes('aikey-command'))).toEqual(expectedArgv)
     expect(w.calls.find((call) => call.argv[0] === '/bin/sh' && call.argv.includes('aikey-command'))?.env).toEqual({
       PATH: '/home/test/.local/bin:/etc/profiles/per-user/test-user/bin:/run/current-system/sw/bin:/custom/bin',
@@ -4683,55 +4681,36 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
 
   test('neither local router key variable set keeps the router key configuration reason', async () => {
     const w = world({
-      quota: 1, repository: { visibility: 'private', private: true }, localCliAvailable: ['qwen'],
+      quota: 1, repository: { visibility: 'private', private: true }, localCliAvailable: ['opencode'],
       pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
       gitStatus: ' M src/a.ts',
     })
-    await w.agent({ description: '[task: code]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
-    expect(routeEvents(w).at(-1).reasons['qwen-code-local']).toBe('router key not configured')
-    expect(w.spawned.some((argv) => argv.includes('qwen'))).toBe(false)
+    await w.agent({ description: '[class: simple]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
+    expect(routeEvents(w).at(-1).reasons['opencode-local']).toBe('router key not configured')
+    expect(w.spawned.some((argv) => argv.includes('opencode'))).toBe(false)
   })
 
   test('a missing local key command returns a command-safe reason', async () => {
     const w = world({
       quota: 1, repository: { visibility: 'private', private: true }, sandboxAvailable: false, env: { AI_LOCAL_CLI_KEY_COMMAND: 'missing-key-command' },
-      localCliAvailable: ['qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      localCliAvailable: ['opencode'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
       gitStatus: ' M src/a.ts',
     })
-    await w.agent({ description: '[task: code]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
-    expect(routeEvents(w).at(-1).reasons['qwen-code-local']).toBe('key command not installed')
-    expect(w.spawned.some((argv) => argv.includes('qwen'))).toBe(false)
+    await w.agent({ description: '[class: simple]', prompt: 'Edit /Users/test/repo/src/a.ts.' })
+    expect(routeEvents(w).at(-1).reasons['opencode-local']).toBe('key command not installed')
+    expect(w.spawned.some((argv) => argv.includes('opencode'))).toBe(false)
     expect(w.writes.join('\n')).not.toContain('missing-key-command')
   })
-
-  for (const [name, help, approvalArgs] of [
-    ['approval-mode takes precedence over yolo', 'Options:\n  --prompt <text>\n  --sandbox\n  --approval-mode <mode>\n  --yolo', ['--approval-mode', 'yolo']],
-    ['yolo is used when approval-mode is unavailable', 'Options:\n  --prompt <text>\n  --sandbox\n  --yolo', ['--yolo']],
-    ['no approval flag is added when neither option is listed', 'Options:\n  --prompt <text>\n  --sandbox', []],
-  ] as const) {
-    test(`Qwen headless argv: ${name}`, async () => {
-      const prompt = 'Edit /Users/test/repo/src/a.ts.'
-      const w = world({
-        quota: 1, repository: { visibility: 'private', private: true }, env: { AI_LOCAL_CLI_ROUTER_KEY: 'router-key' },
-        localCliAvailable: ['qwen'], localCliHelp: help,
-        pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
-        gitStatus: ' M src/a.ts',
-      })
-      await w.agent({ description: '[task: code]', prompt })
-      const call = w.spawned.find((argv) => argv.includes('qwen'))!
-      expect(call.slice(call.indexOf('qwen'))).toEqual(['qwen', '--prompt', prompt, '--sandbox', ...approvalArgs])
-    })
-  }
 
   test('a dirty path named in the description uses its Mac worktree', async () => {
     const w = world({
       quota: 1, repository: { visibility: 'private', private: true }, env: { AI_LOCAL_CLI_ROUTER_KEY: 'router-key' },
-      localCliAvailable: ['qwen'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
+      localCliAvailable: ['opencode'], pathGitRoots: { '/Users/test/repo': '/Users/test/repo' }, pathKinds: { '/Users/test/repo': 'directory' },
       gitStatus: ' M src/a.ts', originUrl: 'git@github.com:owner/private.git',
     })
-    const result = text(await w.agent({ description: '[task: code] [repo: owner/private] Edit /Users/test/repo/src/a.ts.', prompt: 'Use the local worktree.' }))
-    expect(result).toContain('[routed: trusted local Qwen Code')
-    expect(w.spawned.find((argv) => argv.includes('qwen'))).toContain('/Users/test/repo')
+    const result = text(await w.agent({ description: '[class: simple] [repo: owner/private] Edit /Users/test/repo/src/a.ts.', prompt: 'Use the local worktree.' }))
+    expect(result).toContain('[routed: trusted local OpenCode')
+    expect(w.spawned.find((argv) => argv.includes('opencode'))).toContain('/Users/test/repo')
   })
 
   test('ordinary code never launches the OpenCode local fallback', async () => {

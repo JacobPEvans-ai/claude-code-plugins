@@ -62,11 +62,12 @@ when routing stops:
    name on an unknown-tool error. `[class: simple]` tries `qwen-code-local`, `opencode-local`, Codex, agy, then public
    Qwen Code. Public coding tries Qwen Code Qwen Cloud, OpenCode Qwen Cloud, ZCode, OpenCode Go, Codex, Cursor, agy, then
    local Qwen Code. All other work, private coding included, tries Codex, agy, then local Qwen Code when the task names a
-   repository. ZCode and Qwen Cloud rows use the `zcode` and
-   `qwencloud` quota series for ranking when present. Qwen Cloud gets `AGENT_MODEL=qwencloud-fast` for `[class: simple]`,
-   `qwencloud-max` for complex/reasoning work and `[effort: max]`, otherwise `qwencloud-balanced`.
-   Clean, pushed repos use the homelab job with `--profile trusted-local`; dirty or unpushed Mac paths run `qwen` or
-   `opencode` locally with `AI_LOCAL_CLI_ROUTER_KEY`, or through the host's `AI_LOCAL_CLI_KEY_COMMAND` when the key is unset.
+   repository. ZCode and Qwen Cloud rows use the `zcode` and `qwencloud` quota series for ranking when present. Qwen Cloud
+   gets `AGENT_MODEL=qwencloud-fast` for `[class: simple]`, `qwencloud-max` for complex/reasoning work and
+   `[effort: max]`, otherwise `qwencloud-balanced`.
+   Clean, pushed repos use the homelab job with `--profile trusted-local`. For `[class: simple]`, dirty or unpushed Mac
+   paths run `opencode` locally with `AI_LOCAL_CLI_ROUTER_KEY`, or through the host's `AI_LOCAL_CLI_KEY_COMMAND` when the
+   key is unset.
 
    A row runs only if it meets all job needs. Absolute local paths and worktrees require a local workspace, which public
    sandboxes lack. `[needs: network]` with `[repo: owner/repository]` requires repo egress: a Codex row with an operator

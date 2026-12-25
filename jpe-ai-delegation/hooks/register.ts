@@ -96,7 +96,7 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or the Qwen/OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh. Antigravity (agy) uses its configured helium model without an effort flag. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
+const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or for [class: simple] the OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh. Antigravity (agy) uses its configured helium model without an effort flag. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -1238,13 +1238,12 @@ const localPathTask = (e: AgentCall): boolean => promptPaths(`${e.description ??
 )
 
 async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: string | undefined, timeoutMs: number): Promise<ChildAttempt> {
-  const binary = row.id === 'opencode-local' ? 'opencode' : 'qwen'
   const path = await childPath($)
   let routerKey: string | undefined
   let keyCommand: string[] = []
   const childEnv: Record<string, string> = { PATH: path }
   try {
-    const available = await $.process.run(['which', binary], { timeoutMs: 5_000, env: { PATH: path } })
+    const available = await $.process.run(['which', 'opencode'], { timeoutMs: 5_000, env: { PATH: path } })
     if (available.exitCode !== 0) return { reason: 'not installed', notInstalled: true }
     routerKey = await $.env.get('AI_LOCAL_CLI_ROUTER_KEY')
     if (routerKey) childEnv.AI_LOCAL_CLI_ROUTER_KEY = routerKey
@@ -1262,26 +1261,7 @@ async function runLocalCoding($: Engine, e: AgentCall, row: ExecutorRow, cwd: st
   } catch {
     return { reason: 'not installed', notInstalled: true }
   }
-  let argv: string[]
-  if (row.id === 'opencode-local') argv = ['opencode', 'run', e.prompt]
-  else {
-    let promptFlag = '-p'
-    let sandboxFlag = false
-    let approvalArgs: string[] = []
-    try {
-      const help = await $.process.run(['qwen', '--help'], { timeoutMs: 5_000, env: { PATH: path } })
-      const text = `${help.stdout}\n${help.stderr}`
-      if (/--prompt(?:[ =]|$)/.test(text)) promptFlag = '--prompt'
-      sandboxFlag = /(?:^|\s)--sandbox(?:[ =]|$)/m.test(text)
-      approvalArgs = /(?:^|\s)--approval-mode(?:[ =]|$)/m.test(text)
-        ? ['--approval-mode', 'yolo']
-        : /(?:^|\s)--yolo(?:[ =]|$)/m.test(text) ? ['--yolo'] : []
-    } catch {
-      // The documented fallback is -p without an optional sandbox flag.
-    }
-    argv = ['qwen', promptFlag, e.prompt, ...(sandboxFlag ? ['--sandbox'] : []), ...approvalArgs]
-  }
-  const commandArgv = [...keyCommand, ...argv]
+  const commandArgv = [...keyCommand, 'opencode', 'run', e.prompt]
   const childArgv = cwd ? ['/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', cwd, ...commandArgv] : commandArgv
   let startedMs: number | null = null
   let end: AttemptEnd = 'failed'
@@ -1804,8 +1784,8 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const needsMcp = Boolean(definition?.mcpServers || definition?.tools?.some((tool) => tool.startsWith('mcp__')))
   const rows = eligible.rows.filter((row) => {
     if (needsMcp) { skipped[row.id] = 'ineligible'; return false }
-    if (row.id === 'opencode-local' && !simple) { skipped[row.id] = 'ineligible'; return false }
-    if ((row.id === 'qwen-code-local' || row.id === 'opencode-local') && (restricted || (!localRepo && (event.kind.value !== 'code' || !localPathTask(e))))) { skipped[row.id] = 'ineligible'; return false }
+    if (row.id === 'qwen-code-local' && !localRepo) { skipped[row.id] = 'ineligible'; return false }
+    if (row.id === 'opencode-local' && (!simple || restricted || (!localRepo && !localPathTask(e)))) { skipped[row.id] = 'ineligible'; return false }
     return true
   })
   const { scores } = quota
@@ -1887,11 +1867,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       } else if (row.id === 'qwen-code-local' || row.id === 'opencode-local') {
         const homelab = Boolean(localRepo)
         if (homelab) localRepo = await currentRepository($, localRepo!)
-        const mac = !homelab && localPathTask(e) && (row.id !== 'opencode-local' || simpleTask(e.description, e.prompt))
-        if (!homelab && !mac) {
-          skipped[executor] = 'ineligible'
-          reason = 'not eligible'
-        } else if (homelab && recentFailures(outcomes ??= await jobOutcomes($, now), executor, localRepo!, (await clockNow($)) ?? now)) {
+        if (homelab && recentFailures(outcomes ??= await jobOutcomes($, now), executor, localRepo!, (await clockNow($)) ?? now)) {
           skipped[executor] = 'recent_failures'
           reason = 'recent failures'
         } else if (homelab) {
