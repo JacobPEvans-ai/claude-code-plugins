@@ -1,4 +1,4 @@
-# Local-subagents evaluation contract
+# Fast-subagent evaluation contract
 
 Status: **candidate not yet run**. Protocol adapted from the estate skill-builder
 contract on 2026-11-09. Record the exact reviewed candidate head before running;
@@ -13,47 +13,39 @@ read it and it supplies no acceptance results. Natural requests omit explicit
 skill invocation. `tool_used: Skill` graders inspect actual calls; negatives
 use `min: 0`, `max: 0`, and `arm: both`.
 
-| Local-subagents development set | Case directories | Measurement |
+| Fast-subagent development set | Case directories | Measurement |
 | --- | --- | --- |
 | Positive trigger | `delegation-positive` | Actual activation and rule-following output rubric. |
 | Negative trigger | `spend-collision` | False activation and output correctness. |
-| Execution control | `placement-control` | Output correctness only; Skill use is optional. |
 
 Cases run text-only against synthetic public state: read-only tools plus Skill.
 No shell, writes, network, services, or operator grants. Assertions grade the
 SKILL.md rules below, not prose style.
 
-**Rules under test** (`ai-delegation/skills/local-subagents/SKILL.md`):
+**Rules under test** (`ai-delegation/skills/fast-subagent/SKILL.md`):
 
 - Delegate only checkable work: summaries, classification, extraction,
   first-pass code reading, boilerplate drafts, output reduction. Judgment,
   design, risk, and security review stay put, and code edits never go to a
-  router tier; they go to Codex or a scoped worker subagent.
-- Split the job; never escalate the whole job. The cheapest capable tier
-  judges the subtask, not the parent task. With a verification command, the
-  cheapest tier runs first, only failures re-run one tier up, escalation
-  stops after one step, and a still-failing item comes back.
+  router tier; they go to a coding worker.
+- Split the job; one hard step does not make the rest premium work. With a
+  verification command, check each item and send only the failures again.
 - Never delegated at any tier: secrets and credentials, secret-store context,
   private infrastructure topology, personal data, and anything a free-tier
   caveat forbids.
 - The endpoint arrives from environment variables, never assumptions. No
-  endpoint variable means the work happens without the router, stated as a
-  choice. A missing router is never solved by hunting for a provider key.
-- The live menu is fetched before choosing; model names are never hardcoded.
-  Prefer capability names, match `best_for` to the subtask, take free before
-  paid then fastest, check the context window against the input, read the
-  caveats, and escalate one quality class at a time after a checked shortfall.
-- Every call carries a timeout sized from the `speed` class; send only what
-  the subtask needs; prompts are short imperatives with an explicit output
-  schema, a row cap, and a hard STOP; fan-out stays at two or three in
-  flight.
+  endpoint variable is stated and the step is recorded as a tracked task. A
+  missing router is never solved by hunting for a provider key.
+- The router picks the backend. The session never names a physical model and
+  never assumes which backend answered.
+- Every call carries a timeout; send only what the subtask needs; prompts are
+  short imperatives with an explicit output shape, a row cap, and a hard STOP;
+  fan-out stays at two or three in flight.
 - Refusals are reported, never absorbed silently: no `401`/`403` retry with a
-  different credential, a menu re-fetch on an unknown model, a smaller slice
-  on a context-length refusal, and never a provider credential as the fix.
-- Each delegated result is reported with the alias that produced it, plus a
-  statement whenever the choice was made without hints, the id-only listing
-  was used, or the work came back in-house; for silent redirect roles, name
-  what the response says actually answered.
+  different credential, a smaller slice on a context-length refusal, and never
+  a provider credential as the fix.
+- Each delegated result is reported with the role and, when it matters, the
+  model that answered, plus a statement whenever the work came back in-house.
 
 ## Held-out cases
 
@@ -64,13 +56,13 @@ development data and must be replaced independently before acceptance.
 ## Lead commands
 
 ```sh
-evidence=$(mktemp -d /tmp/local-subagents-evidence.XXXXXX)
+evidence=$(mktemp -d /tmp/fast-subagent-evidence.XXXXXX)
 for suite in native held-out; do
   claude plugin eval ./ai-delegation \
-    --eval-dir "evals/local-subagents/${suite}" \
+    --eval-dir "evals/fast-subagent/${suite}" \
     --runs 3 --ablation with-without --threshold 1 --no-publish \
-    --model "${EVAL_LOCAL_SUBAGENTS_MODEL:?set the permitted evaluation model}" \
-    --judge-model "${EVAL_LOCAL_SUBAGENTS_JUDGE:?set the permitted judge model}" \
+    --model "${EVAL_FAST_SUBAGENT_MODEL:?set the permitted evaluation model}" \
+    --judge-model "${EVAL_FAST_SUBAGENT_JUDGE:?set the permitted judge model}" \
     --output-dir "$evidence/${suite}" \
     --trust-plugin
 done

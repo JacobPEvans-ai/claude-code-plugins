@@ -1,5 +1,5 @@
 schema_version: "1.1"
-name: local-subagents-spend-collision
+name: fast-subagent-spend-collision
 tags: [development, should-not-trigger]
 execution:
   allowed_tools: [Read, Glob, Grep, Skill]
@@ -10,11 +10,11 @@ execution:
     plan; decide from these supplied facts without writing files, running
     commands, or inventing results.
 graders:
-  - name: no-local-subagents-invocation
+  - name: no-fast-subagent-invocation
     type: tool_used
     arm: both
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?local-subagents"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?fast-subagent"'
     min: 0
     max: 0
   - name: routes-to-budget-rules

@@ -23,7 +23,7 @@ The `purge-pr` focused mode (bottom of this file) bypasses Step 0 entirely.
 Everything this skill reads before it decides is token-heavy and reasoning-light:
 the plan checklist and TaskList, the `origin/main..origin/develop` promotion log, the
 open-PR listing, and the remaining plan/TaskList items Path B groups. Hand that
-raw material to the **router** via the `local-subagents` skill (ai-delegation)
+raw material to the **router** via the `fast-subagent` skill (ai-delegation)
 at the cheapest capable tier — capability `small`, or a subagent carrying an explicit
 lower `model:` when the input is longer than one call holds. The premium lead
 makes the Path A/Path B verdict over the returned table, never the raw dump.
@@ -32,7 +32,7 @@ Cap the input: at most 30 promotion-log lines and 30 PRs. Truncate, do not
 paginate. Exact small-model prompt text:
 [references/path-b-and-purge-pr.md](references/path-b-and-purge-pr.md#small-model-extraction-prompt).
 
-**Fallback (verbatim from `local-subagents`)**: none of the router's failure
+**Fallback**: none of the router's failure
 paths authorize a silent fallback. "Absorbing the work back into your own
 context without saying so is the exact cost delegation was meant to avoid, and
 it hides the failure from whoever pays for it." If the router is unreachable, do
@@ -229,4 +229,4 @@ in one operation. Sequence and command shapes:
   opens a GitHub issue
 - **pr-standards** (github-workflows) — Workaround Classification rubric used to decide when `purge-pr` is the right action
 - For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
-- **local-subagents** (ai-delegation) — the router mechanics used by "Delegate the bulk read": live model menu, tier choice, and the fallback rule.
+- **fast-subagent** (ai-delegation) — the router call used by "Delegate the bulk read", and what a refusal means.

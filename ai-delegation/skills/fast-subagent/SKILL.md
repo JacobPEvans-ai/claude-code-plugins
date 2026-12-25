@@ -1,32 +1,34 @@
 ---
 name: fast-subagent
-description: Use for any routine/checkable step — summarize, extract, classify, reformat, draft boilerplate, first pass over a file — every such step, all session. One command; the router's fast role picks the backend and its fallbacks. Names no model ids.
+description: Use for any routine, checkable text step, all session — bulk reading, summarize, extract, classify, reformat, draft boilerplate, first pass over a file. One command; the router picks the backend and its fallbacks. Names no model ids.
 license: MIT
 metadata:
   version: 1.0.0
   author: ai-delegation maintainers
-  hermes: '{"category":"research","related_skills":["local-subagents","premium-agent-orchestration"],"tags":["delegation","routing","cost","local"]}'
+  hermes: '{"category":"research","related_skills":["openrouter-models","premium-agent-orchestration"],"tags":["delegation","routing","cost","local"]}'
 ---
 
 # fast-subagent
 
-Doctrine: `local-subagents` (same plugin) says *why* and *what* to delegate and
-how a busy single-slot tier behaves. This skill is the one-command *how*, tuned
-for reuse: call it early, call it often, call it again.
+One command sends a text step to the router. In Claude Code a plain `Agent` call does the same through the delegation
+hook; use the command in a pipe, a script or another CLI.
 
 ## 1. When — every routine step, all session long
 
-The Delegate column of `local-subagents` §1 is the list. The habit this skill
-adds: **do not decide once**. Each time a new routine step appears — the fifth
-log to reduce, the third file to summarize, the test output to read — send it
-the same way. Repeated calls from one harness keep the backend's prompt cache
-warm and the lock held, so the tenth call is cheaper than the first.
+| Send | Keep |
+| --- | --- |
+| Summarize a file, log or diff | What the user wants |
+| Classify or triage a batch | Architecture, design and tradeoffs |
+| Extract fields into a schema | Risk and security judgment |
+| First pass over unfamiliar code | Contradictory evidence |
+| Boilerplate text from a stated pattern | The final answer to the user |
+| Reduce command or test output | Code edits: hand those to a coding worker |
 
-Keep for yourself: intent, architecture, tradeoffs, risk, anything you would
-not accept from a smaller model without checking. Never send secrets, secret
-store context, private topology, or personal data.
-
-The router is not a Claude subagent and never writes code.
+- **Do not decide once.** Send the fifth log the same way as the first. Repeated calls keep the prompt cache warm.
+- **Split the job.** One hard step does not make the other eight premium work.
+- **The result must be checkable** against a grep hit, a test or a schema. Check each item, and send only the failures
+  again. Without a check, say the result is unverified.
+- **Never send** secrets, credentials, secret-store context, private topology or personal data.
 
 ## 2. How — one command
 
@@ -61,7 +63,8 @@ Output ONLY: test name | file | first error line. At most 40 rows. STOP.
 ```
 
 Send only what the step needs. A call that carries your whole conversation costs
-more than doing the step yourself.
+more than doing the step yourself. Keep two or three calls in flight, never an
+unbounded batch: many local backends serve one request at a time.
 
 ## 3. What the router decides, not you
 
@@ -80,8 +83,10 @@ Shared doctrine: `prompt://dryvist/auto-ai-agent/model-delegation`.
 | 2 | No endpoint in the environment | Say so and record the step as a tracked task. Do not look for a provider key. |
 | 3 | `401`/`403` | Report it. Never retry with a different credential. |
 | 4 | Still busy after one `Retry-After` wait | Report it; re-send the step later, split it, or record it as a tracked task. Do not loop. |
-| 5 | Transport or request failure | Report the message; a `400` naming an unknown model means the role is not seeded on this router yet. |
+| 5 | Transport or request failure | Report the message. A `400` naming an unknown model means the role is not seeded on this router yet. A context-length refusal means the input needs a smaller slice. |
 | 7 | `200` but no text (budget spent on reasoning, `finish_reason=length`) | Retry once with a higher `--max-tokens`; never treat empty output as an answer. |
+
+None of these allows a silent fallback. If you do the step yourself, say so.
 
 `--release` on your **last** call of a burst frees the single-slot backend for
 the next caller instead of waiting for the lock's own timeout. It is a
@@ -94,8 +99,7 @@ delegated result. Say when a step did not place and what you did instead.
 
 ## Related skills
 
-- **local-subagents** (ai-delegation) — the full delegation doctrine, the live
-  model menu, the fast-subagent tier contract.
+- **openrouter-models** (ai-delegation) — the router's live menu, the spend budget and the free-tier logging rule.
 - **premium-agent-orchestration** (ai-delegation) — which decisions a premium
   session keeps.
 - **`/agentops:orchestrate`** — dispatch and result checks for delegated work; the maintainer-specific executor ladder is in `jpe-ai-delegation`.

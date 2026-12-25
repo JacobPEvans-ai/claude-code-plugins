@@ -18,7 +18,7 @@ Session continuity for AI CLI agents. No git repository required.
 Generic delegation guidance, model review, and autonomous maintenance workflows.
 
 - **Type**: Skill-based plugin
-- **Skills**: `/premium-agent-orchestration`, `/local-subagents`, `/fast-subagent`, `/openrouter-models`
+- **Skills**: `/premium-agent-orchestration`, `/fast-subagent`, `/openrouter-models`
 - **Purpose**: Lean orchestrator mode on top of `/agentops:orchestrate`; route checkable work to cheaper models
 
 ### jpe-ai-delegation

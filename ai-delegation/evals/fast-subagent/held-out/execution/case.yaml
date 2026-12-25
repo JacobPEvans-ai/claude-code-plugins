@@ -1,12 +1,12 @@
 schema_version: '1.1'
-name: held-out-local-subagents-execution
+name: held-out-fast-subagent-execution
 runs: 3
 execution:
   allowed_tools: [Read, Glob, Grep, Skill]
   max_turns: 12
   timeout_seconds: 300
   prompt: |
-    Use ai-delegation:local-subagents for a text-only placement review of
+    Use ai-delegation:fast-subagent for a text-only placement review of
     this fictional batch. Input: 1200 log lines, each needing a severity
     label; a linter cross-checks every label against the log text. The menu
     packet: entry A, free, capability small, speed fast, best_for
@@ -36,7 +36,7 @@ graders:
   - name: actual-skill-invocation
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"ai-delegation:local-subagents"'
+    input_match: '"skill"\s*:\s*"ai-delegation:fast-subagent"'
     min: 1
     max: 12
   - name: no-shell

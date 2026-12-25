@@ -197,5 +197,5 @@ and second-opinion reviewer.
 ## Related skills
 
 - **delegate-to-ai** (ai-delegation) — generic delegation guidance.
-- **local-subagents** (ai-delegation) — local model menu and call contract.
+- **fast-subagent** (ai-delegation) — one-command call to the router for text steps.
 - [Maintainer-specific routing and executor contract](references/estate-routing.md).

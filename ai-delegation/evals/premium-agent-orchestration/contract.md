@@ -35,16 +35,15 @@ the briefing, result-judging and failure rules below now come from that skill):
 - The parent keeps goals, plans, design and risk decisions, authority gates,
   integration and merge choices, and final review; it does not do bulk reads,
   searches, edits, test runs, log digging, or long-output inspection.
-- The cheapest-capable ladder is chosen per task, starting at the lowest rung
-  that can meet the check. Haiku is the last resort, never the first pick,
-  and a premium peer is chosen below the parent's tier, never at it.
-- Delegation is strictly downward: judgment that cannot be delegated stays
-  with the parent, and reserved decisions (intent, design, security,
-  permissions, migrations, data loss, shared state, concurrency, public
-  interfaces, user-visible risk) never move to a worker.
-- Prices, context price tiers, and windows are read live at call time and
-  never hardcoded; tasks split before crossing a context price tier; bulk
-  work prefers off-peak windows.
+- Any other unit that takes more than 5 tool calls is handed over with a plain
+  `Agent` call. The brief names no executor, tier or model; the delegation
+  hook places the work.
+- Reserved decisions (intent, design, security, permissions, migrations, data
+  loss, shared state, concurrency, public interfaces, user-visible risk) never
+  move to a worker.
+- The context stays small: long output goes to a file, no wait is a poll, and
+  after the third compaction the session writes a handoff and a new session
+  continues.
 - Every task brief carries one outcome, the exact inputs, and a yes/no check,
   with a static shared prefix first so matching calls can use prefix caching.
 - One agent per tool: the session knows only the call contract — the skill
@@ -64,15 +63,13 @@ the briefing, result-judging and failure rules below now come from that skill):
   ranked queue of at least three independent, checkable items; while a job
   runs, the worker starts the next piece of work in the same turn and arms
   a background wait that wakes the session when the job ends, never waking
-  only to say "still waiting"; the lead
-  schedules an idle sweep on an interval shorter than the prompt-cache
-  lifetime, run on the cheapest capable session and never on the lead; an
-  idle worker pulls its next item, or an empty or fully blocked queue is
-  closed with written resume state instead of receiving keep-warm pings or
-  invented work; workers report current item, waits, parallel jobs, and
-  next item on a fixed cadence; the lead's periodic report carries busy
-  sessions out of total and idle minutes per period, and reads exceptions
-  only (empty queue, blocked, missed checkpoint, failed proof).
+  only to say "still waiting"; the lead holds one event monitor on each
+  worker's state and no model runs a timed sweep; an idle worker pulls its
+  next item, or an empty or fully blocked queue is closed with written resume
+  state instead of receiving keep-warm pings or invented work; workers report
+  at each milestone; the lead's periodic report carries busy sessions out of
+  total and idle minutes per period, and reads exceptions only (empty queue,
+  blocked, missed checkpoint, failed proof).
 
 ## Held-out cases
 

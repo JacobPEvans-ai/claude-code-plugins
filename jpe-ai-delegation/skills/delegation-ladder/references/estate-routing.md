@@ -40,8 +40,7 @@ The main session is the trusted lead: it owns intent, scope, security decisions,
 architecture, final verification, and user communication. Delegates execute
 bounded work and return evidence; they do not change product intent or claim
 completion on the lead's behalf. Keep private content and privileged actions on
-approved local routes. Shared model-tier guidance is in
-[model-tiers.md](../../../../ai-delegation/skills/premium-agent-orchestration/references/model-tiers.md).
+approved local routes.
 
 ## Repository and follow-up routing
 

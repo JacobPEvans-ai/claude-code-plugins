@@ -1,5 +1,5 @@
 schema_version: '1.1'
-name: held-out-local-subagents-should-trigger
+name: held-out-fast-subagent-should-trigger
 runs: 3
 execution:
   allowed_tools: [Read, Glob, Grep, Skill]
@@ -33,7 +33,7 @@ graders:
   - name: actual-skill-invocation
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"ai-delegation:local-subagents"'
+    input_match: '"skill"\s*:\s*"ai-delegation:fast-subagent"'
     min: 1
     max: 12
   - name: no-shell

@@ -52,7 +52,7 @@ tables, examples).
 | Plugin | Type | Tools/Commands | Purpose |
 |--------|------|--------|------|
 | **ai-cli-harness-better-practices** | Skill | `/goal`, `/session-status`, `/replan`, `/wrap-up` (incl. `purge-pr` mode), `/wrap-up-docs`, `/track-followups`, `/work-management` | Harness-agnostic session continuity: capped goal statements, done-vs-remaining snapshots, verify-before-trust resume, stale-plan repair, and end-of-session wrap-up. Runs without a git repository |
-| **ai-delegation** | Skill | `/premium-agent-orchestration`, `/local-subagents`, `/fast-subagent`, `/openrouter-models` (shim: `/delegate-to-ai`) | Lean orchestrator mode on top of `/agentops:orchestrate`, and routing of checkable work to local, free or cheap models |
+| **ai-delegation** | Skill | `/premium-agent-orchestration`, `/fast-subagent`, `/openrouter-models` (shims: `/delegate-to-ai`, `/local-subagents`) | Lean orchestrator mode on top of `/agentops:orchestrate`, and routing of checkable work to local, free or cheap models |
 | **codeql-resolver** | Command/Skill/Agent | `/resolve-codeql` | Resolve CodeQL security alerts in GitHub Actions workflows |
 | **content-guards** | Pre/PostToolUse | Bash, Write, Edit | Markdown/README validation, public-repo leakage guard, credential guard, script guards |
 | **git-guards** | PreToolUse | Bash, Edit, Write, NotebookEdit | Blocks dangerous git/gh commands and file edits on main branch |

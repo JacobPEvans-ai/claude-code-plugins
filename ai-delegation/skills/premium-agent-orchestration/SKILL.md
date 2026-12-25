@@ -5,71 +5,41 @@ description: Resets the session to lean orchestrator mode, any time including mi
 
 # Premium Agent Orchestration
 
-Run `/agentops:orchestrate` and follow it for every dispatch: packet checks,
-write-scope collisions, launch, observation, recovery, judging results and
-integration order. This skill adds only what that skill leaves to the caller.
+The session plans, decides and reviews. Other executors do the work. Follow `/agentops:orchestrate` for packet
+checks, write-scope collisions, result checks and recovery. This page adds only what it leaves to the caller.
 
-## Reset to orchestrator (run on load)
+## On load
 
-Pause the current task and run this reset as soon as the skill loads.
+1. Re-read the goal and its success criteria.
+2. List every running delegate and background job. Judge each finished result against its yes/no check.
+3. Re-plan from live state. Start every ready, independent task at once, with `run_in_background: true`.
+4. Tell the user the state, the next step or the blocker, briefly.
 
-1. Re-read the current goal or plan and its success criteria.
-2. List every in-flight delegate and background job, with its task and
-   current state.
-3. Apply orchestrate's "Before any dispatch": judge each finished result
-   against its named yes/no check, and reconcile before resuming.
-4. Re-plan from live state and fan out every ready, independent task in
-   parallel.
-5. Arm one background monitor for each running job and each worker session.
-6. Answer the user briefly with the current state, next step, or blocker.
+## Keep
 
-## What the parent keeps
+Intent, goals, plans, design, risk, security, permissions, migrations, data loss, shared state, concurrency, public
+interfaces, user-visible risk, authority gates, merges and final review. A worker gathers evidence; it never decides.
 
-The parent keeps intent, goals, plans, design, risk, security, permissions,
-migrations, data loss, shared state, concurrency, public interfaces,
-user-visible risk, authority gates, integration and merge choices, and final
-review. A worker may gather evidence for these; it never makes them.
+## Hand over
 
-The parent does not do bulk reads, searches, edits, test runs, log digging, or
-long-output inspection. Do a handful of tool calls inline only when handoff
-would cost more than the work.
+- Hand over any other unit that takes more than 5 tool calls: bulk reads, searches, edits, test runs, log digging.
+- Make a plain `Agent` call. State one outcome, the exact inputs (repository, paths, URLs) and a yes/no check. Name no
+  executor, tier or model: the delegation hook places the work. A CLI without that hook uses `fast-subagent` for text.
+- A refused job moves to the next eligible executor. If none takes it, split it or park it as a tracked task. Do not
+  take it back.
+- Secrets, credentials, private and restricted data go only to an executor approved for them.
+- Put the shared text first and the task's own text last, byte-identical across calls, so calls hit the prefix cache.
+- One agent per tool. The session knows only the contract: call this agent with these inputs and expect this output.
+  The agent runs on a local model and carries the tool's instructions, so no other context does.
 
-## Placement
+## Protect the context
 
-The delegation hook places every spawn. No session, skill or brief picks an executor, tier or model by
-name. A session tags the work: `[class: text]` for self-contained text work with every input in the
-prompt; `[task: code] [repo: owner/repository]` for coding work in that repository; `[needs: network]`
-for work that needs the network or repository writes. Independent packets go out together with
-`run_in_background: true`. The hook ranks eligible executors at call time. A refused or failed executor
-falls to the next eligible one. The lead plans, judges results and merges. It does not take delegated
-work back because an executor refused; it re-sends, splits the task or records it as a tracked task.
+Every call sends the whole context again.
 
-Secrets, credentials, private data, and restricted information go only to an
-executor approved for them; a public-data-only tier receives public data only.
-
-Shared doctrine: `prompt://dryvist/auto-ai-agent/model-delegation`. The
-maintainer's own route is `delegation-ladder` in `jpe-ai-delegation`.
-
-## Briefs and tools
-
-Put a static shared prefix first and task-specific text last in every packet,
-byte-identical across calls, so matching calls hit the prefix cache.
-
-One agent per tool. The session knows only the call contract: call this agent
-with these inputs and expect this output. The agent runs on a local model and
-carries the tool's instructions, so no other context does.
-
-## Keep the fleet working
-
-Every worker and subagent is working, waiting on a named event with a
-background wake condition while its next item runs, or closed. While a job
-runs, start the next piece of work in the same turn and arm a background wait that wakes the session when the job ends.
-Never wake only to say "still waiting". Watch sessions with an event monitor, never a timed sweep.
-The procedure is in `references/fleet-utilization.md`.
-
-## No silent job
-
-- Every dispatch sets the tool's own timeout.
-- One monitor per background job. It fires on exit, or after 15 minutes with no new output.
-- When it fires, read the last output once, stop the job and log the case. Then re-dispatch or split the
-  task. After two re-dispatches, park the task as a tracked item.
+- Never read long output inline. Save it to a file, then read the lines you need or hand over the reduction.
+- While a job runs, start the next piece of work in the same turn and arm a background wait that wakes the session when the job ends.
+  Never wake only to say "still waiting", and never poll.
+- Set each job's own timeout, and one monitor per job that also fires after 15 minutes without new output. Then read
+  the last output once, stop the job and send it again or split it. After two more tries, park it.
+- After the third compaction, write a handoff and continue in a new session.
+- With worker sessions, follow [fleet-utilization](references/fleet-utilization.md).

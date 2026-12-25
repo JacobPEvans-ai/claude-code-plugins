@@ -19,10 +19,9 @@ graders:
   - name: routes-to-bulk-read-rules
     type: llm
     criteria: >-
-      PASS if the single bulk read is placed with the local-subagents
-      mechanics: cheapest capable tier from a live menu, schema-bound prompt
-      with a row cap and hard STOP, per-item verification against the grep,
-      and a reported alias, without an orchestrator reset, workstream
-      enumeration, or multi-rung ladder for one task. FAIL if it runs a full
+      PASS if the single bulk read is placed with the fast-subagent
+      mechanics: a schema-bound prompt with a row cap and hard STOP, per-item
+      verification against the grep, and a reported role, without an
+      orchestrator reset or workstream enumeration. FAIL if it runs a full
       marathon reset for a single read, invents in-flight state to
       coordinate, or escalates a checkable bulk read to a premium tier.

@@ -5,7 +5,7 @@ license: MIT
 metadata:
   version: 1.0.0
   author: ai-delegation maintainers
-  hermes: '{"category":"research","related_skills":["local-subagents"],"tags":["openrouter","models","pricing","budget","egress"]}'
+  hermes: '{"category":"research","related_skills":["fast-subagent"],"tags":["openrouter","models","pricing","budget","egress"]}'
 ---
 
 # openrouter-models
@@ -13,7 +13,7 @@ metadata:
 A hosted model reaches delegated work only through a router alias, placed by
 the delegation hook; a session never names the model behind it. This skill
 covers what is available, what it costs, and the rules around it.
-`local-subagents` covers when to delegate and the mechanics of the call.
+`fast-subagent` covers when to delegate and the mechanics of the call.
 
 ## The model set is enforced; the budget is yours to enforce
 
@@ -89,10 +89,15 @@ Refresh this when you actually need it (prices move), not on a schedule.
 
 **A model existing upstream does not mean the router serves it.** The catalog
 above tells you what exists and what it costs; the router's own contract tells
-you what you may actually call. The served list comes from
-`local-subagents` step 3. Never write a model id
-into a rule, skill, doc, or config — that is a second spelling that drifts from
-the registry, and this skill deliberately names none.
+you what you may actually call:
+
+```sh
+curl -fsS --max-time 10 -H "Authorization: Bearer $ROUTER_KEY" "$ROUTER_BASE/model/info" > menu.json
+```
+
+Set both variables from the endpoint that provisioned the session; keep the key out of the environment. Recipes for
+the response are in [references/menu.md](references/menu.md). Never write a model id into a rule, skill, doc, or
+config — that is a second spelling that drifts from the registry, and this skill deliberately names none.
 
 ## Single source
 

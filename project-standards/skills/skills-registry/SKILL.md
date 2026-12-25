@@ -25,7 +25,7 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | Multi-model review | `/agentops:council` | `agentops` | Independent judges |
 | Use the maintainer's delegation route | `/delegation-ladder` | `jpe-ai-delegation` | Maintainer-specific; not intended for general use |
 | Orchestrate premium agents | `/premium-agent-orchestration` | `ai-delegation` | Preserve senior judgment |
-| Offload to a local or cheap model | `/local-subagents` | `ai-delegation` | Live model menu with speed/quality hints |
+| Offload to a local or cheap model | `/fast-subagent` | `ai-delegation` | One command; the router picks the backend |
 | Pick a hosted model, watch spend | `/openrouter-models` | `ai-delegation` | Budget & egress |
 | Orchestrate infra | `/orchestrate-infra` | `infra-orchestration` | Cross-repo |
 | Sync terraform inventory | `/sync-inventory` | `infra-orchestration` | Outputs |
