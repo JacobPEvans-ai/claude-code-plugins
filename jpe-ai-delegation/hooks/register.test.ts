@@ -52,7 +52,6 @@ type World = {
   envThrows?: string; clockThrows?: boolean; clockHangs?: boolean; teeThrows?: boolean; teeExit?: number; nextRejects?: boolean
   appendDenied?: boolean; appendThrows?: boolean
   collectorStatus?: number; collectorThrows?: boolean; collectorTimeout?: boolean
-  localDefaultWindow?: number
   localCliAnswer?: string; localCliAvailable?: string[]
 }
 
@@ -328,8 +327,7 @@ function world(w: World = {}) {
       }
       if (url.endsWith('/model/info')) return { ok: true, text: JSON.stringify({ data: [
         { model_name: 'small', model_info: { max_input_tokens: 32768 } },
-        ...(w.localDefaultWindow === undefined ? [] : [{ model_name: 'local-default', model_info: { max_input_tokens: w.localDefaultWindow } }]),
-        { model_name: 'local-only', model_info: { max_input_tokens: 131072 } },
+        { model_name: 'medium', model_info: { max_input_tokens: 131072 } },
         { model_name: 'small-homelab', model_info: { max_input_tokens: 9_999_999 } },
       ] }) }
       const body = JSON.parse(init.body ?? '{}')
@@ -2288,13 +2286,11 @@ describe('scoring and eligibility policy', () => {
     expect(localTask('[class: bulk]')).toBe(false)
     expect(localTask('[class: standard]')).toBe(false)
     expect(localTask(undefined)).toBe(false)
-    const windows = { small: 32768, 'local-only': 131072, 'small-homelab': 9_999_999 }
+    const windows = { small: 32768, medium: 131072, 'small-homelab': 9_999_999 }
     expect(pickLocal(estimateTokens('a'.repeat(10_000)), windows)?.alias).toBe('small')
-    expect(pickLocal(estimateTokens('a'.repeat(140_000)), windows)?.alias).toBe('local-only')
+    expect(pickLocal(estimateTokens('a'.repeat(140_000)), windows)?.alias).toBe('medium')
     expect(pickLocal(estimateTokens('a'.repeat(700_000)), windows)).toBeUndefined()
     expect(pickLocal(100, {})).toBeUndefined()
-    expect(pickLocal(300, { ...windows, 'local-default': 500 })?.alias).toBe('local-default')
-    expect(pickLocal(301, { ...windows, 'local-default': 500 })?.alias).toBe('small')
   })
   test('repository candidates come only from GitHub https and ssh origins', () => {
     expect(repositoryFromOrigin('https://github.com/example-org/example-repo.git')).toBe('example-org/example-repo')
@@ -2416,23 +2412,20 @@ describe('routing batch', () => {
     const w = world({ quota: 1, env: gateways })
     expect(text(await w.agent({ description: '[class: text]', prompt: `Summarize: ${'a'.repeat(10_000)}` }))).toContain('[routed: local small]')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'local small', local: { alias: 'small' }, kind: { value: 'text', source: 'tag' } })
+    expect(JSON.parse(w.fetches[1].body!).chat_template_kwargs).toEqual({ enable_thinking: false })
   })
-  test('local-default is preferred when listed and its own context window fits', async () => {
-    const w = world({ quota: 1, env: gateways, localDefaultWindow: 32768 })
-    expect(text(await w.agent(textTask))).toContain('[routed: local local-default]')
-    expect(JSON.parse(w.fetches[1].body!).model).toBe('local-default')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'local local-default', local: { alias: 'local-default' } })
+  test('the local rung records one launch outcome per attempt', async () => {
+    for (const [status, outcome, reason] of [[undefined, 'ok', ''], [500, 'failed', 'no checked answer']] as const) {
+      const w = world({ quota: 1, env: gateways, gatewayStatus: status ? { small: status } : undefined })
+      await w.agent(textTask)
+      const launches = routeEvents(w).filter((line) => line.event === 'agent_launch' && line.executor === 'local')
+      expect(launches).toEqual([expect.objectContaining({ tier: 'small', phase: 'end', outcome, reason })])
+    }
   })
-  test('a listed local-default role that does not fit falls back to the first local alias that does', async () => {
-    const w = world({ quota: 1, env: gateways, localDefaultWindow: 1000 })
-    await w.agent(textTask)
-    expect(routeEvents(w).at(-1)?.local).not.toMatchObject({ alias: 'local-default' })
-    expect(w.fetches.filter((f) => f.url.endsWith('/v1/chat/completions')).map((f) => JSON.parse(f.body!).model)).not.toContain('local-default')
-  })
-  test('2: a 40k-token extraction lands on local-only', async () => {
+  test('2: a 40k-token extraction lands on medium', async () => {
     const w = world({ quota: 1, env: gateways })
-    expect(text(await w.agent({ description: '[class: text]', prompt: `Extract fields: ${'a'.repeat(140_000)}` }))).toContain('[routed: local local-only]')
-    expect(JSON.parse(w.fetches[1].body!).model).toBe('local-only')
+    expect(text(await w.agent({ description: '[class: text]', prompt: `Extract fields: ${'a'.repeat(140_000)}` }))).toContain('[routed: local medium]')
+    expect(JSON.parse(w.fetches[1].body!).model).toBe('medium')
   })
   test('3: a 200k-token classification is too large for local and is refused', async () => {
     const w = world({ quota: 1, env: gateways })
@@ -3352,7 +3345,7 @@ describe('failure reasons', () => {
 describe('paid rows and router-chat', () => {
   const OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
   const chat = { id: 'chat-paid', transport: 'router-chat', model: 'paid-chat', trust: 'sandbox-public', private_ok: false, price: 1, billing: 'paid', budget_daily_usd: 5, budget_key: 'agent-chat' }
-  const flat = { id: 'chat-flat', transport: 'router-chat', model: 'local-only', trust: 'subscription-trusted', private_ok: true, price: 1 }
+  const flat = { id: 'chat-flat', transport: 'router-chat', model: 'medium', trust: 'subscription-trusted', private_ok: true, price: 1 }
   const budget = (alias: string, remaining: string, age = 60) => ({ metric: { __name__: 'litellm_remaining_api_key_budget_metric', api_key_alias: alias, hashed_api_key: 'hashed' }, value: [1000 - age, remaining] })
   // The local rung fails its check, so text work reaches the subscription rungs.
   const localDown = { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: '' }
@@ -3392,7 +3385,7 @@ describe('paid rows and router-chat', () => {
   test('validation: an unpaid router-chat row must use an on-host alias', () => {
     expect(validRow({ ...flat })).toBeTruthy()
     expect(validRow({ ...flat, model: 'small' })).toBeTruthy()
-    for (const model of ['local-only-homelab', 'small-homelab', 'metered-model', 'paid-chat']) expect(validRow({ ...flat, model })).toBeUndefined()
+    for (const model of ['medium-homelab', 'small-homelab', 'metered-model', 'paid-chat']) expect(validRow({ ...flat, model })).toBeUndefined()
     expect(validRow({ ...flat, trust: 'sandbox-public' })).toBeUndefined()
     // An override cannot retarget a built-in row to router-chat on a metered model.
     expect(mergeExecutorRows(EXECUTOR_TABLE, [{ id: 'codex', transport: 'router-chat', model: 'metered-model' }]).rejected).toEqual(['codex'])
@@ -3451,17 +3444,17 @@ describe('paid rows and router-chat', () => {
     }
   })
   test('the override file adds an on-host router-chat row that answers [class: text] work over the local chat call', async () => {
-    const w = world({ quota: 1, env: localDown, gatewayStatus: noLocal, gatewayAnswer: { 'local-only': 'router answer' }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
+    const w = world({ quota: 1, env: localDown, gatewayStatus: noLocal, gatewayAnswer: { medium: 'router answer' }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
     const r = await w.agent(textTask)
     expect(text(r)).toContain('router answer')
-    expect(text(r)).toContain('[routed: router-chat local-only]')
+    expect(text(r)).toContain('[routed: router-chat medium]')
     const sent = w.fetches.filter((f) => f.url === 'http://localhost:8000/v1/chat/completions' && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f)).map((f) => JSON.parse(f.body!).model)
-    expect(sent).toEqual(['small', 'local-only'])
+    expect(sent).toEqual(['small', 'medium'])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'chat-flat', fell_through_from: ['local small'] })
   })
   test('chat-template syntax from a router-chat row is logged without answer text and falls through', async () => {
     const leaked = '<|message_model|><|content_thinking|>Need use tool.<|end_message|>'
-    const w = world({ quota: 1, env: localDown, gatewayStatus: noLocal, gatewayAnswer: { 'local-only': leaked }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
+    const w = world({ quota: 1, env: localDown, gatewayStatus: noLocal, gatewayAnswer: { medium: leaked }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
     const result = await w.agent(textTask)
     expect(text(result)).not.toContain(leaked)
     expect(w.logs).toContain('ai-delegation: router-chat failed: answer contains chat-template syntax')
@@ -3489,7 +3482,7 @@ describe('paid rows and router-chat', () => {
     test(`a router-chat row never receives ${name}`, async () => {
       const w = world({ quota: 1, sandboxAvailable: false, env: gateways, files: { [OVERRIDE]: JSON.stringify([flat]) } })
       await w.agent(task)
-      expect(w.fetches.some((f) => f.body !== undefined && JSON.parse(f.body).model === 'local-only')).toBe(false)
+      expect(w.fetches.some((f) => f.body !== undefined && JSON.parse(f.body).model === 'medium')).toBe(false)
       expect(routeEvents(w).at(-1).skipped['chat-flat']).toBe('ineligible')
     })
   }
@@ -4435,17 +4428,17 @@ describe('routed result usage', () => {
   })
   test('a chat completion reports its usage to the router-chat result; without a block it stays at zero', async () => {
     const OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
-    const flat = { id: 'chat-flat', transport: 'router-chat', model: 'local-only', trust: 'subscription-trusted', private_ok: true, price: 1 }
+    const flat = { id: 'chat-flat', transport: 'router-chat', model: 'medium', trust: 'subscription-trusted', private_ok: true, price: 1 }
     const localDown = { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: '' }
-    const withUsage = world({ quota: 1, env: localDown, gatewayStatus: { small: 500 }, gatewayAnswer: { 'local-only': 'router answer' }, gatewayUsage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
+    const withUsage = world({ quota: 1, env: localDown, gatewayStatus: { small: 500 }, gatewayAnswer: { medium: 'router answer' }, gatewayUsage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
     const r = await withUsage.agent(textTask) as any
-    expect(text(r)).toContain('[routed: router-chat local-only]')
+    expect(text(r)).toContain('[routed: router-chat medium]')
     expect(r.result.totalTokens).toBe(42)
     expect(r.result.usage.input_tokens).toBe(30)
     expect(r.result.usage.output_tokens).toBe(12)
-    const without = world({ quota: 1, env: localDown, gatewayStatus: { small: 500 }, gatewayAnswer: { 'local-only': 'router answer' }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
+    const without = world({ quota: 1, env: localDown, gatewayStatus: { small: 500 }, gatewayAnswer: { medium: 'router answer' }, files: { [OVERRIDE]: JSON.stringify([flat]) } })
     const r2 = await without.agent(textTask) as any
-    expect(text(r2)).toContain('[routed: router-chat local-only]')
+    expect(text(r2)).toContain('[routed: router-chat medium]')
     expect(r2.result.totalTokens).toBe(0)
   })
   test('the local rung reports the usage its chat completion reported', async () => {

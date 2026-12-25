@@ -99,7 +99,6 @@ export const forbiddenModel = (model: string | undefined): boolean => new RegExp
 // Stricter, for an executor row's model only: any spelling that contains a Claude model name once case and every
 // non-alphanumeric are removed. Over-blocking an odd router name is the safe direction; agent type names keep forbiddenModel.
 export const forbiddenRowModel = (model: string | undefined): boolean => new RegExp(`${CLAUDE_MODEL_PATTERN}|claude`).test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
-export const LOCAL_DEFAULT_ROLE = 'local-default'
 // A key assignment whose value cannot carry a credential: a workflow permission level, an environment variable
 // reference, or a placeholder.
 const SENSITIVE_ASSIGNMENT = /\b(?:password|passwd|token|api[_-]?key|secret[_-]?key)["']?\s*[:=]\s*(\S+)/gi
@@ -399,7 +398,7 @@ export function validRow(r: unknown): ExecutorRow | undefined {
     typeof v.budget_key !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(v.budget_key))) return undefined
   // A paid row is public-only and never a promotion.
   if (v.billing === 'paid' && (v.trust !== 'sandbox-public' || v.kind !== undefined)) return undefined
-  // An unpaid router-chat row stays on the host: its model must be an on-host alias, never a `*-homelab` one.
+  // An unpaid router-chat row names one of the local rung's aliases, never a `*-homelab` one.
   if (v.transport === 'router-chat' && v.billing !== 'paid' && !LOCAL_ALIASES.some((l) => l.alias === v.model)) return undefined
   if (v.trust !== 'subscription-trusted' && v.trust !== 'sandbox-public') return undefined
   if (typeof v.private_ok !== 'boolean' || (v.private_ok && v.trust !== 'subscription-trusted')) return undefined
@@ -675,11 +674,10 @@ export function peakMultiplier(row: ExecutorRow, nowMs: number): number {
   return Math.max(1, ...(row.peak ?? []).filter((p) => p.days.includes(day) && hour >= p.start_utc && hour < p.end_utc).map((p) => p.multiplier))
 }
 
-// On-host router aliases only, smallest first; `*-homelab` aliases leave the host and are never used by this text
-// rung.
-export const LOCAL_ALIASES = [{ alias: 'small', timeoutMs: 60_000 }, { alias: 'local-only', timeoutMs: 120_000 }] as const
+// The router's local aliases, smallest first. Each falls through to the homelab when this host serves no model.
+export const LOCAL_ALIASES = [{ alias: 'small', timeoutMs: 60_000 }, { alias: 'medium', timeoutMs: 120_000 }] as const
 // The two utility calls that never spend the Codex subscription: label classification on the smallest alias and the
-// permission judge on `medium`, both on the same on-host chat endpoint the local rung uses.
+// permission judge on `medium`, both on the same chat endpoint the local rung uses.
 export const CLASSIFIER_ALIAS = LOCAL_ALIASES[0].alias
 export const JUDGE_ALIAS = 'medium'
 // Room for one verdict object: {"verdict":"safe"|"unsafe","reason":"<one sentence>"}.
@@ -688,9 +686,8 @@ export const LOCAL_OUTPUT_TOKENS = 2048
 // Only work the lead marks as self-contained text; a chat-only model cannot read files or run tools.
 export const localTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'class') === 'text'
 export const estimateTokens = (prompt: string): number => Math.ceil(prompt.length / 3.5) + LOCAL_OUTPUT_TOKENS
-// The declared local-default role when its window holds the estimate with 40% headroom; else the first such alias.
+// The first alias whose window holds the estimate with 40% headroom.
 export function pickLocal(estimate: number, windows: Record<string, number | undefined>): { alias: string; timeoutMs: number } | undefined {
-  if ((windows[LOCAL_DEFAULT_ROLE] ?? 0) * 0.6 >= estimate) return { alias: LOCAL_DEFAULT_ROLE, timeoutMs: LOCAL_ALIASES[0].timeoutMs }
   return LOCAL_ALIASES.find((l) => (windows[l.alias] ?? 0) * 0.6 >= estimate)
 }
 

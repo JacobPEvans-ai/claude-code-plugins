@@ -79,7 +79,7 @@ when routing stops:
    so their brief must tell them to fetch the PR branch. Routed CLI children use event mode: no first event within 60
    seconds means `no_start`; check-ins every five minutes track output, Codex session records and worktree state, and
    three empty checks mean `stalled` before the four-hour backstop. Each start logs `started`.
-2. **Local.** Generic, non-isolated, non-code `[class: text]` work goes to on-host `small`, or `local-only` for a larger
+2. **Local.** Generic, non-isolated, non-code `[class: text]` work goes to local `small`, or `medium` for a larger
    prompt. Generic spawns lacking a recognized class or `[task: code]` tag are classified once by `small`: `text` takes
    this rung, `code` enables sandboxes, and `other` leaves routing unchanged. Recognized tags override classification;
    failure means `other`. Explicit class
@@ -103,8 +103,8 @@ when routing stops:
    (JSON array) overrides by `id` and adds rows; log and drop invalid rows. Only subscription-trusted rows may set
    `private_ok`; sandbox rows always use `sandbox-public` and false. `kind: "promotion"` requires `expires`; transports
    are `codex`, `agy`, `sandbox` or `router-chat`. `router-chat` handles only local-rung work (`[class: text]`, never
-   `[task: code]`) through the same `LITELLM_LOCAL_BASE_URL` call and size gate. Unpaid rows must name on-host alias
-   `small` or `local-only` and be subscription-trusted with `private_ok`. `billing: "paid"` may name any router model,
+   `[task: code]`) through the same `LITELLM_LOCAL_BASE_URL` call and size gate. Unpaid rows must name local alias
+   `small` or `medium` and be subscription-trusted with `private_ok`. `billing: "paid"` may name any router model,
    requires finite positive `budget_daily_usd` (documents the router key's daily cap; the hook does not compare it) and
    `budget_key` (key alias), and cannot be `private_ok`. Paid rows serve public work only while that alias's
    `litellm_remaining_api_key_budget_metric` is fresh and above zero in the quota result. None dispatch today: text

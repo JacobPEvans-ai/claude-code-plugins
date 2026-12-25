@@ -829,7 +829,7 @@ async function runLocal($: Engine, e: AgentCall, base: string, alias: string, ti
   try {
     const response = await withTimeout($, $.http.fetch(`${base}/v1/chat/completions`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: alias, max_tokens: LOCAL_OUTPUT_TOKENS, messages: [{ role: 'user', content: e.prompt }] }),
+      body: JSON.stringify({ model: alias, max_tokens: LOCAL_OUTPUT_TOKENS, ...NO_THINKING, messages: [{ role: 'user', content: e.prompt }] }),
     }), timeoutMs)
     if (!response.ok) throw new Error('HTTP failure')
     const parsed = JSON.parse(response.text) as unknown
@@ -1749,8 +1749,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     const local = base ? pickLocal(estimate, await localModelWindows($, base)) : undefined
     event.local = { alias: local?.alias ?? null, est_tokens: estimate }
     if (base && local) {
+      const localStartedMs = await clockNow($)
       const out = await runLocal($, e, base, local.alias, local.timeoutMs)
-      if (out && hasChatTemplateLeak(out.text)) {
+      const leaked = out !== undefined && hasChatTemplateLeak(out.text)
+      await logExecutorOutcome($, 'local', out && !leaked ? 'ok' : 'failed', localStartedMs, { tier: local.alias, job_id: e.backgroundJob, reason: leaked ? 'answer contains chat-template syntax' : out ? undefined : 'no checked answer' })
+      if (leaked) {
         $.ui.log(`ai-delegation: local ${local.alias} failed: answer contains chat-template syntax`)
         await logDecision($, `local ${local.alias} failure: answer contains chat-template syntax`)
         event.reasons[`local ${local.alias}`] = 'answer contains chat-template syntax'
