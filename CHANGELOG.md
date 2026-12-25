@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.109.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.108.1...v6.109.0) (2026-12-25)
+
+
+### Features
+
+* **jpe-ai-delegation:** use prepaid plans and our own model first ([#1144](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1144)) ([57e87e9](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/57e87e9655514cb74dea5be83f3be29d428f85a3))
+
 ## [6.108.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.108.0...v6.108.1) (2026-12-25)
 
 
