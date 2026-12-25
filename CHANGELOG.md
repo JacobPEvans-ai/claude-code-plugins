@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.105.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.105.3...v6.105.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** answer every kind of task on the trusted local lane ([#1128](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1128)) ([4357b1d](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4357b1d2aa750ac51431d75c7f676eb877e9a4ee))
+
 ## [6.105.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.105.2...v6.105.3) (2026-12-25)
 
 
