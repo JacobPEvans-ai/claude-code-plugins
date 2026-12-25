@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.54.0...jpe-ai-delegation-v1.55.0) (2026-12-25)
+
+
+### Features
+
+* **jpe-ai-delegation:** report Claude and agy usage to the metrics store ([#1140](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1140)) ([bf94dcd](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bf94dcd4c4ffbd6b9da3877859955ef572b7160f))
+
 ## [1.54.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.53.2...jpe-ai-delegation-v1.54.0) (2026-12-25)
 
 
