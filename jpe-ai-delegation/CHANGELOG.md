@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.4...jpe-ai-delegation-v1.53.0) (2026-12-25)
+
+
+### Features
+
+* **jpe-ai-delegation:** place plain Agent calls without tags in the prompt ([#1132](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1132)) ([2de7065](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/2de7065a9bd0d26200b9aee9c2b0a03f8f8de1c3))
+
 ## [1.52.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.52.3...jpe-ai-delegation-v1.52.4) (2026-12-25)
 
 
