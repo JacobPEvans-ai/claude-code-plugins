@@ -18,9 +18,9 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Nothing in the session prompt** - The router infers the kind of work and its repository, so a session makes a plain
   `Agent` call. Tags still win when present. A prompt that names no path belongs to the session's repository for the
   trusted local lane only; a public sandbox lane still needs a tag or a path in a verified public repository
-- **Codex eligibility** - When the metrics feed has no fresh Codex row, the hook reads the native `codex-quota`
-  command instead (cached for four hours, failures for ten minutes) and skips Codex unless it exits 0 below the
-  100-percent used threshold, so a subscription is used in full
+- **Codex eligibility** - The hook skips Codex whenever the native `codex-quota` command refuses, whatever the metrics
+  feed says. It keeps each answer for ten minutes. When the feed has no fresh Codex row, Codex runs only if
+  `codex-quota` exits 0 below the 100-percent used threshold
 - **No Claude rung** - No spawn runs on a Claude model: native custom agents take the executor ladder, and when no
   non-Claude executor answers the spawn is refused with `no non-Claude executor answered; nothing ran`, or, when an
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
@@ -34,8 +34,11 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
-- **Coding lanes** - Qwen Code and OpenCode on Qwen Cloud are untrusted public lanes; trusted local Qwen Code is the
-  private fallback, with OpenCode local tried only for `[class: simple]` work
+- **Coding lanes** - The prepaid ZCode and Qwen Cloud plans come first, then the trusted local model, then the other
+  subscriptions, and Antigravity last. The prepaid plans are untrusted public lanes, so private work starts at the
+  trusted local model, and so does `[class: simple]` work
+- **Antigravity share** - Antigravity uses at most 14% of its week per UTC day. It does not run while its usage is
+  unknown
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
   configured. A collector failure never changes the routed result
 - **Subscription usage** - The same collector receives `agent_quota_used_percent`, `agent_quota_window_seconds` and

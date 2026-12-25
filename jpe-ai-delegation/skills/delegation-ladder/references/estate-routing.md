@@ -22,15 +22,18 @@ work only while that key's remaining budget is fresh and above zero.
 ## Order
 
 1. **Eligibility.** A row runs only if it may see the payload and meets every need. Absolute local paths and worktrees
-   need a local workspace, which a public sandbox lacks. Public coding tries the untrusted sandboxes first; private work
-   uses only Codex, Antigravity and trusted local rows. Repository visibility is cached for one hour.
+   need a local workspace, which a public sandbox lacks. Private work uses only trusted local rows, Codex and
+   Antigravity. Repository visibility is cached for one hour.
 2. **Local text.** Generic text work goes to the on-host `small` alias, or `medium` for a larger prompt. An untagged spawn
    is classified once by `small`; a failed classification leaves routing unchanged. An empty, cut or late answer falls
    through.
 3. **Quota.** The hook reads quota once per session and refreshes it every 10 minutes. It drops an executor with a live
-   window at 100% and ranks the rest by headroom against pace, then price. A sample older than 15 minutes is
-   `quota_stale`, a missing series `quota_missing` and a failed query `quota_unreachable`.
-4. **Fall through.** Failure or an empty answer moves to the next row. Only a forbidden model, a retired agent type, a
+   window at 100%, and Codex whenever `codex-quota` refuses. A sample older than 15 minutes is `quota_stale`, a missing
+   series `quota_missing` and a failed query `quota_unreachable`.
+4. **Rank.** Promotions, the prepaid ZCode and Qwen Cloud plans, our own model, the other subscriptions, Antigravity.
+   Headroom against pace, then price, orders the rows inside a tier. Simple work starts at our own model. Antigravity
+   uses at most 14% of its week per UTC day and does not run while its usage is unknown.
+5. **Fall through.** Failure or an empty answer moves to the next row. Only a forbidden model, a retired agent type, a
    prohibited payload, a cancelled job or a sandbox job that might still open a PR stops routing early.
 
 ## Limits and cooldowns

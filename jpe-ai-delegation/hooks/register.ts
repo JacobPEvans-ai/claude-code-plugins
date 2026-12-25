@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
-import { CODEX_SHIP_ENV_SCRUB, agyUsage, claudeUsage, promptPaths, repositoryTag, usageMetrics } from './lib/policy'
+import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -21,11 +21,9 @@ const KIND_OUTPUT_TOKENS = 16
 const NO_THINKING = { chat_template_kwargs: { enable_thinking: false } }
 const JUDGE_TIMEOUT_MS = 60_000
 const CODEX_QUOTA_TIMEOUT_MS = 15_000
-// A decisive native read serves for four hours; an unknown one is retried after ten minutes.
-const CODEX_QUOTA_TTL_MS = 14_400_000
-const CODEX_QUOTA_FAILURE_TTL_MS = 600_000
 const CODEX_QUOTA_KEY = 'codex-quota'
 const AGY_USAGE_KEY = 'agy-usage-at'
+const AGY_DAY_KEY = 'agy-day'
 // The detached background path waits at most this long for a cooling executor row before it gives up.
 const BACKGROUND_WAIT_MAX_MS = 2_700_000
 const QUOTA_TIMEOUT_MS = 3_000
@@ -244,14 +242,13 @@ async function readCodexQuota($: Engine): Promise<CodexQuotaRead> {
   }
 }
 
-// The native read behind the metrics feed, cached in the plugin's store: a decisive read serves for four hours and an
-// unknown one for ten minutes. Without a clock reading every call re-runs the command and nothing is cached.
+// The native read behind the metrics feed, cached in the plugin's store for ten minutes. Without a clock reading every
+// call re-runs the command and nothing is cached.
 async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
   const now = await clockNow($)
   try {
     const cached = (await $.store.get(CODEX_QUOTA_KEY)) as NativeQuota | undefined
-    const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 &&
-      (cached.kind === 'unknown' ? now - cached.at < CODEX_QUOTA_FAILURE_TTL_MS : (cached.kind === 'ok' || cached.kind === 'exhausted') && now - cached.at < CODEX_QUOTA_TTL_MS)
+    const fresh = typeof cached?.at === 'number' && Number.isFinite(cached.at) && now !== null && now - cached.at >= 0 && now - cached.at < QUOTA_REFRESH_MS
     // A cached percent is judged against the current threshold, so a threshold change applies before the cache expires.
     if (fresh && cached) return typeof cached.used === 'number' ? { ...cached, kind: cached.used >= QUOTA_EXHAUSTED_PERCENT ? 'exhausted' : 'ok' } : cached
   } catch {
@@ -268,10 +265,11 @@ async function nativeCodexQuota($: Engine): Promise<NativeQuota> {
   return read
 }
 
-// The native read decides codex whenever the feed left it without a score: eligible below the threshold with its used
-// percent recorded, exhausted at or above it or on a refusal, and quota_unknown when no decisive read is possible.
+// A refusal by the native read always wins. Below the threshold it decides codex only when the feed left it without a
+// score, and codex is quota_unknown when neither has an answer.
 async function applyNativeCodex($: Engine, view: QuotaView): Promise<void> {
   const read = await nativeCodexQuota($)
+  if (read.kind !== 'exhausted' && view.scores.codex) return
   if (read.kind === 'unknown') {
     view.nativeSkips.codex = 'quota_unknown'
     return
@@ -281,7 +279,6 @@ async function applyNativeCodex($: Engine, view: QuotaView): Promise<void> {
 }
 
 // Scores for table rows that name a quota executor, judged for staleness at this moment. Rows without one stay unknown.
-// When the feed leaves codex without a score, the native `codex-quota` read decides instead.
 async function currentQuota($: Engine, table: readonly ExecutorRow[]): Promise<QuotaView> {
   const read = await quotaRows($)
   const ms = await clockNow($)
@@ -302,8 +299,7 @@ async function currentQuota($: Engine, table: readonly ExecutorRow[]): Promise<Q
     const score = r.quota ? rowScore(adapted.rows, r.quota, now) : undefined
     if (score) view.scores[r.id] = score
   }
-  // The feed is the decider only while it answers for codex; a missing or stale codex row falls to the native read.
-  if (view.scores.codex === undefined && ids.includes('codex')) await applyNativeCodex($, view)
+  if (ids.includes('codex') && !view.scores.codex?.exhausted) await applyNativeCodex($, view)
   return view
 }
 
@@ -653,6 +649,8 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   } catch {
     return { reason: 'not installed', notInstalled: true }
   }
+  const hold = await agyHold($)
+  if (hold) return { reason: hold }
   let failure: string | undefined
   let reason: string | undefined
   let exitCode: number | undefined
@@ -1603,19 +1601,32 @@ async function exportUsage($: Engine, windows: readonly UsageWindow[]): Promise<
   await postTelemetry($, 'metrics', () => ({ resourceMetrics: [{ resource: TELEMETRY_RESOURCE, scopeMetrics: [{ scope: { name: 'jpe-ai-delegation' }, metrics: usageMetrics(windows, now) }] }] }))
 }
 
-// `agy usage` takes seconds, so sessions that start close together share one read.
-async function exportAgyUsage($: Engine): Promise<void> {
+// `agy usage` takes seconds, so calls that come close together share one read.
+async function readAgyUsage($: Engine): Promise<void> {
   try {
     const now = await clockNow($)
-    if (now === null || !(await collectorEndpoint($))) return
+    if (now === null) return
     const last = await $.store.get(AGY_USAGE_KEY)
     if (typeof last === 'number' && now >= last && now - last < QUOTA_REFRESH_MS) return
     await $.store.set(AGY_USAGE_KEY, now)
     const result = await withTimeout($, $.process.run(['agy', 'usage'], { timeoutMs: CODEX_QUOTA_TIMEOUT_MS, env: { PATH: await childPath($) } }), CODEX_QUOTA_TIMEOUT_MS)
-    if (result.exitCode === 0) await exportUsage($, agyUsage(result.stdout))
+    if (result.exitCode !== 0) return
+    const windows = agyUsage(result.stdout)
+    const used = windows.find((w) => w.window === 'gemini_weekly')?.used
+    if (used !== undefined) await $.store.set(AGY_DAY_KEY, agyDay((await $.store.get(AGY_DAY_KEY)) as AgyDay | undefined, used, now))
+    await exportUsage($, windows)
   } catch {
-    // No agy, or no answer in time: the metrics store keeps the last reading.
+    // No agy, or no answer in time: the last reading stays.
   }
+}
+
+// Why Antigravity must not run now, or undefined. Without a reading from today its daily share is unknown.
+async function agyHold($: Engine): Promise<string | undefined> {
+  await readAgyUsage($)
+  const now = await clockNow($)
+  const kept = (await $.store.get(AGY_DAY_KEY).catch(() => undefined)) as AgyDay | undefined
+  if (now === null || kept?.day !== utcDay(now)) return 'usage unknown'
+  return kept.used - kept.from >= AGY_DAILY_PERCENT ? `daily share of ${AGY_DAILY_PERCENT}% of its week used` : undefined
 }
 
 async function logRoute($: Engine, event: RouteEvent, chosen: string, reason: string): Promise<void> {
@@ -1818,12 +1829,9 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   let labelPromise: Promise<Label> | undefined
   const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
   const ranked = rankRows(rows, scores, now)
-  // OpenCode local is a simple-task fallback only. Every other task ends at trusted local Qwen Code.
-  const ordinaryOrder = ranked.order.filter((id) => id !== 'opencode-local')
-  const simpleOrder = ['qwen-code-local', 'opencode-local', 'codex', 'agy', 'qwen-code-qwencloud']
-  const ordered = simple
-    ? simpleOrder.filter((id) => ranked.order.includes(id))
-    : [...ordinaryOrder.filter((id) => id !== 'qwen-code-local'), ...ordinaryOrder.filter((id) => id === 'qwen-code-local')]
+  // Simple work goes to our own model before any subscription.
+  const own = new Set(rows.filter(isOwnModel).map((r) => r.id))
+  const ordered = simple ? [...ranked.order.filter((id) => own.has(id)), ...ranked.order.filter((id) => !own.has(id))] : ranked.order
   Object.assign(skipped, ranked.skipped)
   // A codex row the native read could not decide is not a candidate, whatever its feed telemetry says.
   for (const [id, why] of Object.entries(quota.nativeSkips)) skipped[id] = why
@@ -2045,7 +2053,7 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     interactive = e.isInteractive === true
     void quotaRows($)
-    void exportAgyUsage($)
+    void readAgyUsage($)
     return next(e)
   }).catch(($, e, next) => next(e))
 
