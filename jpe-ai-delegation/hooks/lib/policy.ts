@@ -851,6 +851,14 @@ export const agyUsage = (stdout: string): UsageWindow[] => stdout.split('\n').fl
   return [{ executor: 'agy', window: `${pool.split(' ')[0].toLowerCase()}_${kind}`, used: 100 - Number(remaining), seconds: WINDOW_SECONDS[kind], resetsAt }]
 })
 
+// Antigravity may use at most this share of its week per UTC day.
+export const AGY_DAILY_PERCENT = 14
+// The first reading of the day is the baseline. A lower reading means the week was reset, so it becomes the baseline.
+export type AgyDay = { day: string; from: number; used: number }
+export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+export const agyDay = (kept: AgyDay | undefined, used: number, ms: number): AgyDay =>
+  ({ day: utcDay(ms), from: kept?.day === utcDay(ms) ? Math.min(kept.from, used) : used, used })
+
 // The OTLP gauges for a set of windows, under the names the quota query reads.
 export function usageMetrics(windows: readonly UsageWindow[], ms: number): unknown[] {
   const gauge = (name: string, value: (w: UsageWindow) => number) => ({
@@ -885,7 +893,13 @@ export function codexFailure(stdout: string): string | undefined {
   return message
 }
 
-// Promotions rank first, followed by regular rows and Antigravity. Exhausted rows skip and no row drops by ranking.
+// Promotions, then the prepaid ZCode and Qwen Cloud plans, then our own model, then the other subscriptions, then
+// Antigravity.
+const rankTier = (r: ExecutorRow): number =>
+  r.kind === 'promotion' ? 0 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 1 : isOwnModel(r) ? 2 : r.transport === 'agy' ? 4 : 3
+export const isOwnModel = (r: ExecutorRow): boolean => r.transport === 'sandbox' && r.private_ok
+
+// Tiers rank first, then usage pace inside each tier. Exhausted rows skip and no row drops by ranking.
 // Under-line rows rank by distance descending, unknown rows by price times peak multiplier, and over-line rows by least
 // over; ties keep table order and each row uses its smallest distance. Pace line is 0 at start, 100 one day before reset
 // (at reset for <2-day windows); effective score is route-line telemetry only.
@@ -899,9 +913,6 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
     effective[r.id] = s === undefined ? null : s / (Math.max(r.price, 0.01) * peakMultiplier(r, nowMs))
     return true
   })
-  const promos = open.filter((r) => r.kind === 'promotion')
-  const fallbackAgy = open.filter((r) => r.transport === 'agy' && r.kind !== 'promotion')
-  const regular = open.filter((r) => r.transport !== 'agy' && r.kind !== 'promotion')
   const tableIndex = new Map(rows.map((r, index) => [r.id, index]))
   const orderByPace = (group: ExecutorRow[]): ExecutorRow[] => {
     const distance = (r: ExecutorRow): number | undefined => {
@@ -915,6 +926,5 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
     const over = group.filter((r) => distance(r) !== undefined && distance(r)! < 0).sort(compareDistance)
     return [...under, ...unknown, ...over]
   }
-  const orderedRegular = [...orderByPace(regular), ...orderByPace(fallbackAgy)]
-  return { order: [...orderByPace(promos), ...orderedRegular].map((r) => r.id), skipped, effective }
+  return { order: [0, 1, 2, 3, 4].flatMap((n) => orderByPace(open.filter((r) => rankTier(r) === n))).map((r) => r.id), skipped, effective }
 }

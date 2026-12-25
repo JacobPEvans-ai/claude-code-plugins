@@ -71,6 +71,7 @@ function world(w: World = {}) {
   const calls: Call[] = []
   const writes: string[] = []
   const storeMap = new Map<string, unknown>()
+  let agyLeft = 79
   const fetches: { url: string; body?: string }[] = []
   const quotaFetches: string[] = []
   const quotaHeaders: Record<string, string>[] = []
@@ -263,7 +264,7 @@ function world(w: World = {}) {
         if (argv[1] === 'qwen' || argv[1] === 'opencode' || (argv[1] !== undefined && w.localCliAvailable?.includes(argv[1]))) return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1] ?? '') ? 0 : 1 }
         return { ...RAN, exitCode: w.sandboxAvailable === false ? 1 : 0 }
       }
-      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: 'Gemini Models\tWeekly Limit Remaining\t79%\t2026-12-26T22:44:13Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n' }
+      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: `Gemini Models\tWeekly Limit Remaining\t${agyLeft}%\t2026-12-26T22:44:13Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n` }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
         clockNow += w.agyElapsedMs ?? 0
         const stdout = [
@@ -414,7 +415,7 @@ function world(w: World = {}) {
       return handler.caught($, e, next)
     }
   }
-  return { agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
+  return { setAgyLeft: (left: number) => { agyLeft = left }, agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -466,10 +467,11 @@ const errorRefusedText = (cause: string) => `FAIL | router | ${NO_EXECUTOR} (err
 const refusedText = `FAIL | router | ${NO_EXECUTOR}\n\n[fell through: ${AGY_LADDER}]\n\n[routing stopped]`
 const refusedRoute = { chosen: 'stopped', reason: NO_EXECUTOR_REASON }
 // The fall-through note the hook inserts directly above the footer: every executor tried first, each with its reason.
-const SANDBOX_LADDER = 'zcode: not installed; qwen-code-qwencloud: not installed; opencode-qwencloud: not installed; opencode-go: not installed; cursor: not installed'
-const LOCAL_LADDER = 'qwen-code-local: not installed'
+const FIRST_LADDER = 'zcode: not installed; qwen-code-qwencloud: not installed; opencode-qwencloud: not installed; qwen-code-local: not installed'
+const REST_LADDER = 'opencode-go: not installed; cursor: not installed'
+const SANDBOX_LADDER = `${FIRST_LADDER}; ${REST_LADDER}`
 const refusedWith = (note: string, text: string = NO_EXECUTOR, includeAgy = text === NO_EXECUTOR): string => {
-  const fallThrough = includeAgy && note !== AGY_LADDER ? `${note}; ${AGY_LADDER}${note.includes(SANDBOX_LADDER) ? `; ${LOCAL_LADDER}` : ''}` : note
+  const fallThrough = includeAgy && note !== AGY_LADDER ? `${note}; ${AGY_LADDER}` : note
   return `FAIL | router | ${text}\n\n[fell through: ${fallThrough}]\n\n[routing stopped]`
 }
 const runs = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.argv[0] === 'codex' && c.argv[1] === 'exec')
@@ -740,17 +742,15 @@ describe('policy', () => {
     expect(EXECUTOR_TABLE.map((r) => r.id)).toEqual(['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local', 'opencode-local'])
     expect(EXECUTOR_TABLE.every((r) => validRow(r))).toBe(true)
   })
-  test('Antigravity ranks after the other subscriptions', () => {
+  test('the prepaid plans rank first, then our own model, then the other subscriptions by pace, then Antigravity', () => {
     const now = Date.parse('2026-11-14T12:00:00Z')
     const atDistance = (distance: number) => ({ exhausted: false, used: 50 - distance, line: 50, distance })
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'codex', 'cursor', 'agy'])
-    expect(rankRows(EXECUTOR_TABLE, { codex: atDistance(30) }, now).order).toEqual(['codex', 'qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'cursor', 'agy'])
-    expect(rankRows(EXECUTOR_TABLE, { 'qwen-code-qwencloud': atDistance(-1), codex: atDistance(1), cursor: { exhausted: true } }, now).order).toEqual(['codex', 'qwen-code-local', 'opencode-local', 'zcode', 'opencode-qwencloud', 'opencode-go', 'qwen-code-qwencloud', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-local', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, { 'qwen-code-qwencloud': atDistance(-1), codex: atDistance(30), cursor: { exhausted: true }, agy: atDistance(40) }, now).order).toEqual(['zcode', 'opencode-qwencloud', 'qwen-code-qwencloud', 'qwen-code-local', 'opencode-local', 'codex', 'opencode-go', 'agy'])
   })
-  test('unknown scores keep table order and private work reaches trusted executors only', () => {
+  test('private work reaches trusted executors only', () => {
     const now = Date.parse('2026-11-14T12:00:00Z')
     expect(eligibleRows(EXECUTOR_TABLE, false, 0).rows.map((r) => r.id)).toEqual(['codex', 'agy', 'qwen-code-local', 'opencode-local'])
-    expect(rankRows(EXECUTOR_TABLE, { codex: { score: 3, exhausted: false, used: 10, line: 50, distance: 40 } }, now).order).toEqual(['codex', 'qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'cursor', 'agy'])
     expect(rankRows(EXECUTOR_TABLE, {}, now).skipped).toEqual({})
   })
   test('the operator retired map matches a spawn by its plain name, namespace or not', () => {
@@ -803,15 +803,9 @@ describe('custom agent tool authority', () => {
         const w = world({ quota, definition: `---\nmodel: ${model}\n---\nImplement the requested change.` })
         const result = text(await w.agent({ ...coding, subagent_type: 'worker' }))
         const event = routeEvents(w).at(-1)
-        if (quota === 0) {
-          expect(result).toContain('codex luna xhigh')
-          expect(event.chosen).toBe('codex')
-          expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
-        } else {
-          expect(result).toContain('routed: ZCode sandbox')
-          expect(event.chosen).toBe('zcode')
-          expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(true)
-        }
+        expect(result).toContain('routed: ZCode sandbox')
+        expect(event.chosen).toBe('zcode')
+        expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(true)
       }
     })
   }
@@ -1000,15 +994,9 @@ describe('custom agent tool authority', () => {
       const w = world({ quota, definition: '---\nmodel: luna\n---\nImplement the requested change.' })
       const result = text(await w.agent({ ...coding, subagent_type: 'worker' }))
       const event = routeEvents(w).at(-1)
-      if (quota === 0) {
-        expect(result).toContain('codex luna xhigh')
-        expect(event.chosen).toBe('codex')
-        expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
-      } else {
-        expect(result).toContain('routed: ZCode sandbox')
-        expect(event.chosen).toBe('zcode')
-        expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'zcode', 'owner/project'])
-      }
+      expect(result).toContain('routed: ZCode sandbox')
+      expect(event.chosen).toBe('zcode')
+      expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'zcode', 'owner/project'])
     }
   })
   for (const model of ['inherit', undefined]) {
@@ -1135,16 +1123,8 @@ describe('Codex rung', () => {
       expect(runs(w)[0].argv).not.toContain('workspace-write')
     })
   }
-  test('known at-pace Codex ranks ahead of unknown sandboxes for tagged public coding', async () => {
-    const w = world()
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex', eligible: ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local'], scores: { codex: { used: 50, line: 50 } } })
-    expect(runs(w)).toHaveLength(1)
-    expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
-    expect(w.fetches.map((f) => f.url)).toEqual(['https://api.github.com/repos/owner/project'])
-  })
   test('untagged public work still classifies onto Codex Luna', async () => {
-    const w = world({ env: gateways })
+    const w = world({ sandboxAvailable: false, env: gateways })
     expect(text(await w.agent({ description: '[class: public] [repo: owner/project]' }))).toContain('codex luna xhigh')
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
     expect(w.fetches.filter((f) => !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
@@ -2253,10 +2233,6 @@ describe('scoring and eligibility policy', () => {
     expect(eligible.rows.map((row) => row.id)).toEqual(['codex', 'agy', 'qwen-code-local', 'opencode-local'])
     expect(eligible.skipped).toMatchObject({ 'qwen-code-qwencloud': 'ineligible', 'opencode-qwencloud': 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
   })
-  test('rankRows puts Antigravity after the other executor rows', () => {
-    const ordered = rankRows(EXECUTOR_TABLE, {}, Date.parse('2026-11-14T12:00:00Z')).order
-    expect(ordered.at(-1)).toBe('agy')
-  })
   test('score is unused-at-pace per hour left, the binding window wins, 100% excludes', () => {
     const at = (used: number) => ({ used_percent: used, window_seconds: 2000, reset_at: 2000 })
     expect(scoreWindows([at(50)], 1000)).toEqual({ score: 0, exhausted: false, used: 50, line: 50, distance: 0 })
@@ -2307,24 +2283,24 @@ describe('usage pace ranking', () => {
   const row = (id: string) => EXECUTOR_TABLE.find((item) => item.id === id)!
 
   test('an under-line executor ranks ahead of an over-line executor', () => {
-    const rows = [row('qwen-code-qwencloud'), row('codex')]
-    const scores = { 'qwen-code-qwencloud': atDistance(-1), codex: atDistance(1) }
-    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'qwen-code-qwencloud'])
+    const rows = [row('cursor'), row('codex')]
+    const scores = { 'cursor': atDistance(-1), codex: atDistance(1) }
+    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor'])
   })
   test('under-line executors rank by distance descending and ties keep table order', () => {
-    const rows = [row('qwen-code-qwencloud'), row('codex'), row('cursor')]
-    const scores = { 'qwen-code-qwencloud': atDistance(10), codex: atDistance(30), cursor: atDistance(30) }
-    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'qwen-code-qwencloud'])
+    const rows = [row('opencode-go'), row('codex'), row('cursor')]
+    const scores = { 'opencode-go': atDistance(10), codex: atDistance(30), cursor: atDistance(30) }
+    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'opencode-go'])
   })
   test('all over-line executors rank with the least over first', () => {
-    const rows = [row('qwen-code-qwencloud'), row('codex'), row('cursor')]
-    const scores = { 'qwen-code-qwencloud': atDistance(-30), codex: atDistance(-5), cursor: atDistance(-10) }
-    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'qwen-code-qwencloud'])
+    const rows = [row('opencode-go'), row('codex'), row('cursor')]
+    const scores = { 'opencode-go': atDistance(-30), codex: atDistance(-5), cursor: atDistance(-10) }
+    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'cursor', 'opencode-go'])
   })
   test('unknown executors stay between known under-line and over-line executors', () => {
-    const rows = [row('qwen-code-qwencloud'), row('opencode-go'), row('codex')]
-    const scores = { 'qwen-code-qwencloud': atDistance(-1), codex: atDistance(1) }
-    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'opencode-go', 'qwen-code-qwencloud'])
+    const rows = [row('cursor'), row('opencode-go'), row('codex')]
+    const scores = { 'cursor': atDistance(-1), codex: atDistance(1) }
+    expect(rankRows(rows, scores, now).order).toEqual(['codex', 'opencode-go', 'cursor'])
   })
   test('promotions lead regular executor rows', () => {
     const rows = [
@@ -2351,7 +2327,7 @@ describe('usage pace ranking', () => {
   test('equal distances and unknown scores keep table order within each transport group', () => {
     const equal = { 'qwen-code-qwencloud': atDistance(30), 'opencode-go': atDistance(30), codex: atDistance(30), cursor: atDistance(30) }
     expect(rankRows(EXECUTOR_TABLE, equal, now).order[0]).toBe('qwen-code-qwencloud')
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order[0]).toBe('qwen-code-local')
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order[0]).toBe('zcode')
     expect(rankRows(EXECUTOR_TABLE, {}, now).order.at(-1)).toBe('agy')
   })
   test('the line reaches 100 at the one-day margin for a long window', () => {
@@ -2386,7 +2362,7 @@ describe('usage pace ranking', () => {
     expect(typeof event.scores.codex.line).toBe('number')
   })
   test('no readings rank regular rows before Antigravity', async () => {
-    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(rankRows(EXECUTOR_TABLE, {}, now).order).toEqual(['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-local', 'opencode-go', 'codex', 'cursor', 'agy'])
     const w = world({ quotaUrl: null })
     await w.agent(coding)
     const event = routeEvents(w).at(-1)
@@ -2397,7 +2373,7 @@ describe('usage pace ranking', () => {
   test('no readings keep promotions first and Antigravity last', () => {
     const promotion = { id: 'promo-free', transport: 'sandbox', tool: 'opencode-free', trust: 'sandbox-public', private_ok: false, price: 0, kind: 'promotion', expires: '2030-01-01T00:00:00Z' }
     const rows = mergeExecutorRows(EXECUTOR_TABLE, [promotion]).rows
-    expect(rankRows(rows, {}, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['promo-free', 'qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'codex', 'cursor', 'agy'])
+    expect(rankRows(rows, {}, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['promo-free', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-local', 'opencode-go', 'codex', 'cursor', 'agy'])
   })
 })
 
@@ -2461,11 +2437,11 @@ describe('routing batch', () => {
     for (const t of ['router', 'routing', 'memory', 'clusters', 'keyboard', 'monkey']) expect(credentialBrief(`the ${t} change`)).toBe(false)
     expect(mandatoryLabel('router work')).toBe('bulk-complex')
   })
-  test('6: with Qwen disabled, public-repo code takes OpenCode Go', async () => {
+  test('6: with the prepaid plans unavailable, public-repo code takes our own model', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'opencode' } })
-    expect(text(await w.agent(coding))).toContain('[routed: OpenCode Go sandbox;')
-    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'opencode', 'owner/project'])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud'] })
+    expect(text(await w.agent(coding))).toContain('[routed: trusted local Qwen Code')
+    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'qwen-code-local', '--profile'])
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud'] })
   })
   test('7: private-repo code with Codex exhausted uses the trusted local homelab row', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, untrustedJobOutput: 'DONE|j-0123456789abcdef|https://github.com/owner/project/pull/12\n', pr: PR })
@@ -2474,15 +2450,16 @@ describe('routing batch', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', eligible: ['codex', 'agy', 'qwen-code-local'] })
     expect(w.nextCalls).toEqual([])
   })
-  test('8: private-repo code with Codex quota to spare lands on Codex', async () => {
-    const w = world({ env: gateways, repository: { visibility: 'private', private: true }, codexWindows: [{ used_percent: 10, window_seconds: 2000, reset_at: 2000 }] })
+  test('8: private-repo code goes to our own model, and to Codex when that is not available', async () => {
+    const own = world({ env: gateways, repository: { visibility: 'private', private: true }, pr: PR })
+    expect(text(await own.agent(coding))).toContain('[routed: trusted local Qwen Code')
+    const w = world({ sandboxAvailable: false, env: gateways, repository: { visibility: 'private', private: true }, codexWindows: [{ used_percent: 10, window_seconds: 2000, reset_at: 2000 }] })
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
     expect(Math.round(routeEvents(w).at(-1).scores.codex.score)).toBe(80)
   })
-  test('8b: a positive Codex score keeps the public coding route on Codex', async () => {
+  test('8b: public code goes to a prepaid plan even while Codex has quota to spare', async () => {
     const w = world({ env: gateways, codexWindows: [{ used_percent: 10, window_seconds: 2000, reset_at: 2000 }] })
-    expect(text(await w.agent(coding))).toContain('codex luna xhigh')
-    expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(false)
+    expect(text(await w.agent(coding))).toContain('[routed: ZCode sandbox;')
   })
   for (const quota of [0, 1]) {
     test(`9: sensitive public-repo code never reaches a sandbox (quota ${quota})`, async () => {
@@ -2491,11 +2468,7 @@ describe('routing batch', () => {
       const r = await w.agent(call)
       expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
       expect(w.fetches.filter((f) => !f.url.includes('/pulls/') && !classifierCalls(w).includes(f) && !labelClassifyCalls(w).includes(f))).toEqual([])
-      if (quota === 0) expect(text(r)).toContain('codex luna xhigh, class bulk-complex')
-      else {
-        expect(text(r)).toContain('[routed: trusted local Qwen Code')
-        expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
-      }
+      expect(text(r)).toContain('[routed: trusted local Qwen Code')
     })
   }
   test('10: Explore needs tools and is refused when Codex is exhausted', async () => {
@@ -2671,10 +2644,7 @@ describe('quota from the metrics store', () => {
   test('a non-empty token file uses declared filesystem methods and sends a trimmed bearer header on the quota GET only', async () => {
     const w = world({ env: { ...gateways, AGENT_QUOTA_TOKEN_FILE: TOKEN_FILE }, files: { [TOKEN_FILE]: `  ${SECRET}\n` } })
     await w.agent(coding)
-    expect(w.fsStats).toEqual([
-      { path: TOKEN_FILE, resolve: false },
-      { path: '/home/test/.codex/sessions/2026/12/19/2026-12-19T00-00-00-fixture.jsonl', resolve: undefined },
-    ])
+    expect(w.fsStats).toEqual([{ path: TOKEN_FILE, resolve: false }])
     expect(w.quotaHeaders).toEqual([{ accept: 'application/json', Authorization: `Bearer ${SECRET}` }])
     expect(w.allFetches.length).toBeGreaterThan(1)
     expect(tokenSightings(w)).toBe(1)
@@ -2847,16 +2817,16 @@ describe('codex quota from the native command', () => {
 describe('cursor executor', () => {
   const at = (used: number) => [{ used_percent: used, window_seconds: 2000, reset_at: 2000 }]
   test('Codex exhausted and Cursor available: Cursor is chosen, not Haiku', async () => {
-    const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'cursor-agent' } })
+    const w = world({ unknownTools: ['qwen-code-local'], quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'cursor-agent' } })
     expect(text(await w.agent(coding))).toContain('[routed: Cursor sandbox;')
-    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'cursor-agent', 'owner/project'])
+    expect(w.calls.find((c) => c.argv.includes('cursor-agent'))?.argv.slice(0, 5)).toEqual(['untrusted-job', 'start', '--tool', 'cursor-agent', 'owner/project'])
     expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'cursor', fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go'] })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'cursor', fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-go'] })
   })
-  test('Codex fails before unknown executors and nothing falls back to a Claude model', async () => {
+  test('a Codex failure moves on to the next rows and nothing falls back to a Claude model', async () => {
     const w = world({ codexExit: 7, sandboxAvailable: false, env: gateways })
-    expect(text(await w.agent(coding))).toBe(refusedWith(`codex: exit 7; ${SANDBOX_LADDER}`))
-    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['codex', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'cursor', 'agy', 'qwen-code-local'], scores: { codex: { used: 50, line: 50 } } })
+    expect(text(await w.agent(coding))).toBe(refusedWith(`${FIRST_LADDER}; codex: exit 7; ${REST_LADDER}`))
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'codex', 'opencode-go', 'cursor', 'agy'], scores: { codex: { used: 50, line: 50 } } })
     expect(w.nextCalls).toEqual([])
   })
   test('at-pace Codex ranks before unknown Cursor', () => {
@@ -2864,13 +2834,10 @@ describe('cursor executor', () => {
     const scores = { codex: { score: 0, exhausted: false, used: 50, line: 50, distance: 0 } }
     expect(rankRows(rows, scores, Date.parse('2026-11-14T12:00:00Z')).order).toEqual(['codex', 'cursor'])
   })
-  test('an under-line Cursor ranks first; an exhausted one drops it', async () => {
-    const lead = world({ env: gateways, cursorWindows: at(10) })
-    expect(text(await lead.agent(coding))).toContain('[routed: Cursor sandbox;')
-    expect(routeEvents(lead).at(-1).scores.cursor.exhausted).toBe(false)
+  test('an exhausted Cursor drops out', async () => {
     const out = world({ quota: 1, sandboxAvailable: false, env: gateways, cursorWindows: at(100) })
-    expect(text(await out.agent(coding))).toBe(refusedWith('zcode: not installed; qwen-code-qwencloud: not installed; opencode-qwencloud: not installed; opencode-go: not installed; agy: not installed; qwen-code-local: not installed', NO_EXECUTOR, false))
-    expect(routeEvents(out).at(-1)).toMatchObject({ ...refusedRoute, scores: { cursor: { exhausted: true } }, fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'agy', 'qwen-code-local'] })
+    expect(text(await out.agent(coding))).toBe(refusedWith(`${FIRST_LADDER}; opencode-go: not installed; ${AGY_LADDER}`, NO_EXECUTOR, false))
+    expect(routeEvents(out).at(-1)).toMatchObject({ ...refusedRoute, scores: { cursor: { exhausted: true } }, fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-go', 'agy'] })
     expect(out.nextCalls).toEqual([])
   })
   test('a failed Cursor quota row leaves its score unknown', async () => {
@@ -2930,10 +2897,10 @@ describe('executor table', () => {
       cursor: { exhausted: true },
     }
     const r = rankRows(rows, scores, peakMonday)
-    expect(r.order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'agy'])
+    expect(r.order).toEqual(['promo-free', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-local', 'codex', 'opencode-go', 'agy'])
     expect(r.effective).toMatchObject({ 'opencode-go': 5, codex: 8 })
     expect(r.skipped).toEqual({ cursor: 'exhausted' })
-    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'codex', 'opencode-go', 'qwen-code-local', 'opencode-local', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'agy'])
+    expect(rankRows(rows, scores, Date.parse('2026-11-14T07:30:00Z')).order).toEqual(['promo-free', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'opencode-local', 'codex', 'opencode-go', 'agy'])
   })
   test('an override promotion sorts first for public code while it lasts', async () => {
     const w = world({ quota: 1, env: gateways, files: { [OVERRIDE]: JSON.stringify([{ ...promo, expires: '2030-01-01T00:00:00Z' }]) } })
@@ -2959,15 +2926,15 @@ describe('executor table', () => {
     expect(text(await w.agent(coding))).toContain('[routed: ZCode sandbox;')
     expect(w.calls.some((c) => c.stdin === 'executor override unreadable; using the built-in table\n')).toBe(true)
   })
-  test('private work with Codex failing: skip reasons name every row', async () => {
-    const w = world({ codexExit: 7, env: gateways, repository: { visibility: 'private', private: true }, pr: PR })
+  test('private work names every ineligible row', async () => {
+    const w = world({ env: gateways, repository: { visibility: 'private', private: true }, pr: PR })
     expect(text(await w.agent(coding))).toContain('[routed: trusted local Qwen Code')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', skipped: { codex: 'failed', 'qwen-code-qwencloud': 'ineligible', 'opencode-qwencloud': 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', skipped: { 'qwen-code-qwencloud': 'ineligible', 'opencode-qwencloud': 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' } })
   })
   // A spawn is refused only when every other eligible row is exhausted, failed, expired or not installed.
   for (const [name, options, task, note, includeAgy] of [
     ['codex exhausted, sandboxes missing', { quota: 1, sandboxAvailable: false }, coding, SANDBOX_LADDER, true],
-    ['codex failing, sandboxes disabled', { codexExit: 7, sandboxAvailable: false, env: { AGENT_ROUTE_SANDBOX_TOOLS: 'none' } }, coding, `codex: exit 7; ${SANDBOX_LADDER}`, true],
+    ['codex failing, sandboxes disabled', { codexExit: 7, sandboxAvailable: false, env: { AGENT_ROUTE_SANDBOX_TOOLS: 'none' } }, coding, `${FIRST_LADDER}; codex: exit 7; ${REST_LADDER}`, true],
     ['non-code, codex failing', { answer: '' }, { description: '[class: standard]', prompt: 'Implement the change.' }, `codex: codex exec returned an empty final message; ${AGY_LADDER}`, false],
   ] as const) {
     test(`refused only when every eligible row is unavailable: ${name}`, async () => {
@@ -3126,17 +3093,18 @@ describe('routed Codex child', () => {
 
   test('a failed ship-directory creation skips Codex and routes to the next eligible row', async () => {
     const w = world({
-      env: { AGENT_ROUTE_SANDBOX_TOOLS: 'qwen-code-qwencloud' },
+      env: { AGENT_ROUTE_SANDBOX_TOOLS: 'cursor-agent' },
       shipDirectoryExit: 1,
+      unknownTools: ['qwen-code-local'],
       untrustedJobOutput: 'DONE|j-0123456789abcdef|https://github.com/octo/demo/pull/12\n',
       pr: { state: 'open', draft: false, html_url: 'https://github.com/octo/demo/pull/12' },
       files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) },
     })
-    expect(text(await w.agent(shipTask))).toContain('[routed: Qwen Code Qwen Cloud sandbox')
+    expect(text(await w.agent(shipTask))).toContain('[routed: Cursor sandbox')
     expect(w.spawned.some((argv) => argv.includes('mint-run'))).toBe(false)
     expect(w.calls.some((c) => c.argv[0] === 'untrusted-job')).toBe(true)
     expect(routeEvents(w).at(-1)?.reasons.codex).toBe('could not create ship directory (exit 1)')
-    expect(routeEvents(w).at(-1)?.chosen).toBe('qwen-code-qwencloud')
+    expect(routeEvents(w).at(-1)?.chosen).toBe('cursor')
   })
 
   test('a Claude CLI ship launcher is rejected before any child starts', async () => {
@@ -3276,7 +3244,7 @@ describe('failure reasons', () => {
     const w = world({ codexExit: 7, sandboxAvailable: false, env: gateways })
     const result = text(await w.agent(coding))
     expect(result).toContain('nothing ran')
-    expect(result).toContain(`[fell through: codex: exit 7; ${SANDBOX_LADDER}; ${AGY_LADDER}; ${LOCAL_LADDER}]`)
+    expect(result).toContain(`[fell through: ${FIRST_LADDER}; codex: exit 7; ${REST_LADDER}; ${AGY_LADDER}]`)
     const event = routeEvents(w).at(-1)
     expect(Object.keys(event.reasons)).toEqual(event.fell_through_from)
     expect(event.reasons.codex).toBe('exit 7')
@@ -3615,7 +3583,7 @@ describe('routed attempt outcomes', () => {
     expect(typeof started?.run_id).toBe('string')
   })
 
-  test('a null clock reading leaves every attempt outcome without a duration', async () => {
+  test('a null clock reading leaves an attempt outcome without a duration and holds Antigravity', async () => {
     const codex = world({ clockThrows: true, quotaUrl: null, codexQuota: 'codex-quota: available {"p":40,"s":null}' })
     await codex.agent()
     const codexStarted = routeEvents(codex).find((line) => line.event === 'started' && line.executor === 'codex')
@@ -3624,12 +3592,7 @@ describe('routed attempt outcomes', () => {
     ])
     expect(typeof codexStarted?.run_id).toBe('string')
     const agy = world({ clockThrows: true, quota: 1, agyAvailable: true, agyAnswer: 'agy ok' })
-    await agy.agent()
-    const agyStarted = routeEvents(agy).find((line) => line.event === 'started' && line.executor === 'agy')
-    expect(routeEvents(agy).filter((line) => line.event === 'outcome')).toEqual([
-      { ts_ms: null, event: 'outcome', executor: 'agy', end: 'ok', ended_ms: null, run_id: agyStarted?.run_id },
-    ])
-    expect(typeof agyStarted?.run_id).toBe('string')
+    expect(text(await agy.agent())).toContain('agy: usage unknown')
   })
 })
 
@@ -3820,9 +3783,9 @@ describe('sandbox job outcomes', () => {
   test('an executor with repeated recent failures on the repository is skipped for it', async () => {
     const w = world({ quota: 1, now: NOW, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'qwen-code-qwencloud opencode' }, logTail: [placed(1, NOW - MIN, 'owner/project', 'qwen-code-qwencloud'), placed(2, NOW - MIN, 'owner/project', 'qwen-code-qwencloud'), placed(3, NOW - MIN, 'owner/project', 'qwen-code-qwencloud')], jobStatus: { [job(1)]: { end: 'no_commit' }, [job(2)]: { end: 'refused' }, [job(3)]: { state: 'running', end: '' } },
       sandboxRuns: { opencode: { exit: 0, output: `DONE|${job(4)}|${PR.html_url}\n` } } })
-    expect(text(await w.agent(coding))).toContain('[routed: OpenCode Go sandbox')
-    expect(starts(w).map((c) => c.argv[3])).toEqual(['opencode'])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'opencode-go', skipped: { 'qwen-code-qwencloud': 'recent_failures' } })
+    expect(text(await w.agent(coding))).toContain('[routed: trusted local Qwen Code')
+    expect(starts(w).map((c) => c.argv[3])).toEqual(['qwen-code-local'])
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'qwen-code-local', skipped: { 'qwen-code-qwencloud': 'recent_failures' } })
     const other = world({ quota: 1, now: NOW, logTail: [ended(1, 'no_commit', NOW - MIN, 'owner/other'), ended(2, 'refused', NOW - MIN, 'owner/other')] })
     expect(text(await other.agent(coding))).toContain('[routed: Qwen Code Qwen Cloud sandbox')
   })
@@ -4022,7 +3985,7 @@ describe('subscription usage', () => {
     expect(points(w)).toEqual(['used_percent claude five_hour 23.5', 'window_seconds claude five_hour 18000', 'reset_timestamp_seconds claude five_hour 1798243200'])
   })
 
-  test('sessions that start close together share one agy reading, and none is taken without a collector', async () => {
+  test('sessions that start close together share one agy reading', async () => {
     const w = world({ env })
     await w.invoke('session.start', start)
     await settle()
@@ -4033,10 +3996,20 @@ describe('subscription usage', () => {
       'window_seconds agy gemini_weekly 604800', 'window_seconds agy claude_five_hour 18000',
       'reset_timestamp_seconds agy gemini_weekly 1798325053',
     ])
-    const unconfigured = world()
-    await unconfigured.invoke('session.start', start)
-    await settle()
-    expect(unconfigured.calls.filter((call) => call.argv[0] === 'agy')).toEqual([])
+  })
+
+  test('Antigravity stops at 14% of its week per day and starts again the next day', async () => {
+    const day = Date.parse('2026-12-24T09:00:00Z')
+    const w = world({ quota: 1, now: day, agyAvailable: true, agyAnswer: 'agy ok' })
+    const spawnAt = async (hours: number, left: number) => {
+      w.setNow(day + hours * 3_600_000)
+      w.setAgyLeft(left)
+      return text(await w.agent())
+    }
+    expect(await spawnAt(0, 79)).toContain('agy ok')
+    expect(await spawnAt(1, 66)).toContain('agy ok')
+    expect(await spawnAt(2, 65)).toContain('agy: daily share of 14% of its week used')
+    expect(await spawnAt(24, 65)).toContain('agy ok')
   })
 })
 
@@ -4553,11 +4526,11 @@ describe('Antigravity (agy) rung', () => {
   })
 
   test('when Codex is exhausted or fails, Antigravity passes its configured model without an effort flag on private, other and fallback public code work', async () => {
-    const priv = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
+    const priv = world({ quota: 1, sandboxAvailable: false, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
     const rPriv = text(await priv.agent(coding))
     expect(rPriv).toContain('agy private ok')
     expect(rPriv).toContain('[routed: agy helium, class standard]')
-    const agyCall = priv.calls.find((c) => c.argv[0] === 'agy')!
+    const agyCall = priv.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')!
     expect(agyCall.argv).toEqual([
       'agy', '--model', TEST_AGY_MODEL, '--mode', 'accept-edits', '--sandbox', '--output-format', 'stream-json', '--add-dir', '/workspace', `--print=${AGY_HEADLESS_PROMPT}\n\nImplement the change.`,
     ])
@@ -4565,24 +4538,24 @@ describe('Antigravity (agy) rung', () => {
 
     const pubFallback = world({ codexExit: 7, sandboxAvailable: false, agyAvailable: true, agyAnswer: 'agy code ok' })
     expect(text(await pubFallback.agent(coding))).toContain('agy code ok')
-    expect(routeEvents(pubFallback).at(-1)).toMatchObject({ chosen: 'agy', fell_through_from: ['codex', 'zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'opencode-go', 'cursor'] })
+    expect(routeEvents(pubFallback).at(-1)).toMatchObject({ chosen: 'agy', fell_through_from: ['zcode', 'qwen-code-qwencloud', 'opencode-qwencloud', 'qwen-code-local', 'codex', 'opencode-go', 'cursor'] })
 
     const advisory = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy plan ok' })
     await advisory.agent({ subagent_type: 'Plan', description: 'plan', prompt: 'Design the change.' })
-    expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('--mode')
-    expect(advisory.calls.find((c) => c.argv[0] === 'agy')!.argv).toContain('plan')
+    expect(advisory.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')!.argv).toContain('--mode')
+    expect(advisory.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')!.argv).toContain('plan')
   })
 
   test('the agy prompt opens with the headless rule and keeps the caller prompt last', async () => {
-    const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
+    const w = world({ sandboxAvailable: false, quota: 1, agyAvailable: true, agyAnswer: 'agy private ok', repository: { visibility: 'private', private: true } })
     await w.agent(coding)
-    const print = w.calls.find((c) => c.argv[0] === 'agy')!.argv.at(-1)!
+    const print = w.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')!.argv.at(-1)!
     expect(print.startsWith(`--print=${AGY_HEADLESS_PROMPT}\n\n`)).toBe(true)
     expect(print.endsWith('Implement the change.')).toBe(true)
   })
 
   test('agy fails closed with a clear error when AGY_MODEL is unset', async () => {
-    const missing = world({ quota: 1, env: { AGY_MODEL: '' }, agyAvailable: true, repository: { visibility: 'private', private: true } })
+    const missing = world({ sandboxAvailable: false, quota: 1, env: { AGY_MODEL: '' }, agyAvailable: true, repository: { visibility: 'private', private: true } })
     expect(text(await missing.agent(coding))).toContain('AGY_MODEL is required')
     expect(missing.calls.some((call) => call.argv[0] === 'agy')).toBe(false)
   })
@@ -4679,15 +4652,15 @@ describe('Qwen Cloud and trusted local coding lanes', () => {
     }
   })
 
-  test('a private review whose subscriptions are out gets its answer from the trusted local profile', async () => {
+  test('a private review gets its answer from the trusted local profile', async () => {
     const w = world({
-      codexExit: 1, agyAvailable: false, repository: { visibility: 'private', private: true },
+      repository: { visibility: 'private', private: true },
       sandboxRuns: { 'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' } },
       jobStatus: { 'j-0123456789abcdef': { state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: 'Three findings.' } },
     })
     expect(text(await w.agent({ description: '[class: deep] [repo: owner/private]', prompt: 'Review the design.' }))).toContain('Three findings.')
     expect(w.calls.filter((c) => c.argv[0] === 'untrusted-job' && c.argv[1] === 'start').map((c) => c.argv.slice(2, 7))).toEqual([['--tool', 'qwen-code-local', '--profile', 'trusted-local', 'owner/private']])
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'other' }, fell_through_from: ['codex', 'agy'], chosen: 'qwen-code-local' })
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'other' }, chosen: 'qwen-code-local' })
   })
 
   test('an unpushed Mac path runs OpenCode in its worktree', async () => {

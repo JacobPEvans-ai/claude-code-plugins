@@ -47,7 +47,8 @@ only obvious, definitely non-sensitive coding in public repos.
 
 `~/.claude/ai-delegation.log` holds one `route` line per decision and one `agent_launch` end line per attempt.
 Codex qualifies only with a usable quota reading below 100% used; `codex-quota` prints the current one.
-`agent-route <code|private|simple|other>` prints the static order. It does not read quota and does not dispatch.
+`agent-route <code|private|simple|other>` prints the first match in a fixed list, not the hook's
+ranking. It does not read quota and does not dispatch.
 
 ## Check the result
 
