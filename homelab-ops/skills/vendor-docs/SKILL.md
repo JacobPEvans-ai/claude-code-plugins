@@ -36,5 +36,3 @@ Products change between versions, so an answer from memory or from the newest pa
 
 Use only the tools named above. Do not use the server's `fetch_url`, and never start a crawler of your own to fill a gap:
 new pages come only from the product list.
-
-For open-source libraries and frameworks, `context7` covers more products.
