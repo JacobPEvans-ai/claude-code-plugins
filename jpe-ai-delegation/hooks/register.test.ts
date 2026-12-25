@@ -3277,7 +3277,7 @@ describe('failure reasons', () => {
     const outcome = routeEvents(w).find((line) => line.event === 'outcome' && line.job === 'j-0123456789abcdef')
     expect(outcome).toMatchObject({ executor: 'qwen-code-qwencloud', end: 'no_commit', reason: 'job no_commit' })
   })
-  test('a refused repository token ends every sandbox executor at once and is logged as refused', async () => {
+  test('a refused repository token ends every sandbox executor at once and leaves the launch line to the dispatcher', async () => {
     const w = world({ quota: 1, env: gateways, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
       zcode: { exit: 1, output: 'FAIL|j-0123456789abcdef|refused\n' },
     }, jobStatus: { 'j-0123456789abcdef': { state: 'failed', pr: '', reason: 'github token mint refused for new-owner/project' } } })
@@ -3286,7 +3286,7 @@ describe('failure reasons', () => {
     expect(starts).toHaveLength(1)
     expect(starts[0].argv).toContain('new-owner/project')
     expect(routeEvents(w).at(-1).reasons).toMatchObject({ zcode: 'repository token refused', cursor: 'repository token refused', 'qwen-code-local': 'repository token refused' })
-    expect(routeEvents(w).find((line) => line.event === 'agent_launch' && line.phase === 'end' && line.executor === 'zcode')).toMatchObject({ outcome: 'refused' })
+    expect(routeEvents(w).filter((line) => line.event === 'agent_launch' && line.executor === 'zcode')).toEqual([])
   })
   test('a trusted local job without a pull request returns its answer under the present repository name', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
@@ -3709,6 +3709,17 @@ describe('sandbox job outcomes', () => {
       { executor: 'qwen-code-qwencloud', outcome: 'timeout', reason: 'dispatch timeout' },
     ])
   })
+  for (const [name, output, lines] of [
+    ['a job of the dispatcher', `FAIL|${job(1)}|no commit\n`, []],
+    ['a refusal of the dispatcher', '{"error":"dispatcher refused","reason":"repository owner refused"}\n', []],
+    ['a refusal of the client', '{"error":"Invalid prompt"}\n', [{ outcome: 'refused' }]],
+  ] as const) {
+    test(`each launch counts once: ${name} adds ${lines.length} hook launch lines`, async () => {
+      const w = world({ quota: 1, now: NOW, sandboxRuns: { 'qwen-code-qwencloud': { exit: 1, output } }, jobStatus: { [job(1)]: { state: 'failed', end: 'no_commit' } } })
+      await w.agent(coding)
+      expect(routeEvents(w).filter((line) => line.event === 'agent_launch' && line.executor === 'qwen-code-qwencloud')).toMatchObject(lines)
+    })
+  }
   for (const [name, options] of [
     ['still running', { jobStatus: { [job(1)]: { state: 'running', end: '' } } }],
     ['opened a PR', { jobStatus: { [job(1)]: { state: 'succeeded', end: 'pr_opened' } } }],

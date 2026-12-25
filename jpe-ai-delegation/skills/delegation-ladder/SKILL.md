@@ -45,7 +45,8 @@ only obvious, definitely non-sensitive coding in public repos.
 - `<executor> timed out and may have left partial work`: inspect the paths it lists before you retry.
 - `[fell through: <executor>: <reason>; ...]`: the answer is good; the named executors failed first.
 
-`~/.claude/ai-delegation.log` holds one `route` line per decision and one `agent_launch` end line per attempt.
+`~/.claude/ai-delegation.log` holds one `route` line per decision and one `agent_launch` end line per attempt that the
+dispatcher does not report itself.
 Codex qualifies only with a usable quota reading below 100% used; `codex-quota` prints the current one.
 `agent-route <code|private|simple|other>` prints the first match in a fixed list, not the hook's
 ranking. It does not read quota and does not dispatch.
