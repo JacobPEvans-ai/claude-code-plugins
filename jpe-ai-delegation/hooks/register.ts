@@ -96,7 +96,6 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
-const PROMPT_POLICY = 'The jpe-ai-delegation hook places every Agent spawn. Tag self-contained text [class: text] and put all text in the prompt; it goes to the on-host local model first. Tag well-defined coding [class: simple] to try trusted local Qwen Code, then OpenCode, before Codex and agy. Qwen Cloud, ZCode and OpenCode Go are untrusted public lanes for non-sensitive [task: code] work in a verified public repository; their output is a ready PR, must be leak-scanned before merge and never auto-merged. Trusted local coding uses the homelab local LLM for repositories, or for [class: simple] the OpenCode CLI on a Mac path when the work is unpushed or dirty. Codex workers resolve the latest listed stable Luna at runtime with codex debug models and run it at xhigh. Antigravity (agy) uses its configured helium model without an effort flag. Tag open-web work [needs: network]; add [repo: owner/repository] when it must ship. Tag read-only GitHub work [task: code] [repo: owner/repository]. No Agent spawn runs on a Claude model, and secrets, credentials, inventory or incident content never go to an executor.'
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -305,15 +304,6 @@ async function currentQuota($: Engine, table: readonly ExecutorRow[]): Promise<Q
   // The feed is the decider only while it answers for codex; a missing or stale codex row falls to the native read.
   if (view.scores.codex === undefined && ids.includes('codex')) await applyNativeCodex($, view)
   return view
-}
-
-async function currentCodexScore($: Engine): Promise<Score | undefined> {
-  return (await currentQuota($, EXECUTOR_TABLE.filter((r) => r.quota === 'codex'))).scores.codex
-}
-
-function quotaLine(score: Score | undefined): string {
-  if (!score) return 'codex-quota: unavailable'
-  return score.exhausted ? 'codex-quota: exhausted' : 'codex-quota: available'
 }
 
 type ChildSupervisor = { runId: string; executor: Executor; workDir: string; codex?: boolean }
@@ -1080,11 +1070,13 @@ async function gitRoot($: Engine, path: string): Promise<string | undefined> {
 }
 
 // The one git repository every prompt path lives in, else undefined: no paths, two different repositories, a path
-// outside every repository, or a failed read means no inference.
-async function repositoryRoot($: Engine, e: AgentCall): Promise<string | undefined> {
+// outside every repository, or a failed read means no inference. With `orSession`, a prompt that names no path belongs
+// to the session's own repository; only trusted placements ask for that, because it proves nothing about the content.
+async function repositoryRoot($: Engine, e: AgentCall, orSession = false): Promise<string | undefined> {
   const paths = promptPaths(`${e.description ?? ''}\n${e.prompt}`.replace(/\[repo:\s*[^\]]+\]/gi, ' '))
-  if (!paths.length) return undefined
+  if (!paths.length && !orSession) return undefined
   const cwd = await $.session.cwd()
+  if (!paths.length) return gitRoot($, cwd)
   const home = paths.some((path) => path.startsWith('~/')) ? await $.env.get('HOME') : undefined
   let root: string | undefined
   for (const path of paths) {
@@ -1214,12 +1206,13 @@ async function publicCodeRepo($: Engine, e: AgentCall, codeTask: boolean): Promi
 
 // A trusted homelab placement may use an explicit repository tag, or an inferred local worktree only when it is
 // clean and its current branch already exists on origin. Dirty and unpushed paths stay on the Mac placement.
+// A prompt that names no path uses the session's repository under the same conditions.
 async function trustedLocalRepo($: Engine, e: AgentCall): Promise<string | undefined> {
   const tagged = repositoryTag(e.description, e.prompt)
   if (tagged && !localPathTask(e)) return tagged
-  const root = await repositoryRoot($, e)
-  if (!root) return undefined
   try {
+    const root = await repositoryRoot($, e, !e.isolation)
+    if (!root) return undefined
     const status = await $.process.run(['git', '-C', root, 'status', '--porcelain'], { timeoutMs: 5_000 })
     if (status.exitCode !== 0 || status.isStdoutTruncated === true || status.stdout.trim()) return undefined
     const branch = await $.process.run(['git', '-C', root, 'branch', '--show-current'], { timeoutMs: 5_000 })
@@ -2017,13 +2010,6 @@ export const register: Register = (on) => {
     interactive = e.isInteractive === true
     void quotaRows($)
     return next(e)
-  }).catch(($, e, next) => next(e))
-
-  on('prompt.compose', async ($, e, next) => {
-    const line = quotaLine(await currentCodexScore($))
-    const result = await next(e)
-    return { sections: [...result.sections, { id: 'jpe-ai-delegation:codex-quota', text: `${line}
-${PROMPT_POLICY}`, scope: 'session' }] }
   }).catch(($, e, next) => next(e))
 
   // An unexpected router failure must not bypass the model and payload guards, and never falls back to the session.
