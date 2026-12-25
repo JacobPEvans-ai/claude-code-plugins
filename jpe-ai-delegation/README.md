@@ -34,9 +34,10 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Retired agent types** - A type named in the operator's `~/.config/ai-delegation/retired.json` is refused with
   the replacement command its entry names, before any definition is read or executor is called; the plugin ships
   no map, so a missing or malformed file retires nothing
-- **Coding lanes** - The prepaid ZCode and Qwen Cloud plans come first, then the trusted local model, then the other
-  subscriptions, and Antigravity last. The prepaid plans are untrusted public lanes, so private work starts at the
-  trusted local model, and so does `[class: simple]` work
+- **Coding lanes** - Codex comes first, then the prepaid ZCode and Qwen Cloud plans, then the trusted local model, then
+  the other subscriptions, and Antigravity last. Codex joins the other subscriptions while it is more than 14 points over
+  its pace line. The prepaid plans are untrusted public lanes, so private work skips them. `[class: simple]` work starts
+  at the trusted local model
 - **Antigravity share** - Antigravity uses at most 14% of its week per UTC day. It does not run while its usage is
   unknown
 - **Route telemetry** - Route, started and outcome events also go to the session's telemetry collector when one is
