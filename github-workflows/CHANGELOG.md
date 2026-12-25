@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.19.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.19.2...github-workflows-v6.19.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guards:** read whole commands and know files in new folders ([#1124](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1124)) ([b6a6967](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b6a69673be1333ce47f543d8295b886f8e25c9bd))
+
 ## [6.19.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.19.1...github-workflows-v6.19.2) (2026-12-24)
 
 

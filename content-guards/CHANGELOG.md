@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.6.2...content-guards-v6.6.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guards:** read whole commands and know files in new folders ([#1124](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1124)) ([b6a6967](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b6a69673be1333ce47f543d8295b886f8e25c9bd))
+
 ## [6.6.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/content-guards-v6.6.1...content-guards-v6.6.2) (2026-12-24)
 
 

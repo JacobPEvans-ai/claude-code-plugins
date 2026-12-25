@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.3.1...git-guards-v6.3.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **guards:** read whole commands and know files in new folders ([#1124](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1124)) ([b6a6967](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b6a69673be1333ce47f543d8295b886f8e25c9bd))
+
 ## [6.3.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.3.0...git-guards-v6.3.1) (2026-12-24)
 
 
