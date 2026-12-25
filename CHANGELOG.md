@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.106.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.106.1...v6.106.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** state the quota limit that the hook applies ([#1136](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1136)) ([5210ff4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5210ff4c9f430953cd7ce09f299527baef021dab))
+
 ## [6.106.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.106.0...v6.106.1) (2026-12-25)
 
 
