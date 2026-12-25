@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.108.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.107.0...v6.108.0) (2026-12-25)
+
+
+### Features
+
+* **jpe-ai-delegation:** report Claude and agy usage to the metrics store ([#1140](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1140)) ([bf94dcd](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bf94dcd4c4ffbd6b9da3877859955ef572b7160f))
+
 ## [6.107.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.106.2...v6.107.0) (2026-12-25)
 
 
