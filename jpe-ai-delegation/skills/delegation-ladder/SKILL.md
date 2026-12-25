@@ -94,7 +94,7 @@ when routing stops:
    hook reads once per session with a 3-second timeout including token read, then refreshes in the background every
    10 minutes. Unreachable store, timeout, non-OK status (including 401/403) or bad JSON means `quota_unreachable`;
    samples older than 15 minutes mean `quota_stale`, and missing series mean `quota_missing`. Never score unknown as
-   empty or full; list reasons under route `quota_unknown`. Drop executors with a live window at 95% or more. Rank
+   empty or full; list reasons under route `quota_unknown`. Drop executors with a live window at 100%. Rank
    promotions by pace, remaining rows by pace, then agy; foreground and background share eligibility/ranking. Within a
    pace group, readings rank by distance (furthest below, least above); missing readings rank by price × peak
    multiplier (lowest first), then table order.
