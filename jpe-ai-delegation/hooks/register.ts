@@ -1385,16 +1385,15 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
 // `reason` is the one line the routing loop records when the rung falls through.
-type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; running?: boolean; reason?: string; ok?: boolean }
+type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; accepted: boolean; unconfirmed?: boolean; refused?: boolean; timedOut?: boolean; reason?: string; ok?: boolean }
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
-// Each sandbox attempt whose job ended writes one launch end line; the dispatcher writes the job's own start and end lines.
+// The dispatcher writes the launch lines of its jobs and of its own refusals, so each launch counts once. The hook writes
+// one end line only for an attempt that the dispatcher does not report.
 async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; until: number | null }): Promise<SandboxRun> {
   const run = await sandboxAttempt($, e, repo, tool, executor, options)
-  if (run.running) return run
-  const reason = run.reason ?? (run.ok ? '' : 'dispatch failed or no ready PR')
-  const jobEnd = run.state?.end
-  const details = { refused: run.refused || jobEnd === 'refused', timedOut: run.timedOut || jobEnd === 'timeout', httpStatus: jobEnd === 'rate_limited' ? 429 : undefined, reason }
-  await logDecision($, launchEvent({ ts: (await clockNow($)) ?? Date.now(), executor, tier: options.model ?? '', job_id: run.record?.job ?? '', phase: 'end', outcome: launchOutcome(run.ok ? 'ok' : 'failed', details), reason }))
+  const reason = run.reason ?? 'dispatch failed or no ready PR'
+  if (run.record || reason.includes('"dispatcher refused"')) return run
+  await logDecision($, launchEvent({ ts: (await clockNow($)) ?? Date.now(), executor, tier: options.model ?? '', job_id: '', phase: 'end', outcome: launchOutcome('failed', { refused: run.refused, timedOut: run.timedOut, reason }), reason }))
   return run
 }
 
@@ -1434,7 +1433,7 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
       }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: state.token_refused ? 'repository token refused' : boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
-      if (record && !state) return { accepted, record, running: true, result: failure(e, `${tool} job ${record.job} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${record.job}`) }
+      if (record && !state) return { accepted, record, result: failure(e, `${tool} job ${record.job} had not ended when the wait stopped and may still be running; check with: untrusted-job status ${record.job}`) }
       pullUrl = state?.pr
       if (!pullIn(repo, pullUrl)) return { accepted, record, result: failure(e, `${tool} did not return a PR for the requested repository`) }
     }
