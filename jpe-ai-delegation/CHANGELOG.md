@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.56.0...jpe-ai-delegation-v1.56.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** count each delegated launch once ([#1146](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1146)) ([a54c9b2](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a54c9b25e245c75d3ba682102966ae594b2b6e6c))
+
 ## [1.56.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.55.1...jpe-ai-delegation-v1.56.0) (2026-12-25)
 
 
