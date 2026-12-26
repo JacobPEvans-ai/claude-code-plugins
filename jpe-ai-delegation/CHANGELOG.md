@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.57.0...jpe-ai-delegation-v1.58.0) (2026-12-26)
+
+
+### Features
+
+* **jpe-ai-delegation:** keep Codex first up to one day over its pace line ([#1150](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1150)) ([a9db3dc](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a9db3dc1134338c9540a23899ac968a8c95a4fd2))
+
 ## [1.57.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.56.1...jpe-ai-delegation-v1.57.0) (2026-12-26)
 
 
