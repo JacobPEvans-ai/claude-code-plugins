@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.56.1...jpe-ai-delegation-v1.57.0) (2026-12-26)
+
+
+### Features
+
+* **jpe-ai-delegation:** rank Codex first while it is under its pace line ([#1148](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1148)) ([3bf844b](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/3bf844bf6bda9bacd2e7890b3814c291dc7cc20f))
+
 ## [1.56.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.56.0...jpe-ai-delegation-v1.56.1) (2026-12-25)
 
 
