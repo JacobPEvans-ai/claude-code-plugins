@@ -894,9 +894,9 @@ export function codexFailure(stdout: string): string | undefined {
 }
 
 // Promotions, then Codex, then the prepaid ZCode and Qwen Cloud plans, then our own model, then the other subscriptions,
-// then Antigravity. Codex over its pace line ranks with the other subscriptions.
+// then Antigravity. Codex more than 14 points (one day of its week) over its pace line ranks with the other subscriptions.
 const rankTier = (r: ExecutorRow, distance = 0): number =>
-  r.kind === 'promotion' ? 0 : r.transport === 'codex' && distance >= 0 ? 1 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 2 : isOwnModel(r) ? 3 : r.transport === 'agy' ? 5 : 4
+  r.kind === 'promotion' ? 0 : r.transport === 'codex' && distance >= -14 ? 1 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 2 : isOwnModel(r) ? 3 : r.transport === 'agy' ? 5 : 4
 export const isOwnModel = (r: ExecutorRow): boolean => r.transport === 'sandbox' && r.private_ok
 
 // Tiers rank first, then usage pace inside each tier. Exhausted rows skip and no row drops by ranking.
