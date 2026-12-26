@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.111.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.111.1...v6.111.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ask-clerk:** say which operations each calling route offers ([#1154](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1154)) ([f1259c3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f1259c37ceae588d133db7d0263645f0147377dc))
+
 ## [6.111.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.111.0...v6.111.1) (2026-12-26)
 
 

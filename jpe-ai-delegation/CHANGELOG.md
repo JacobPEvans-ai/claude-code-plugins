@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.1...jpe-ai-delegation-v1.58.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ask-clerk:** say which operations each calling route offers ([#1154](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1154)) ([f1259c3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f1259c37ceae588d133db7d0263645f0147377dc))
+
 ## [1.58.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.0...jpe-ai-delegation-v1.58.1) (2026-12-26)
 
 
