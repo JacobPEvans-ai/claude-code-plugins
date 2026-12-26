@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
-import { DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
+import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -1625,7 +1625,7 @@ async function agyHold($: Engine): Promise<string | undefined> {
   const now = await clockNow($)
   const kept = (await $.store.get(AGY_DAY_KEY).catch(() => undefined)) as AgyDay | undefined
   if (now === null || kept?.day !== utcDay(now)) return 'usage unknown'
-  return kept.used - kept.from >= DAILY_PERCENT ? `daily share of ${DAILY_PERCENT}% of its week used` : undefined
+  return kept.used - kept.from >= AGY_DAILY_PERCENT ? `daily share of ${AGY_DAILY_PERCENT}% of its week used` : undefined
 }
 
 async function logRoute($: Engine, event: RouteEvent, chosen: string, reason: string): Promise<void> {

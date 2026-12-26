@@ -2446,7 +2446,7 @@ describe('routing batch', () => {
     expect(text(await w.agent(coding))).toContain('codex luna xhigh')
     expect(Math.round(routeEvents(w).at(-1).scores.codex.score)).toBe(80)
   })
-  for (const [used, lane] of [[64, 'codex luna xhigh'], [65, 'ZCode sandbox;']] as const) {
+  for (const [used, lane] of [[50, 'codex luna xhigh'], [51, 'ZCode sandbox;']] as const) {
     test(`8b: with a pace line of 50, public code at ${used}% of the Codex window goes to ${lane}`, async () => {
       const w = world({ env: gateways, codexWindows: [{ used_percent: used, window_seconds: 2000, reset_at: 2000 }] })
       expect(text(await w.agent(coding))).toContain(`[routed: ${lane}`)

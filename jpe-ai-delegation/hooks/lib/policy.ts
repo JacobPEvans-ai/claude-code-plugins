@@ -851,9 +851,8 @@ export const agyUsage = (stdout: string): UsageWindow[] => stdout.split('\n').fl
   return [{ executor: 'agy', window: `${pool.split(' ')[0].toLowerCase()}_${kind}`, used: 100 - Number(remaining), seconds: WINDOW_SECONDS[kind], resetsAt }]
 })
 
-// One day's share of a weekly plan: the most Antigravity may use per UTC day, and how far Codex may run ahead of its
-// pace line and still rank first.
-export const DAILY_PERCENT = 14
+// Antigravity may use at most this share of its week per UTC day.
+export const AGY_DAILY_PERCENT = 14
 // The first reading of the day is the baseline. A lower reading means the week was reset, so it becomes the baseline.
 export type AgyDay = { day: string; from: number; used: number }
 export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
@@ -895,9 +894,9 @@ export function codexFailure(stdout: string): string | undefined {
 }
 
 // Promotions, then Codex, then the prepaid ZCode and Qwen Cloud plans, then our own model, then the other subscriptions,
-// then Antigravity. Codex over its pace line by more than a day's share ranks with the other subscriptions.
+// then Antigravity. Codex over its pace line ranks with the other subscriptions.
 const rankTier = (r: ExecutorRow, distance = 0): number =>
-  r.kind === 'promotion' ? 0 : r.transport === 'codex' && distance >= -DAILY_PERCENT ? 1 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 2 : isOwnModel(r) ? 3 : r.transport === 'agy' ? 5 : 4
+  r.kind === 'promotion' ? 0 : r.transport === 'codex' && distance >= 0 ? 1 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 2 : isOwnModel(r) ? 3 : r.transport === 'agy' ? 5 : 4
 export const isOwnModel = (r: ExecutorRow): boolean => r.transport === 'sandbox' && r.private_ok
 
 // Tiers rank first, then usage pace inside each tier. Exhausted rows skip and no row drops by ranking.
