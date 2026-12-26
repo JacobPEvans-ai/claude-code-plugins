@@ -449,9 +449,11 @@ export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed
 // How a sandbox job ended, from the dispatcher's `status`: a failed quota reason maps to `rate_limited`, a
 // refused repository token to `refused`; otherwise an
 // `end` in JOB_ENDS decides, or `state` maps to an end: `succeeded` with a non-empty `pr` is `pr_opened`, with an empty
-// one `answered` for a trusted-local job that has output, otherwise `no_commit`; `failed` and `timeout` map to themselves; `cancelled` and `cancelling` map to `cancelled`; `running`
+// one `answered` for a trusted-local job that has output, `patch_ready` for a public job whose output holds a patch, otherwise
+// `no_commit`; `patch-ready` is `patch_ready` and `no-change` is `no_commit`; `failed` and `timeout` map to themselves;
+// `stalled`, `no_start` and `backstop` are time limits, so `timeout`; `cancelled` and `cancelling` map to `cancelled`; `running`
 // and anything else are no end yet. `duration` (whole seconds the job ran) only dates the end.
-export const JOB_ENDS = ['pr_opened', 'answered', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
+export const JOB_ENDS = ['pr_opened', 'patch_ready', 'answered', 'branch_pushed', 'no_commit', 'timeout', 'refused', 'rate_limited', 'cancelled', 'failed'] as const
 export type JobEnd = (typeof JOB_ENDS)[number]
 export type JobState = { end: JobEnd; duration_ms?: number; pr?: string; output?: string; token_refused?: true }
 // The dispatcher got no GitHub token for the repository; every sandbox executor asks for the same one.
@@ -466,9 +468,11 @@ export function jobState(status: unknown): JobState | undefined {
   let ended: JobEnd | undefined
   if (end === 'failed') ended = failed
   else if ((JOB_ENDS as readonly unknown[]).includes(end)) ended = end as JobEnd
-  else if (state === 'succeeded') ended = typeof pr === 'string' && pr !== '' ? 'pr_opened' : answer ? 'answered' : 'no_commit'
+  else if (state === 'succeeded') ended = typeof pr === 'string' && pr !== '' ? 'pr_opened' : answer ? 'answered' : typeof output === 'string' && output.startsWith('diff --git ') ? 'patch_ready' : 'no_commit'
+  else if (state === 'patch-ready') ended = 'patch_ready'
+  else if (state === 'no-change') ended = 'no_commit'
   else if (state === 'failed') ended = failed
-  else if (state === 'timeout') ended = state
+  else if (state === 'timeout' || state === 'stalled' || state === 'no_start' || state === 'backstop') ended = 'timeout'
   else if (state === 'cancelled' || state === 'cancelling') ended = 'cancelled'
   if (ended === undefined) return undefined
   return {

@@ -1466,7 +1466,7 @@ describe('capped ladder', () => {
   test('public coding with every sandbox installed lands on ZCode and verifies a ready labelled PR', async () => {
     const w = world({ quota: 1, env: gateways })
     expect(text(await w.agent(coding))).toContain('[routed: ZCode sandbox; leak-scan before merge; never auto-merge]')
-    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv).toEqual(['untrusted-job', 'start', '--tool', 'zcode', 'owner/project', `${coding.prompt}\n\nReturn a ready PR. Never auto-merge. The trusted lead must leak-scan the PR before merge.`])
+    expect(w.calls.find((c) => c.argv[0] === 'untrusted-job')?.argv).toEqual(['untrusted-job', 'start', '--tool', 'zcode', 'owner/project', `${coding.prompt}\n\nLeave the finished change in the working tree and no helper files. Do not push and do not open a PR. The trusted lead reads the patch, leak-scans it and opens the PR.`])
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'zcode', kind: { value: 'code', source: 'tag' } })
     expect(w.calls.find((c) => c.argv[1] === 'start')?.env).toEqual({ UNTRUSTED_OK: 'public' })
     expect(w.calls.filter((c) => c.argv[1] !== 'start').every((c) => c.env === undefined)).toBe(true)
@@ -3279,6 +3279,21 @@ describe('failure reasons', () => {
     expect(routeEvents(w).at(-1).reasons).toMatchObject({ zcode: 'repository token refused', cursor: 'repository token refused', 'qwen-code-local': 'repository token refused' })
     expect(routeEvents(w).filter((line) => line.event === 'agent_launch' && line.executor === 'zcode')).toEqual([])
   })
+  for (const [word, status] of [
+    ['PATCH_READY', { state: 'patch-ready', pr: '' }],
+    ['DONE', { state: 'succeeded', pr: '', trust_profile: '', output: 'diff --git a/app.ts b/app.ts\n' }],
+  ] as const) {
+    test(`a public job that ends with a patch is a result, not a failure: ${word}`, async () => {
+      const w = world({ quota: 1, env: gateways, sandboxRuns: { zcode: { exit: 0, output: `${word}|j-0123456789abcdef|no-pr\n` } }, jobStatus: { 'j-0123456789abcdef': status } })
+      const result = text(await w.agent(coding))
+      expect(result).toContain('untrusted-job result j-0123456789abcdef --output')
+      expect(result.split('\n').at(-1)).toBe('[routed: ZCode sandbox; leak-scan before push; never auto-merge]')
+      expect(w.calls.filter((call) => call.argv[1] === 'start')).toHaveLength(1)
+      const outcome = routeEvents(w).find((line) => line.event === 'outcome')
+      expect(outcome).toMatchObject({ executor: 'zcode', end: 'patch_ready' })
+      expect(outcome).not.toHaveProperty('reason')
+    })
+  }
   test('a trusted local job without a pull request returns its answer under the present repository name', async () => {
     const w = world({ quota: 1, env: gateways, repository: { visibility: 'private', private: true }, movedTo: 'https://github.com/new-owner/project', sandboxRuns: {
       'qwen-code-local': { exit: 1, output: 'FAIL|j-0123456789abcdef|no commit\n' },
@@ -3610,6 +3625,9 @@ describe('sandbox job outcomes', () => {
     expect(jobState({ state: 'succeeded', pr: '' })).toEqual({ end: 'no_commit' })
     expect(jobState({ state: 'succeeded', pr: '', trust_profile: 'trusted-local', output: ' Three findings. ' })).toEqual({ end: 'answered', output: 'Three findings.' })
     expect(jobState({ state: 'succeeded', pr: '', trust_profile: '', output: 'Three findings.' })).toEqual({ end: 'no_commit' })
+    expect(jobState({ state: 'succeeded', pr: '', output: 'No change needed. The file has:\ndiff --git a/a b/a' })).toEqual({ end: 'no_commit' })
+    expect(jobState({ state: 'no-change' })).toEqual({ end: 'no_commit' })
+    for (const state of ['stalled', 'no_start', 'backstop']) expect(jobState({ state })).toEqual({ end: 'timeout' })
     expect(jobState({ state: 'failed' })).toEqual({ end: 'failed' })
     expect(jobState({ state: 'timeout', duration: 600 })).toEqual({ end: 'timeout', duration_ms: 600_000 })
     expect(jobState({ state: 'cancelled' })).toEqual({ end: 'cancelled' })

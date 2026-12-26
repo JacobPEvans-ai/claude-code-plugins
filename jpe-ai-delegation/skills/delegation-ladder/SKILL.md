@@ -55,8 +55,9 @@ ranking. It does not read quota and does not dispatch.
 
 - Never ask an executor to merge or approve a gate.
 - Before a merge, verify the exact PR, repository, base branch, diff, checks and head SHA yourself.
-- Leak-scan every public-sandbox PR at that head before merge. Never auto-merge it.
-- A sandbox job without a PR is not done. Read `untrusted-job status <job>` for its end state.
+- A public-sandbox job returns a patch and pushes nothing. Apply it in a new worktree, read every line, run the tests and
+  leak-scan it before you push. Never auto-merge it.
+- A sandbox job without a patch or a PR is not done. Read `untrusted-job status <job>` for its end state.
 
 ## Second opinion
 

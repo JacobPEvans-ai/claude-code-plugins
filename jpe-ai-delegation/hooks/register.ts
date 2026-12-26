@@ -1343,13 +1343,13 @@ const pullIn = (repo: string, url: string | undefined): string | undefined => {
   return match?.[1]?.toLowerCase() === repo.toLowerCase() ? match[2] : undefined
 }
 
-// One decision-log write for every outcome found at this placement. A job that ended without its PR or an answer records the same
+// One decision-log write for every outcome found at this placement. A job that ended without its PR, a patch or an answer records the same
 // `job <end state>` reason its executor's fall-through carries.
 async function logOutcomes($: Engine, ended: { record: JobRecord; state: JobState }[]): Promise<(JobOutcome & { reason?: string })[]> {
   if (!ended.length) return []
   const ts_ms = await clockNow($)
   if (ts_ms === null) return []
-  const outcomes = ended.map(({ record, state }) => ({ job: record.job, repo: record.repo, executor: record.executor, end: state.end, ts_ms, ended_ms: endAnchor(record, state, ts_ms), ...(state.end === 'pr_opened' || state.end === 'answered' ? {} : { reason: `job ${state.end}` }) }))
+  const outcomes = ended.map(({ record, state }) => ({ job: record.job, repo: record.repo, executor: record.executor, end: state.end, ts_ms, ended_ms: endAnchor(record, state, ts_ms), ...(state.end === 'pr_opened' || state.end === 'patch_ready' || state.end === 'answered' ? {} : { reason: `job ${state.end}` }) }))
   const hook_version = await hookVersion($)
   const lines = outcomes.map((o) => JSON.stringify({ ts_ms, event: 'outcome', job: o.job, repo: o.repo, executor: o.executor, end: o.end, ended_ms: o.ended_ms, ...(o.reason === undefined ? {} : { reason: o.reason }) }))
   if (await logDecision($, lines.join('\n'))) {
@@ -1380,7 +1380,7 @@ async function jobOutcomes($: Engine, nowMs: number): Promise<JobOutcome[]> {
   return [...history.outcomes, ...await logOutcomes($, ended)]
 }
 
-// No result only before dispatch (untrusted-job not installed); after dispatch it returns the PR or a FAIL result. `accepted`
+// No result only before dispatch (untrusted-job not installed); after dispatch it returns the PR, the patch or a FAIL result. `accepted`
 // is true once the dispatcher's answer names a job, so a FAIL without it means receipt is unverified.
 // `unconfirmed` is true when the dispatch call threw or timed out, so whether the job was submitted is unknown.
 // `refused` is true when the dispatcher answered in full and named no job: nothing was submitted, so the next rung runs.
@@ -1406,7 +1406,7 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
   let accepted = false
   let answered = false
   try {
-    const prompt = options.trusted ? e.prompt : `${e.prompt}\n\nReturn a ready PR. Never auto-merge. The trusted lead must leak-scan the PR before merge.`
+    const prompt = options.trusted ? e.prompt : `${e.prompt}\n\nLeave the finished change in the working tree and no helper files. Do not push and do not open a PR. The trusted lead reads the patch, leak-scans it and opens the PR.`
     const extra = options.trusted ? ['--profile', 'trusted-local'] : []
     const env: Record<string, string> = options.trusted ? {} : { UNTRUSTED_OK: 'public' }
     if (options.model) env.AGENT_MODEL = options.model
@@ -1418,7 +1418,7 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
     }
     answered = true
     const line = response.stdout.replace(/\r?\n$/, '')
-    const job = response.isStdoutTruncated === true ? undefined : line.match(/^(?:DONE|FAIL)\|(j-[0-9a-f]{16})\|/)?.[1]
+    const job = response.isStdoutTruncated === true ? undefined : line.match(/^(?:DONE|PATCH_READY|FAIL)\|(j-[0-9a-f]{16})\|/)?.[1]
     accepted = Boolean(job)
     if (!job && response.isStdoutTruncated !== true) return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
     if (job) record = { job, repo, executor, started_ms: started ?? 0 }
@@ -1430,6 +1430,10 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
       if (state?.end === 'answered') {
         await logDecision($, `route: coding -> ${name}`)
         return { accepted, record, state, ok: true, result: routedResult(e, `ai-delegation-${tool}`, state.output!, `[routed: ${name}; job ${record!.job} opened no pull request]`, state.duration_ms ?? 0) }
+      }
+      if (state?.end === 'patch_ready') {
+        await logDecision($, `route: coding -> ${name} (leak scan required before push)`)
+        return { accepted, record, state, ok: true, result: routedResult(e, `ai-delegation-${tool}`, `PATCH_READY|${record!.job}|${repo}\nThe change is a patch; nothing is pushed yet. Save it: untrusted-job result ${record!.job} --output <file.patch>\nThen in a new worktree: git apply --index <file.patch>, read every line, run the tests, leak-scan, commit, push and open the PR.`, `[routed: ${name}; leak-scan before push; never auto-merge]`, state.duration_ms ?? 0) }
       }
       if (state && state.end !== 'pr_opened') return { accepted, record, state, reason: state.token_refused ? 'repository token refused' : boundedReason(`job ${state.end}`) }
       // An unfinished or unreadable job is named with the command that checks it, so the lead inspects it instead of retrying.
