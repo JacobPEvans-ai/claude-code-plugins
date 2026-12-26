@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.0...jpe-ai-delegation-v1.58.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** accept a patch as a public sandbox result ([#1152](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1152)) ([8e1760f](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8e1760f256619950c8fc6d9ba30375a7748312a4))
+
 ## [1.58.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.57.0...jpe-ai-delegation-v1.58.0) (2026-12-26)
 
 
