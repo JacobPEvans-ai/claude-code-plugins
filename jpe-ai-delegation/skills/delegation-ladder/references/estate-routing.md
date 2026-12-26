@@ -30,9 +30,10 @@ work only while that key's remaining budget is fresh and above zero.
 3. **Quota.** The hook reads quota once per session and refreshes it every 10 minutes. It drops an executor with a live
    window at 100%, and Codex whenever `codex-quota` refuses. A sample older than 15 minutes is `quota_stale`, a missing
    series `quota_missing` and a failed query `quota_unreachable`.
-4. **Rank.** Promotions, the prepaid ZCode and Qwen Cloud plans, our own model, the other subscriptions, Antigravity.
-   Headroom against pace, then price, orders the rows inside a tier. Simple work starts at our own model. Antigravity
-   uses at most 14% of its week per UTC day and does not run while its usage is unknown.
+4. **Rank.** Promotions, Codex, the prepaid ZCode and Qwen Cloud plans, our own model, the other subscriptions,
+   Antigravity. Codex joins the other subscriptions while it is over its pace line. Headroom against pace, then price,
+   orders the rows inside a tier. Simple work starts at our own model. Antigravity uses at most 14% of its week per UTC
+   day and does not run while its usage is unknown.
 5. **Fall through.** Failure or an empty answer moves to the next row. Only a forbidden model, a retired agent type, a
    prohibited payload, a cancelled job or a sandbox job that might still open a PR stops routing early.
 

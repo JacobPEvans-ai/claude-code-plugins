@@ -893,10 +893,10 @@ export function codexFailure(stdout: string): string | undefined {
   return message
 }
 
-// Promotions, then the prepaid ZCode and Qwen Cloud plans, then our own model, then the other subscriptions, then
-// Antigravity.
-const rankTier = (r: ExecutorRow): number =>
-  r.kind === 'promotion' ? 0 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 1 : isOwnModel(r) ? 2 : r.transport === 'agy' ? 4 : 3
+// Promotions, then Codex, then the prepaid ZCode and Qwen Cloud plans, then our own model, then the other subscriptions,
+// then Antigravity. Codex over its pace line ranks with the other subscriptions.
+const rankTier = (r: ExecutorRow, distance = 0): number =>
+  r.kind === 'promotion' ? 0 : r.transport === 'codex' && distance >= 0 ? 1 : r.quota === 'zcode' || r.quota === 'qwencloud' ? 2 : isOwnModel(r) ? 3 : r.transport === 'agy' ? 5 : 4
 export const isOwnModel = (r: ExecutorRow): boolean => r.transport === 'sandbox' && r.private_ok
 
 // Tiers rank first, then usage pace inside each tier. Exhausted rows skip and no row drops by ranking.
@@ -926,5 +926,5 @@ export function rankRows(rows: readonly ExecutorRow[], scores: Partial<Record<Ex
     const over = group.filter((r) => distance(r) !== undefined && distance(r)! < 0).sort(compareDistance)
     return [...under, ...unknown, ...over]
   }
-  return { order: [0, 1, 2, 3, 4].flatMap((n) => orderByPace(open.filter((r) => rankTier(r) === n))).map((r) => r.id), skipped, effective }
+  return { order: [0, 1, 2, 3, 4, 5].flatMap((n) => orderByPace(open.filter((r) => rankTier(r, scores[r.id]?.distance) === n))).map((r) => r.id), skipped, effective }
 }
