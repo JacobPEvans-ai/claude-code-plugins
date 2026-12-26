@@ -35,7 +35,9 @@ ASK_AGENT_CALLER=<caller> ask-agent <app>-clerk "<request in plain words>"
 ```
 
 By default the call goes through the workstation's local proxy and runs as the
-proxy's own router caller. To call as your own caller, set `ASK_AGENT_URL` to
+proxy's own router caller. The proxy cannot tell its clients apart, so that
+caller only **creates**: a read, search, update, comment or relation is refused
+with `tool_not_offered`. Use your own key for those. To call as your own caller, set `ASK_AGENT_URL` to
 the shared router and `ASK_AGENT_TOKEN` to your caller's router key, injected
 for that one command by your secret-store run wrapper. Your key decides which
 clerk role answers you. Never print the key.
