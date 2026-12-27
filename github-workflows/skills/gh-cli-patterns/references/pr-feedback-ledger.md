@@ -6,7 +6,7 @@ ready while any feedback item lacks a matching addressed marker.
 ## Fetch and identify feedback
 
 Fetch all pages from each source, with no commit-date filter, alongside the
-unresolved GraphQL review-thread query in [gh-cli-patterns](../SKILL.md):
+[unresolved GraphQL review-thread query](review-threads.md#fetch-unresolved-threads):
 
 ```bash
 gh api repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments --paginate

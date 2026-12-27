@@ -11,56 +11,47 @@ metadata:
 
 # Merge PR
 
-Validates readiness, invokes `/finalize-pr` for soft blocks, then merges.
-Hard stops abort immediately. Some cases require human action: closed/merged PR,
-draft, unresolvable conflicts, unrecoverable CI, or more than 100 review threads.
+Validates readiness, invokes `/finalize-pr` for soft blocks, then merges; hard stops abort
+immediately. Needs human action: closed/merged, draft, unresolvable conflicts,
+unrecoverable CI, >100 review threads.
 
-> **State warning**: Branch state, remote tracking, and PR status change between
-> invocations. Re-run all git/gh commands from Step 1.
+> **State warning**: branch, remote-tracking, and PR state change between
+> invocations — re-run all git/gh commands from Step 1.
 
 ## Critical Rules
 
-- Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate) on every invocation before merging
-- Determine adoption with the canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md).
-  Only live rules requiring `gate / AI Merge Gate` activate its verdict/class,
-  gate-identity approval, and merge disposition. Non-adopters retain existing
-  readiness checks and requested direct merge without those requirements.
-  Drafts, unresolved threads, and human holds cannot be bypassed.
-- PR metadata updates are `/finalize-pr`'s responsibility
-- Invoke `/finalize-pr` for soft blocks; abort on hard stops with reason
-- Merge commit is the default; `--squash`/`-s` opts into a squash merge
-- Squash and rebase are never used to merge into `main` on a git-flow repo —
-  Step 0 guards this. Plain merge commit into `main` on a git-flow repo IS
-  allowed — that's the `/promote-release` path.
-- If the PR belongs to a stack, merging it lands every unmerged layer below it
-  atomically, and a partial merge auto-retargets the layers above. Do not treat
-  those as orphans; see `/pr-stacks`.
+- Readiness gate and code-scanning count run on every invocation before merging (Step 1).
+- Adoption comes only from live rules requiring `gate / AI Merge Gate` — canonical
+  [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Non-adopters keep existing
+  readiness checks and the requested direct merge. Drafts, unresolved threads, and human
+  holds cannot be bypassed.
+- Invoke `/finalize-pr` for soft blocks; abort on hard stops with the reason. PR metadata updates are `/finalize-pr`'s responsibility.
+- Squash or rebase into `main` on a git-flow repo: never (Step 0). A plain merge
+  commit into `main` IS allowed — that is the `/promote-release` path.
+- In a stack, merging lands every unmerged layer below it atomically and a partial
+  merge auto-retargets the layers above — not orphans; see `/pr-stacks`.
 
 ## Step 0: Refuse Squash/Rebase Into Main On Git-Flow Repos
-
-Resolve the PR's base branch and the repo's default branch:
 
 ```bash
 BASE_BRANCH=$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')
 DEFAULT_BRANCH=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
 ```
 
-If `BASE_BRANCH == main` AND `DEFAULT_BRANCH == develop` (repo is on git-flow —
-see /gh-cli-patterns Canonical Default-Branch Detection):
+If `BASE_BRANCH == main` AND `DEFAULT_BRANCH == develop` (git-flow — see
+/gh-cli-patterns Canonical Default-Branch Detection):
 
-- **`--squash`/`-s` was passed → abort immediately, no finalize**:
+- **`--squash`/`-s` passed → abort immediately, no finalize**: `main` accepts merge
+  commits only, squash and rebase are banned by ruleset with no exceptions. Name
+  `/promote-release` or a manual `gh pr merge --merge` as the way; exact message:
+  [gate-checks](references/merge-gate-checks.md).
 
-  > "This is a `promote/<version>` → `main` promotion PR on a git-flow repo.
-  > `main` accepts merge commits only — squash and rebase are banned by ruleset, no exceptions.
-  > Run `/promote-release` instead, or merge manually with `gh pr merge --merge`."
+- **No `--squash` (default merge commit) → a legitimate promotion.** Continue to
+  Step 1; note in the final report that `/promote-release` is the normal entry point,
+  so this may be its manual equivalent.
 
-- **No `--squash` (default merge commit) → this is a legitimate promotion.**
-  Continue to Step 1, but note in the final report that `/promote-release` is
-  the normal entry point for this (it also opens the PR and explains
-  release-please) — this invocation may be a manual equivalent of that.
-
-Otherwise (trunk repo, or a git-flow repo's ordinary feature PR into `develop`),
-continue to Step 1 with the requested (or default) merge method.
+Otherwise (trunk repo, or a git-flow feature PR into `develop`), continue to Step 1
+with the requested (or default) merge method.
 
 ## Step 0.5: Resolve The Merge Method
 
@@ -70,172 +61,97 @@ gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed
 
 Decide before attempting any merge — never retry after a failed `gh pr merge`:
 
-1. `--squash`/`-s` was passed → use squash. If `squashMergeAllowed == false`,
-   abort: "Repo does not allow squash merges."
-2. Otherwise → use a merge commit. If `mergeCommitAllowed == false` and
-   `squashMergeAllowed == true`, fall back to squash and say so in the final
-   report ("repo disallows merge commits — squashed instead").
-3. Neither `mergeCommitAllowed` nor `squashMergeAllowed` (and no explicit
-   `--squash`) → abort, reporting what the repo does allow.
+1. `--squash`/`-s` passed → squash. If `squashMergeAllowed == false`, abort: "Repo does not allow squash merges."
+2. Otherwise → merge commit. If `mergeCommitAllowed == false` and `squashMergeAllowed ==
+   true`, fall back to squash and say so in the final report: "repo disallows merge
+   commits — squashed instead".
+3. Neither `mergeCommitAllowed` nor `squashMergeAllowed` (and no explicit `--squash`) → abort, reporting what the repo does allow.
 
 Carry the resolved method (`merge` or `squash`) into Step 2 and Step 3.
 
 ## Step 1: Validate PR Ready
 
 Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate)
-and **canonical code-scanning alert count** from /gh-cli-patterns. The readiness
-gate includes all items in the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
-Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the
-placeholder convention. CodeQL is separate from CI — check both.
-For an adopting repository only, if the gate identity's required approval
-is the sole remaining blocker, execute the approval
-portion of the canonical pipeline after the exact-head verdict/class passes,
-then re-read the full readiness gate. Do not loop finalization for that approval.
+and code-scanning alert count from /gh-cli-patterns; CodeQL is separate from CI —
+check both. Replace `<OWNER>`, `<REPO>`, and `<PR_NUMBER>` per the placeholder
+convention. See [gate checks](references/merge-gate-checks.md) for abort messages.
 
-### 1.1 Hard stops (abort immediately, no finalize)
+For an adopting repository only, if the gate identity's required approval is the
+sole remaining blocker, execute only the approval portion of the canonical pipeline
+after the exact-head verdict/class passes, then re-read the full readiness gate.
+Do not loop finalization for that approval.
 
-| Condition | Message |
-|-----------|---------|
-| `state != OPEN` | "PR is closed or merged — nothing to do" |
-| `isDraft == true` | "PR is a draft — mark it ready for review first" |
-| `reviewThreads.pageInfo.hasNextPage == true` | ">100 review threads — paginate manually and re-verify before merging" |
+### 1.1 Hard stops
 
-### 1.2 Soft blocks (invoke /finalize-pr, then re-verify)
+`state != OPEN`, `isDraft == true`, or more than 100 review
+threads (`reviewThreads.pageInfo.hasNextPage == true`): abort immediately, no finalize.
 
-If any of the following fail, proceed to Step 1.3 (auto-finalize), then re-run the
-full gate. If the gate still fails after finalization, abort with the specific reason.
+### 1.2 Soft blocks
 
-| Check | Must be | Abort message (if still failing after finalize) |
-|-------|---------|------------------------------------------------|
-| `mergeable` | `MERGEABLE` | "PR has git conflicts — unresolvable" |
-| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS`, or canonical cancelled-advisory exception | "PR merge state is {value} — still blocked after finalize" |
-| `reviewDecision` | `APPROVED` or `null` | "Review decision is {value}" |
-| Required check conclusions | All satisfy live branch rules | "Required CI is not passing" |
-| PR feedback ledger | Zero unaddressed feedback items | "Unaddressed PR feedback remains" |
-| Required status-check contexts | Every required context was reported in `statusCheckRollup.contexts` | "required check never reported: `<context>` — see [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md)" |
-| All `reviewThreads.isResolved` | `true` | "Unresolved review threads remain" |
-| CodeQL alert count | `0` | "Open CodeQL alerts remain — run /resolve-codeql manually" |
+If any requirement below fails, run Step 1.3.
+
+| Check | Must be |
+|-------|---------|
+| `mergeable` | `MERGEABLE` |
+| `mergeStateStatus` | `CLEAN` or `HAS_HOOKS`, or canonical cancelled-advisory exception |
+| `reviewDecision` | `APPROVED` or `null` |
+| Required check conclusions | All satisfy live branch rules |
+| PR feedback ledger | Zero unaddressed feedback items |
+| Required status-check contexts | Every required context was reported in `statusCheckRollup.contexts` |
+| All `reviewThreads.isResolved` | `true` |
+| CodeQL alert count | `0` |
 
 ### 1.3 Auto-finalize
 
-Invoke `/finalize-pr <PR_NUMBER>` with an explicit prepare-only request so the
-caller retains merge ownership and the resolved merge method. If it reports human intervention needed, abort with
-its reason. Then re-run the full gate (Steps 1.1 + 1.2); if any soft block persists,
-abort with the specific failing field.
+Invoke `/finalize-pr <PR_NUMBER>` with an explicit prepare-only request so this
+caller keeps merge ownership and the resolved method. If it reports human
+intervention needed, abort with its reason. Re-run the full gate; if any soft block
+persists, abort with the specific failing field.
 
 ## Step 2: Generate Commit Message (squash only)
 
-Merge commits use GitHub's default subject — skip this step entirely when
-Step 0.5 resolved to `merge`.
-
-For a squash, analyze the full changeset to generate a release-note-friendly
-commit message. Replace `<PR_NUMBER>` and `<BASE_BRANCH>` (from Step 0) before
-running:
-
-```bash
-git fetch origin <BASE_BRANCH>
-git diff origin/<BASE_BRANCH>...HEAD
-git log --oneline origin/<BASE_BRANCH>..HEAD
-```
-
-Generate:
-
-- **Title**: Conventional commit format (`<type>: <description>`, under 70 chars)
-- **Body**: 2-3 line explanation of what changed and why
-
-Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`
-
-Store the title in a shell variable:
-
-```bash
-SQUASH_TITLE="<generated title>"
-```
+Merge commits use GitHub's default subject — skip this step when Step 0.5 resolved to
+`merge`. For a squash, generate a conventional title
+(`<type>: <description>`, under 70 chars) and a 2-3 line body on what changed and
+why from the full changeset (types listed in the reference). Diff commands and
+`SQUASH_TITLE`: [execution](references/merge-execution.md).
 
 ## Step 3: Execute The Merge
 
-Capture the branch name before merging (needed for cleanup). Replace `<PR_NUMBER>` before running:
+Capture the branch before merging for cleanup. Replace `<PR_NUMBER>` before running:
 
 ```bash
 BRANCH=$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName')
 ```
 
 Re-read live rules to determine adoption with the canonical
-[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Non-adopters use
-the existing readiness checks and direct merge: omit `--auto` below without
-requiring a gate verdict/class or gate-identity approval. Adopters execute the
-pipeline now, re-reading head, verdict/class, required checks, threads, and holds.
-Their gate approval uses only the gate identity. Set `<HEAD_SHA>` to the reviewed
-head. For adopters, the commands below apply to classes allowing auto-merge when
-live `allow_auto_merge` is true. If it is explicitly false, perform the direct
-merge after the same full gate passes, omitting `--auto`. Do not fall back after
-a permission refusal or failed gate; never use `--admin`.
-For RISKY or public-sandbox output, complete the independent review/manual path
-and omit `--auto`. Public-sandbox output requires independent agy review and a
-leak scan before the owning agent merges. Missing required evidence stops the operation.
-Merge without `--delete-branch` (avoids `git switch` failure in bare+worktree repos).
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Adopters execute the pipeline
+now, re-reading head, verdict/class, required checks, threads, and holds. Their gate
+approval uses only the gate identity. Set `<HEAD_SHA>` to the reviewed head.
+Both squash and merge commits require `--match-head-commit <HEAD_SHA>`, including
+direct and manual merges. Omit only `--auto` where required below.
 
-**Squash** (Step 0.5 resolved to squash, whether by `--squash`/`-s` or fallback):
+- **Non-adopters**: existing readiness checks and a direct merge — omit `--auto`.
+- **Adopters**: use `--auto` with the resolved method when live `allow_auto_merge`
+  is true and the class permits auto-merge. If explicitly false, merge directly
+  without `--auto` after the same full gate passes.
+- **RISKY or public-sandbox output**: complete the independent review/manual path
+  and omit `--auto`. Public-sandbox output needs independent agy review and a leak
+  scan before the owning agent merges. Missing required evidence stops the operation.
 
-```bash
-gh pr merge <PR_NUMBER> --auto --match-head-commit <HEAD_SHA> --squash --subject "$SQUASH_TITLE" --body "$(cat <<'EOF'
-... generated body ...
-EOF
-)"
-```
-
-**Merge commit** (default):
-
-```bash
-gh pr merge <PR_NUMBER> --auto --match-head-commit <HEAD_SHA> --merge
-```
-
-Single-quoted `'EOF'` prevents shell expansion. Closing `EOF` must be alone on its own line with no leading whitespace.
-
-Read back PR state and head. If auto-merge is merely armed, report it and stop
-before cleanup or Step 4. Delete branches/worktrees only after confirmed merge.
-Delete the remote branch (GitHub may have auto-deleted it on merge — `|| true` handles that):
-
-```bash
-git push origin --delete "$BRANCH" || true
-```
-
-Find and remove the local worktree by branch name (works in any repo layout):
-
-```bash
-WORKTREE_PATH=$(git worktree list --porcelain | awk -v b="refs/heads/$BRANCH" '/^worktree/{p=$2} $0=="branch "b{print p}')
-[ -n "$WORKTREE_PATH" ] && git worktree remove "$WORKTREE_PATH" || true
-```
-
-Delete the local branch ref (safe no-op if absent):
-
-```bash
-git branch -d "$BRANCH" || true
-```
+Never use `--admin`, and never fall back after a permission refusal or failed gate.
+Merge without `--delete-branch` (it breaks `git switch` in bare+worktree repos).
+Read back PR state and head — an armed auto-merge is not merged: report it and stop
+before cleanup or Step 4. Merge and cleanup commands (remote branch, worktree, local
+ref), deleting only after a confirmed merge: [execution](references/merge-execution.md).
 
 ## Step 4: Sync Base Branch
 
-```bash
-git switch <BASE_BRANCH>
-git pull origin <BASE_BRANCH>
-git worktree prune
-```
-
-## Integration
-
-Invoke at any time — auto-finalizes if needed:
-
-```text
-/merge-pr             # Current branch PR, merge commit
-/merge-pr 42          # Specific PR number, merge commit
-/merge-pr 42 --squash # Specific PR number, squash merge
-/merge-pr -s          # Current branch PR, squash merge
-```
+After a confirmed merge only: `git switch <BASE_BRANCH>`, `git pull origin
+<BASE_BRANCH>`, `git worktree prune`.
 
 ## Related Skills
 
-- finalize-pr (github-workflows) — invoked automatically by merge-pr when blockers are found
-- rebase-pr (github-workflows) — alternative merge strategy that preserves commit history
-- pr-stacks (github-workflows) — stack-aware merge: landing a layer takes every unmerged layer below it
-- promote-release (github-workflows) — the `promote/<version>` → `main` promotion path; calls this skill directly and never squashes
-- pr-standards (github-workflows) — PR authoring and review standards
-- gh-cli-patterns (github-workflows) — canonical gh CLI command shapes, placeholder convention, PR-readiness gate, default-branch detection
+- finalize-pr (github-workflows) — auto-invoked when blockers are found
+- promote-release (github-workflows) — `promote/<version>` → `main`; calls this skill, never squashes
+- gh-cli-patterns (github-workflows) — command shapes, placeholder convention, readiness gate, default-branch detection

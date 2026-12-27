@@ -48,8 +48,8 @@ discard the old watcher result and bind a fresh wait to the new head.
 ## Re-read and classify
 
 After the wait, re-read the live head, base branch rules, required checks,
-complete review threads, feedback ledger, CodeQL alert gate, and merge state
-using the canonical queries in `../SKILL.md`. Inspect per-check results with:
+complete [review threads](review-threads.md), feedback ledger, CodeQL alert gate,
+and merge state using the [canonical queries](../SKILL.md). Inspect per-check results with:
 
 ```bash
 gh pr checks <PR_NUMBER> --repo <OWNER>/<REPO> --required --json name,state,bucket,link
