@@ -35,7 +35,7 @@ goes to them, through `fast-subagent`, all session long.
 - **Validate every result** with a search hit, a test, a schema or a sample you read yourself. Send only the failures
   again, once. After that the step goes to a stronger executor.
 - **Always build for the prefix cache.** A local model computes every token it does not find there. Put the
-  instructions, the output shape and the shared files first, byte-identical and in the same order, and the step's own
+  instructions, the output shape and the shared evidence first, byte-identical and in the same order, and the step's own
   text last. No date, run id, path or name in the shared part. Keep it in one file (`--prefix-file`), send steps that
   share it back to back with one `--session-id`, and only append. Target: 80 percent of the prompt from the cache.
 
@@ -48,6 +48,7 @@ goes to them, through `fast-subagent`, all session long.
 - A refused job moves to the next eligible executor. If none takes it, split it or park it as a tracked task. Do not
   take it back.
 - Secrets, credentials, private and restricted data go only to an executor approved for them.
+- Put the shared text first and the task's own text last, byte-identical across calls, so calls hit the prefix cache.
 - One agent per tool. The session knows only the contract: call this agent with these inputs and expect this output.
   The agent runs on a local model and carries the tool's instructions, so no other context does.
 
