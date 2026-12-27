@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.24.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-delegation-v6.23.0...ai-delegation-v6.24.0) (2026-12-27)
+
+
+### Features
+
+* **ai-delegation:** send simple steps to local models first ([#1160](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1160)) ([23ef32e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/23ef32ef37fee54c5fe299264ed69d264014c7e4))
+
+
+### Bug Fixes
+
+* **ai-delegation:** keep the shared-text-first rule for every delegate ([#1162](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1162)) ([011617e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/011617e8d09a8ea3f3b20e9996b578abe3e26093))
+
 ## [6.23.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-delegation-v6.22.0...ai-delegation-v6.23.0) (2026-12-27)
 
 
