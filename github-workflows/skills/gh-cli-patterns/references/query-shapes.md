@@ -10,7 +10,7 @@ call, choosing between `-f`, `-F`, and `--raw-field`, or sending a multi-line PR
 <REPO>           → $(gh repo view --json name  --jq '.name')
 <PR_NUMBER>      → $(gh pr view  --json number --jq '.number')  (integer)
 <BASE>           → $(gh pr view --json baseRefName --jq '.baseRefName')
-<DEFAULT_BRANCH> → gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name'
+<DEFAULT_BRANCH> → $(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
 <THREAD_ID>      → PRRT_* node ID from the fetch-threads query (string)
 <DATABASE_ID>    → numeric comment ID from the fetch-threads query
 ```
