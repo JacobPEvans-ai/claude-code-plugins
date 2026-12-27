@@ -2,8 +2,8 @@
 name: finalize-pr
 description: >-
   Automatically finalize pull requests for merge by resolving CodeQL violations,
-  PR feedback, merge conflicts, and CI failures. Handles single PR (current
-  branch or by number), all open PRs in the repo, or all open PRs across the org.
+  PR feedback, merge conflicts, and CI failures. Handles a single PR (current
+  branch or number), all open PRs in the repo, or all open PRs across the org.
   Includes bot-authored PRs in all modes.
 metadata:
   argument-hint: "[PR_NUMBER | all | org]"
@@ -11,33 +11,24 @@ metadata:
 
 # Finalize PR
 
-**FULLY AUTOMATIC** - Fully automates PR finalization: monitor, fix, prepare for merge. Assumes PR already exists.
-Preserve draft and human holds. For manual review-focused workflows, use `/review-pr`.
-
-> **State warning**: Automated reviewers (CodeQL, Copilot, AI reviews) post
-> asynchronously. CI may have re-run. Merge conflicts may have appeared.
-> Re-fetch live PR state from Step 1.
+Fully automates PR finalization: monitor, fix, prepare for merge. Assumes PR already exists.
+Preserve draft and human holds. For manual review, use `/review-pr`.
+For explicit prepare-only requests, perform read-only verification and report the
+remaining merge steps without approving or merging.
 
 ## Goal and done-criteria
 
-Goal: drive every targeted PR (single, `all` in-repo, or `org`) to
-merge-ready without manual intervention — CI green, CodeQL clean, all PR
-feedback answered, no conflicts, code simplified, metadata current — by
-taking direct action on repairable blockers. Preserve holds and report missing
-authority or gate evidence precisely.
+Done when, for every targeted PR (single, `all` in-repo, or `org`):
 
-Done when, for every targeted PR: Phase 3's live-API gate passes (re-run on
-every invocation — "mergeable" means git-conflict-free only, not fully
-unblocked); `/resolve-pr-threads` and `/resolve-codeql` found nothing left
-to fix; `/simplify` ran once after all other fixes (Step 2.3.5 — pre-push
-simplification is `/ship`'s job, not this skill's); local linters and tests
-pass; title/description/linked-issues were regenerated via a delegate (routing per core AGENTS.md)
-before reporting ready; bot-authored PRs (dependabot, release-please,
-claude, github-actions, etc.) were never filtered out; org mode never
-crossed the org boundary the current repo implies; and, on a Git Flow repo,
-the post-merge promotion of `promote/<version>` into `main` via
-`/promote-release` was added
-to the active session checklist as mandatory, not optional.
+- Phase 3's live-API gate passes — re-run on every invocation.
+- `/resolve-pr-threads` and `/resolve-codeql` found nothing left to fix.
+- `/simplify` ran once after all other fixes (Step 2.3.5 — pre-push
+  simplification is `/ship`'s job, not this skill's).
+- Local linters and tests pass.
+- The delegate regenerated metadata per Phase 4 (routing per core AGENTS.md).
+- Include all bot PRs. Stay within the current repo's org.
+- On Git Flow repos, add the mandatory post-merge `promote/<version>` → `main`
+  promotion via `/promote-release` to the session checklist.
 
 ## Phase 1: PR Discovery and Targeting
 
@@ -45,18 +36,14 @@ Steps 1.1–1.4 run sequentially.
 
 ### 1.1 Parse Argument
 
-| Argument | Mode | Target |
-|---|---|---|
-| _(none)_ | Current branch | Single PR on current branch |
-| `42` | Single PR | PR #42 |
-| `all` | Repo-wide | All open PRs in current repo |
-| `org` | Org-wide | All open PRs across all repos in current org |
+- none → current branch's PR; `42` → PR #42 (single mode)
+- `all` → every open PR in the current repo (repo-wide)
+- `org` → every open PR across all repos in the current org (org-wide)
 
 ### 1.2 Discover PRs
 
-- **Single/current-branch**: Resolve PR number from current branch, proceed to Phase 1.5.
-- **Repo-wide (`all`)**: List all open PRs (limit 50) with number, title, author, headRefName.
-- **Org-wide (`org`)**: Enumerate repos, list open PRs per repo (limit 50 each, 50 total cap), include `repository` field.
+Resolve the current branch's PR number for single/current-branch mode, then go to
+Phase 1.5. For `all`/`org`, use the [batch fields and limits](references/batch-modes.md).
 
 ### 1.3 Tag Bot PRs
 
@@ -64,118 +51,85 @@ Tag PRs where `author.login` ends with `[bot]` for reporting. Process identicall
 
 ### 1.4 Confirm Batch (Multi-PR Only)
 
-Display discovery list before proceeding. Verify working tree is clean (if dirty, ask user to commit/stash). Note current branch for restoration.
+Display the list and note the branch for restoration. If the tree is dirty, ask the user to commit or stash first.
 
 ## Phase 1.5: Build Context Brief (if not provided)
 
-If invoked via `/ship`, a context brief is already in session context — skip this step.
-
-If invoked standalone, build a lightweight brief from:
+Invoked via `/ship`: the brief is already in session context — skip.
+Standalone, build a lightweight brief from:
 
 1. PR description: `gh pr view <PR_NUMBER> --json body --jq '.body'`
-2. Commit log relative to PR base: `BASE=$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName') && git log --oneline origin/$BASE..HEAD`
+2. Commits since base: `BASE=$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName') && git log --oneline origin/$BASE..HEAD`
 
-Synthesize purpose, key changes, and intentional patterns into a 5-10 line block.
-This informs `/resolve-pr-threads` (Phase 2.2) when evaluating reviewer feedback.
+Synthesize purpose, key changes, and intentional patterns into a 5-10 line
+block; `/resolve-pr-threads` (2.2) weighs reviewer feedback against it.
 
 ## Phase 2: Resolution Loop (AUTOMATIC)
 
-**Execution strategy**: Start CI monitoring in the background (Step 2.1) and
-fix all other issues in parallel while CI runs. Never block on CI when other
-work is available. Pre-push simplification is handled by `/ship`; within this
-skill, /simplify runs once at Step 2.3.5 after all fixes are applied.
-
-_For multi-PR modes, Phases 2-5 execute once per PR in sequence. Check out each PR branch at the
-start of each iteration. For org-wide mode, use `repository.nameWithOwner` from Phase 1 as the
-`--repo` argument when checking out._
-
-Steps 2.1 and 2.2 start concurrently (2.1 is non-blocking). Steps 2.3 and 2.4 run sequentially after 2.2.
+Start 2.1 and 2.2 concurrently. Never block on CI when other work is available.
+Run 2.3 through 2.4 in order after 2.2. For `all`/`org`, run Phases 2–5
+sequentially per PR, following the [checkout and `--repo` rules](references/batch-modes.md).
 
 ### 2.1 Start CI Monitoring (BACKGROUND)
 
-Determine live ruleset adoption using the canonical
-[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). For adopting
-repositories, run its bounded native required-check watch in the background.
-Use `gh pr checks --required --watch`; no custom polling. Its result is bound
-to the captured head and invalidated after every push.
-For non-adopters, retain the existing background `gh pr checks --watch`
-monitoring and current readiness flow without the new gate/classification.
-
-Do NOT wait for the agent to finish — proceed to 2.2 immediately.
+Determine live ruleset adoption via the canonical
+[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Adopters run its
+bounded background `gh pr checks --required --watch` without custom polling.
+Its result is bound to the captured head and invalidated after every push.
+Non-adopters keep background `gh pr checks --watch` and existing readiness
+without the new gate/classification. Proceed to 2.2 immediately.
 
 ### 2.2 Parallel Fixes
 
-Run these checks simultaneously. Launch independent fixes in parallel via
-Task agents when they touch different files. Use `/agentops:orchestrate` for dispatch.
+Run simultaneously; parallelize independent fixes that touch different files
+via Task agents; dispatch via `/agentops:orchestrate`.
 
-#### CodeQL Violations
-
-Run the **canonical code-scanning alert count** from /gh-cli-patterns.
-Replace `<OWNER>` and `<REPO>` per the placeholder convention in that skill.
-
-**If violations found**: Invoke `/resolve-codeql fix`, validate locally.
-
-#### Review Feedback
-
-Invoke `/resolve-pr-threads` to process all review feedback. It exits cleanly
-when no unaddressed feedback items exist. See the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
-After completion, validate locally.
-
-#### Merge State and Conflicts
-
-If `mergeStateStatus` is `BEHIND`, follow the
-[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
-to sync the PR branch before continuing. For a `promote/<version>` → `main` promotion PR, use `/promote-release`.
-
-Check if the PR has git conflicts (`mergeable` field). **`mergeable: MERGEABLE` means no git
-conflicts only** — it does NOT mean the PR is fully ready to merge. **If conflicts**: sync the
-PR branch using the Git Town rule above, resolve conflicts locally, and report any that remain.
-After resolution, validate locally. Full
-readiness verification (including `mergeStateStatus`, CI, CodeQL, review decision, threads) happens
-in Phase 3.
+- **CodeQL**: run the canonical code-scanning alert count from /gh-cli-patterns.
+  Replace `<OWNER>` and `<REPO>` per that skill's placeholder convention.
+  For violations, invoke `/resolve-codeql fix` and validate locally.
+- **Review feedback**: invoke `/resolve-pr-threads` — it exits cleanly when no
+  unaddressed feedback items exist; see the
+  [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
+  Afterwards validate locally.
+- **Merge state and conflicts**: if `mergeStateStatus` is `BEHIND`, follow the
+  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
+  to sync the PR branch before continuing; for a `promote/<version>` → `main`
+  promotion PR use `/promote-release`. Git conflicts (`mergeable`): sync the
+  same way, resolve locally, report any that remain, and validate. Full
+  readiness: Phase 3.
 
 ### 2.3 CI Failure Fixes
 
-Check background CI results from 2.1:
-
-- **All passing**: Proceed to Phase 3
-- **Failures**: Fetch failed run logs, fix locally, validate, commit and push.
-  Restart background CI monitoring and loop back to 2.2 if new issues emerged.
+Check 2.1's results. On failure, fetch failed run logs, fix locally, validate,
+commit, push, and restart the background watch. Loop back to 2.2 for new issues.
 
 ### 2.3.5 Final Simplification
 
-After all fixes from 2.2 and 2.3 are complete, invoke /simplify once on all
-cumulative changes. This is the single /simplify pass within `/finalize-pr` —
-it catches any code introduced by fix iterations (CodeQL fixes, CI fixes,
-review thread implementations) that wasn't part of the original pre-push
-simplification. If /simplify produces changes, validate locally, commit,
-and push before proceeding to 2.4.
+After all 2.2 and 2.3 fixes, run `/simplify` once on all cumulative changes.
+If it changes anything, validate locally, commit, and push before 2.4.
 
 ### 2.4 Health Check
 
-Verify final PR state, mergeability, and check status. If fixes introduced new issues, loop back to 2.2.
+Verify final PR state, mergeability, and check status. If fixes introduced new
+issues, loop back to 2.2.
 
 ## Phase 3: Pre-Handoff Verification
 
-> ⛔ **NO SHORT-CIRCUIT — EVERY INVOCATION, EVERY TIME.**
-> Run this gate against live API state now, even if this PR was verified
-> 30 seconds ago. Subagent self-reports and prior in-session messages are
-> historical snapshots, not current truth. The world changes: CodeQL
-> completes async, required reviewers post async, Renovate force-pushes,
-> branch protection re-evaluates. Re-run every query below.
+> **Every invocation:** Re-fetch live PR state from Phase 1 and re-run every
+> query below now. Never rely on earlier verification or subagent reports.
 
 ### 3.1 PR State Gate (GraphQL — re-run now)
 
-Run the [**canonical PR-readiness gate**](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate) against
-`<PR_NUMBER>`. Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the placeholder convention in
-that skill.
+Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate).
+Replace `<OWNER>`, `<REPO>`, and `<PR_NUMBER>` per that skill's convention.
+`MERGEABLE` means conflict-free only. Require all values below.
+Repair actionable failures in Phase 2. Retain draft/human holds and report
+missing authority or required gate attestations without looping.
 
-**Required values — repair failures in Phase 2; preserve holds.** If the only
-remaining blocker in a repository whose live rules require `gate / AI Merge
-Gate` is the gate identity's required approval, execute only the
-approval portion of the canonical PR pipeline, then re-read this full gate.
-That approval requires the passing independent exact-head verdict and class;
-it cannot discharge changes requested, another reviewer's requirement, or CI.
+If live rules require `gate / AI Merge Gate` and only the gate identity's
+required approval is missing, run just the pipeline's [approval step](references/ai-merge-gate.md),
+then re-read this full gate. Approval requires the passing independent exact-head
+verdict and class. It cannot discharge changes requested, another reviewer's requirement, or CI.
 
 | Field | Required | Abort message |
 |-------|---------|---------------|
@@ -190,90 +144,57 @@ it cannot discharge changes requested, another reviewer's requirement, or CI.
 | All `reviewThreads.isResolved` | `true` | "Unresolved threads — run `/resolve-pr-threads`" |
 | `reviewThreads.pageInfo.hasNextPage` | `false` | "More than 100 threads — paginate manually and re-verify" |
 
-> **`mergeStateStatus` values that are NOT ready:** `BEHIND` (follow the Git Town rule from Phase 2),
-> `BLOCKED` (branch protection — could be required review, CodeQL, or required
-> status check), `DIRTY` (conflicts), `DRAFT`, `UNKNOWN` (GitHub computing),
-> `UNSTABLE` (checks failed or pending, except solely cancelled advisory checks
-> under the canonical pipeline). Repair actionable blockers in Phase 2; retain
-> draft/human holds and report missing authority or a required gate attestation
-> without looping. Non-adopters do not require that attestation.
-
 ### 3.2 CodeQL Gate (REST — separate from CI, re-run now)
 
-`statusCheckRollup` does NOT include CodeQL alert state. Run the **canonical code-scanning
-alert count** from /gh-cli-patterns. Replace `<OWNER>` and `<REPO>` per the
-placeholder convention.
-
-**Required**: Result must be `0`. Any open CodeQL alerts → return to Phase 2,
-invoke `/resolve-codeql fix`.
+`statusCheckRollup` does NOT include CodeQL alert state. Re-run the
+code-scanning alert count from 2.2: must be `0`; any open alert → Phase 2,
+`/resolve-codeql fix`.
 
 ### 3.3 Code and Local Validation
 
-- ✅ Code simplified: `/simplify` ran at Phase 2.3.5 on all changes
-- ✅ Local linters pass: validators ran in Phase 2
-
-**Only if all three gates (3.1, 3.2, 3.3) pass**: Proceed to Phase 4.
+✅ `/simplify` ran at 2.3.5 on all changes; ✅ local linters passed in
+Phase 2. **Only if all three gates (3.1–3.3) pass**: proceed to Phase 4.
 
 ## Phase 4: Update PR Metadata
 
-Delegate to a delegate (routing per core AGENTS.md) to keep full diff out of main context:
-regenerate title (conventional commit format, <70 chars) and description
-(Summary/Changes/Test Plan sections), link related issues/PRs (`Closes #X`
-or `Related: #X`, carrying forward any existing Zammad reference verbatim),
-then apply both together via the heredoc body pattern from
-/gh-cli-patterns. Exact per-step mechanics:
-[references/phase-4-metadata.md](references/phase-4-metadata.md).
+Delegate [metadata updates](references/phase-4-metadata.md) per core AGENTS.md
+to keep the diff out of main context. Regenerate the title (conventional commit
+format, <70 chars) and description (Summary/Changes/Test Plan sections).
+Link related issues/PRs (`Closes #X` or `Related: #X`) and carry forward any
+existing Zammad reference verbatim. Apply both together via the /gh-cli-patterns
+heredoc pattern.
 
-After metadata changes, re-read live ruleset adoption using the canonical
-[PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Non-adopters retain
-the existing readiness/organization flow: proceed to Phase 5 without requiring
-classification, gate-identity approval, or arming auto-merge. In adopting
-repositories, execute the pipeline, re-reading all gate inputs live. Only the
-gate identity approves. Auto-merge requires an allowed exact-head class and verdict; manual
-classes and public-sandbox output retain their independent review path. For
-explicit prepare-only requests, perform read-only verification and report the
-remaining merge steps without approving or merging. Then proceed to Phase 5.
+Re-read live ruleset adoption after metadata changes. Non-adopters proceed to
+Phase 5 without classification, gate-identity approval, or arming auto-merge.
+Adopters execute the canonical PR pipeline from 2.1 with all gate inputs read
+live. Only the gate identity approves. Auto-merge requires an allowed exact-head
+class and verdict. Manual classes and public-sandbox output retain their
+independent review path. Then proceed to Phase 5.
 
 ## Phase 5: Record Result
 
-**Single/current-branch mode**: Emit the **Canonical PR Status Summary** (Section 1 =
-this PR, Section 2 = all open PRs in current repo) as defined in /gh-cli-patterns,
-titled `PR Status`.
+**Single/current-branch mode**: emit the /gh-cli-patterns **Canonical PR
+Status Summary** (title `PR Status`).
 
-**Multi-PR mode**: Record the per-PR result (ready / blocked). Restore the original
-branch and continue to the next PR. If a PR needs human intervention (unresolvable
-conflict, unrecoverable CI failure, etc.), log it with reason and continue — do not
-stop the batch for one blocked PR. Do NOT emit a ready report — that happens in Phase 6.
+**Multi-PR mode**: record ready/blocked with reasons for blockers. Restore
+the branch and continue even if blocked. Defer the ready report to Phase 6.
 
 ## Stop Condition
 
-Complete all actionable repairs for EVERY targeted PR:
-CI green, CodeQL clean, threads resolved, no conflicts, code simplified, local linters and tests pass, metadata updated.
-If a repairable check fails, loop back to Phase 2. Draft/manual holds, missing
-authority, an attestation required by an adopted gate, or a bounded watch timeout return a precise blocked
-result. CodeQL is separate from CI; check both independently. Never call an
-armed auto-merge merged without readback.
+Loop back to Phase 2 while any repairable check fails. Draft/manual holds,
+missing authority, an attestation required by an adopted gate, or a bounded
+watch timeout return a precise blocked result. Never call an armed auto-merge
+merged without readback.
 
 ## Phase 6: Aggregate Report (Multi-PR Only)
 
-Emit the **Canonical PR Status Summary** as defined in /gh-cli-patterns, titled
-`Finalization Summary`. Section 1 = all PRs processed this run. Section 2 = all open
-PRs in affected repos (current repo for `all` mode; all repos from Phase 1 discovery
-for `org` mode). Show the target repo as a label next to each merge command (no `--repo` flag; user
-runs from the correct worktree).
-
-## Workflow
-
-Use ONLY after a PR exists. Phases: 1 (discover) → 1.5 (context brief) →
-2 (fix loop) → 3 (verify) → 4 (metadata and PR pipeline) → 5 (report disposition).
-For `all`/`org` modes: Phases 2-5 loop per PR, Phase 6 aggregates results.
+Emit the /gh-cli-patterns **Canonical PR Status Summary** titled
+`Finalization Summary` using the [batch report format](references/batch-modes.md#phase-6-aggregate-report).
 
 ## Related Skills
 
-- merge-pr (github-workflows) — merge a PR after finalize-pr reports ready
-- resolve-pr-threads (github-workflows) — invoked internally to resolve review threads
+- merge-pr (github-workflows) — merge after finalize-pr reports ready
 - rebase-pr (github-workflows) — alternative merge strategy after finalize-pr reports ready
-- pr-standards (github-workflows) — PR authoring and review standards
-- code-quality-standards (code-standards) — code quality guidelines applied during fixes
-- gh-cli-patterns (github-workflows) — canonical gh CLI command shapes, placeholder convention, PR gate, code-scanning query
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- resolve-pr-threads (invoked internally), pr-standards, gh-cli-patterns (github-workflows)
+- code-quality-standards (code-standards)
+- For branch creation and PR-branch sync, follow the Git Town rule linked in 2.2.

@@ -18,9 +18,8 @@ Steps 4.1 and 4.2 run sequentially within the agent. Step 4.3 runs after both.
 3. Add `Closes #X` (directly related issues) or `Related: #X` (adjacent PRs) — no guessing.
 4. If the branch name, commits, or existing PR body already name a Zammad
    ticket (`#NNNNN`, `Zammad #NNNNN`, or a `$ZAMMAD_URL/#ticket/zoom/<id>`
-   link), preserve it in the regenerated body as `Zammad: <full ticket URL>`.
-   Do not search Zammad for new matches here — only carry forward a reference
-   that already exists in this PR's own history.
+   link), preserve it verbatim in the regenerated body. Do not search Zammad
+   for new matches.
 
 ## 4.3 Apply Updates
 
@@ -35,5 +34,3 @@ EOF
 ```
 
 Single-quoted `'EOF'` prevents shell expansion. Closing `EOF` must be alone on its own line with no leading whitespace.
-
-Proceed to Phase 5.

@@ -8,40 +8,27 @@ allowed-tools: Bash(git *), Bash(gh *), Bash(pre-commit *), Bash(npm run lint*),
 
 # Ship
 
-**Single command to commit, push, create PR(s), and auto-finalize everything.**
-Handles commit, push, PR creation, and `/finalize-pr` in one pipeline.
-
-> ⛔ **NOT RESUMABLE — run from Step 0 on every `/ship` invocation.**
-> Do not refer to "the PR I just finalized" or "already verified" from
-> any earlier message in this session — those are stale snapshots.
-> The world changes between invocations: CodeQL completes async, required
-> reviewers post async, Renovate force-pushes, branch protection
-> re-evaluates. Re-run everything from Step 0.
+> ⛔ **NOT RESUMABLE.** Run from Step 0 on every `/ship` invocation. Never refer to
+> "the PR I just finalized" or "already verified" from an earlier message.
 
 ## Rate Limit Awareness
 
-This skill orchestrates many downstream API calls via `/finalize-pr`,
-which itself invokes `/resolve-codeql`, `/resolve-pr-threads`, `/simplify`,
-and metadata updates. To avoid API rate limit errors:
+`/finalize-pr` fans out to `/resolve-codeql`, `/resolve-pr-threads`, `/simplify`, and
+metadata, so:
 
-- **Process PRs sequentially** — never dispatch parallel subagents for multiple PRs
-- **Allow `/finalize-pr` to manage its own internal concurrency** — it can
-  run its fixes in parallel since they're scoped to a single PR
-- **Pause after PR creation** — `sleep 2` after `gh pr create` to let GitHub index
+- Process PRs **sequentially** — never dispatch parallel subagents for multiple PRs.
+- Let `/finalize-pr` manage its own internal concurrency; its fixes are single-PR scoped.
 
 ## Step 0: Verify Working Directory
-
-Before anything else, confirm the working directory is valid:
 
 ```bash
 git rev-parse --git-dir 2>/dev/null
 ```
 
-**If this fails** (exits non-zero or the current directory doesn't exist), stop immediately
-and report: "Working directory is not a git repository. This usually means the worktree was
-cleaned up after a PR merge. Start a new session and create a worktree using `/superpowers:using-git-worktrees` to continue working."
-
-Do NOT attempt to recover, cd elsewhere, or fall through to Step 1.
+**If this fails** (non-zero exit, or the directory doesn't exist): stop immediately and
+report that the working directory is not a git repository — usually a worktree cleaned up
+after a PR merge — and to start a new session with a worktree via
+`/superpowers:using-git-worktrees`. Do NOT recover, `cd` elsewhere, or fall through.
 
 ## Step 1: Detect Scope
 
@@ -55,204 +42,111 @@ git status --porcelain
 
 **If changes exist** (staged or unstaged), execute inline:
 
-0. **Claim check** (session-coordination rule): before creating a new PR,
-   search for a competing claim — an open PR (draft or ready) from another
-   session covering the same issue or files:
+0. **Claim check** (session-coordination rule): before creating a PR, search for an open
+   PR (draft or ready) from another session covering the same issue or files:
 
    ```bash
    gh pr list --state open --json number,title,isDraft,headRefName,body
    ```
 
-   If one exists, do NOT create a duplicate: stop, report the competing PR,
-   and offer consolidation (comment with your session id; earliest claim
-   wins). Otherwise continue.
-1. If on the default branch, follow the
-   [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
-   to create `{type}/{sid8}-{description}` (derive from changes; `{sid8}` = session id per session-coordination).
-2. Stage changes: `git add <relevant files>` (no `-A` — be selective)
-3. Commit with conventional commit message: `git commit -m "type: description"`
-4. **Simplify**: Invoke /simplify on all changes in the commit. If /simplify produces
-   changes, stage them and amend the commit (`git commit --amend --no-edit`) — keep
-   clean history for the first push.
-5. **Validate locally**: Run project linters/tests if available (check for `pre-commit run --all-files`,
-   `npm run lint`, `make lint`, etc.). If failures are found, fix them and amend the commit.
-   Skip this step if no lint command is discoverable.
-6. Push: `git push -u origin HEAD`
-7. Create a PR: `gh pr create --fill` (or with title/body derived from the commit).
-   Use a draft if it must wait for a person. Include the
-   session id (`<runtime>-<host>-<8hex>`) in the PR body. Do not arm auto-merge
-   at creation. After finalization, the canonical
-   [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) owns required-check
-   waiting, gate-identity approval, and exact-head merge disposition only when
-   live rules require `gate / AI Merge Gate`. Otherwise keep the existing
-   readiness/organization flow: agents do not arm auto-merge; the organization
-   workflow does, using merge commits into Git Flow `main` and squash otherwise.
-   Never assume the PR merged;
-   verify its state before reporting.
-8. **Pacing**: Run `sleep 2` after `gh pr create` to allow GitHub to index the PR
-9. Capture PR number from output (look for `pull/NUMBER` pattern)
-10. Add it to the PR list
+   If one exists, do NOT create a duplicate: stop, report it, offer consolidation
+   (comment with your session id; earliest claim wins).
+1. On the default branch, create `{type}/{sid8}-{description}` per the Git Town rule below.
+   Derive type and description from the changes. `{sid8}` is the session id per session-coordination.
+2. Stage: `git add <relevant files>` (no `-A` — be selective).
+3. Commit: `git commit -m "type: description"` (conventional commit message).
+4. **Simplify**: run /simplify on all committed changes; if it changes anything, stage and
+   `git commit --amend --no-edit`.
+5. Run available linters/tests (`pre-commit run --all-files`, `npm run lint`, `make lint`).
+   Fix failures and amend. Skip this step if no lint command is discoverable.
+6. Push: `git push -u origin HEAD`.
+7. Create the PR: `gh pr create --fill` (or a title/body from the commit). Draft if it
+   must wait for a person; include the session id (`<runtime>-<host>-<8hex>`) in the body.
+   Never arm auto-merge at creation. After finalization the canonical
+   [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md) owns check waiting,
+   gate-identity approval, and exact-head merge only where live rules require
+   `gate / AI Merge Gate`; otherwise the organization workflow arms it (merge commits into
+   Git Flow `main`, squash otherwise), never agents. Verify the PR's state before
+   reporting; never assume it merged.
+8. **Pacing**: `sleep 2` after `gh pr create`.
+9. Capture the PR number from the output (look for the `pull/NUMBER` pattern).
+10. Add it to the PR list.
 
-**If no changes**: Skip to 1.2.
+**If no changes**: skip to 1.2.
 
 ### 1.2 Scan for Recently Created/Mentioned PRs
 
-Check conversation context for PR numbers that were recently created or mentioned.
-Also check the current branch:
+Add PRs recently created or mentioned in conversation, plus the current branch's PR, to
+the list:
 
 ```bash
 gh pr view --json number --jq '.number' 2>/dev/null || true
 ```
 
-Add any found PRs to the list.
-
 ### 1.3 Deduplicate
 
 Remove duplicate PR numbers from the combined list (Step 1.1 + Step 1.2).
 
-**If list is empty**: Report "Nothing to ship — no uncommitted changes and no open PRs
+**If the list is empty**: report "Nothing to ship — no uncommitted changes and no open PRs
 on this branch." and stop.
 
 ## Step 1.5: Build Context Brief
 
-Before dispatching any finalization agents, construct a **context brief** that will
-be included in every subagent prompt. This is critical — without it, subagents
-resolving PR review threads will blindly follow reviewer suggestions instead of
-making informed decisions about whether feedback is correct.
-
-The context brief must include:
-
-1. **What was built and why** — summarize the changes and their purpose from
-   the conversation history (the user's original request, the problem being solved)
-2. **Key decisions made** — any architectural choices, trade-offs, or deliberate
-   patterns chosen during implementation (e.g., "chose X over Y because Z")
-3. **Intentional patterns** — things that might look wrong but are correct
-   (e.g., "the empty catch block is intentional because the caller handles errors")
-4. **Scope boundaries** — what is explicitly out of scope for this change
-
-Format as a concise block (aim for 10-20 lines):
-
-```text
-## Context for PR #<PR_NUMBER>
-**Purpose**: [1-2 sentence summary of what and why]
-**Key decisions**:
-- [decision 1 and rationale]
-- [decision 2 and rationale]
-**Intentional patterns**:
-- [pattern that reviewers might question]
-**Out of scope**: [what this PR deliberately does not address]
-```
-
-This brief is passed verbatim to each `/finalize-pr` subagent in Step 2.
+Build a brief, passed verbatim to every `/finalize-pr` subagent in Step 2, so thread
+resolvers judge reviewer feedback instead of obeying it blindly. It covers: what was built
+and why, key decisions and trade-offs, intentional patterns that look wrong but are correct,
+and scope boundaries. Use the [10-20 line template](references/ship-dispatch.md#context-brief).
 
 ## Step 2: Finalize PRs
 
-### Single PR (1 PR in list)
+- **Single PR**: invoke `/finalize-pr <PR_NUMBER>` directly via the Skill tool — no
+  subagent; the Step 1.5 brief is already in context.
+- **2+ PRs**: invoke `/finalize-pr <PR_NUMBER>` via the Skill tool one at a time, waiting
+  for each and recording the result (ready / blocked). Dispatch modes:
+  [ship-dispatch.md](references/ship-dispatch.md#dispatch-mode).
+- **Git Flow**: after the feature PR merges into `develop` and validates,
+  `/promote-release` owns the `promote/<version>` → `main` promotion — a mandatory
+  session-checklist item, never a hand-created `develop`-headed PR:
+  [ship-dispatch.md](references/ship-dispatch.md#git-flow-promotion-reminder).
 
-Invoke `/finalize-pr <PR_NUMBER>` directly via the Skill tool — no subagent needed.
-The context brief from Step 1.5 is already in session context and will be available
-when `/finalize-pr` invokes `/resolve-pr-threads`.
-
-> [!IMPORTANT]
-> If the repo uses Git Flow (default branch is `develop`), once the feature PR is
-> merged into `develop` and validated, you must drive the `promote/<version>`
-> promotion into `main` using `/promote-release`. The shared promotion workflow
-> opens that PR automatically on the next release commit or push to `main`;
-> never create a `develop`-headed PR into `main` by hand. Add a reminder to the
-> active session checklist to perform this merge before completing the session.
-
-### Multiple PRs (2+ PRs in list)
-
-Process PRs **sequentially** — invoke `/finalize-pr` for each PR one at a time
-via the Skill tool. Wait for each to complete before starting the next. This
-prevents API rate limit errors from overlapping finalization cascades.
-
-For each PR in the list:
-
-1. Invoke `/finalize-pr <PR_NUMBER>` via the Skill tool
-2. Record the result (ready / blocked)
-3. Proceed to the next PR
-
-**Claude project route:** run one project thread per repository instead of the
-local fan-out; see [the claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
-
-### What `/finalize-pr` handles
-
-- CodeQL violation resolution
-- Review thread resolution (via `/resolve-pr-threads` → `/agentops:research`)
-- Merge conflict resolution
-- CI failure fixes
-- Code simplification (via `/simplify`)
-- PR metadata updates
-- The canonical [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md),
-  gated by live ruleset adoption; non-adopters retain readiness reporting and
-  the current organization flow without classification requirements
-
-**Do NOT run `/resolve-pr-threads` separately** — `/finalize-pr` already invokes it
-internally. Running both causes race conditions on GraphQL mutations and git pushes.
+`/finalize-pr` handles review thread resolution via `/resolve-pr-threads` → `/agentops:research`.
+**Never run `/resolve-pr-threads` separately.** Concurrent runs race on GraphQL mutations and git pushes.
 
 ## Step 3: Aggregate Results
 
-Wait for all `/finalize-pr` agents to complete.
+Wait for all `/finalize-pr` agents to complete. **Re-verify live state before reporting
+"Ready to merge".** For each PR reported ready in Step 2, run both /gh-cli-patterns gates.
 
-**Before printing any PR as "Ready to merge": re-verify live state.**
+- **Gate 1**: the
+  [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate)
+  with the narrow cancelled-advisory exception. Require zero unaddressed feedback items
+  in the [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md)
+  and every required status context reported. For each absence, report
+  `required check never reported: <context>` and follow
+  [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md).
+- **Gate 2**: canonical code-scanning alert count, must be `0` — run separately: CodeQL is
+  not in `statusCheckRollup`.
 
-Subagent self-reports from Step 2 are snapshots — not current truth. For each PR
-that Step 2 reported as ready, run both gates from /gh-cli-patterns. For gate 1,
-use the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate)
-and [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md),
-including zero unaddressed feedback items and every required status context reported.
-If a context is absent, report `required check never reported: <context>` and
-follow [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md).
-Run gate 2 separately because CodeQL is not included in `statusCheckRollup`.
+If the pipeline already merged the PR, verify `MERGED` and the merged head instead of
+applying the open-PR gate. If a gate fails on an open PR, re-invoke
+`/finalize-pr <PR_NUMBER>`, wait, and re-run both gates; list "Ready to merge" only once both
+pass. Preserve draft/manual holds and report missing authority (missing gate attestations
+only where live rules require `gate / AI Merge Gate`) without looping on them. Distinguish
+auto-merge armed from merged.
 
-- **Gate 1**: Canonical PR-readiness gate (including the narrow cancelled-advisory exception)
-- **Gate 2**: Canonical code-scanning alert count (must be `0` — NOT included in `statusCheckRollup`)
+After both gates pass for a PR, [record the evidence](references/validation-evidence.md)
+(commit status + `validated:*` label mirror). The commit status is machine truth, bound
+to the exact head SHA. The label is only a human-visible mirror and goes stale on new commits.
 
-If the pipeline already merged the PR, verify `MERGED` and the merged head;
-do not apply the open-PR gate to it. If either gate fails on an open PR,
-re-invoke `/finalize-pr <PR_NUMBER>`, wait for completion,
-then re-run both gates. Only list a PR as "Ready to merge" after both gates pass.
-Preserve draft/manual holds and report missing authority, or missing gate
-attestations only where the live rules require `gate / AI Merge Gate`;
-do not loop on those blockers. Distinguish auto-merge armed from merged.
-
-### Post validation evidence (agent-validated)
-
-After both gates pass for a PR, record the evidence (commit status +
-`validated:*` label mirror) so a later session can trust the change
-without re-verifying (refs dryvist/ai-assistant-instructions#749). The
-commit status is machine truth, bound to the exact head SHA; the label is
-only a human-visible mirror and goes stale on new commits. Exact commands:
-[references/validation-evidence.md](references/validation-evidence.md).
-
-Then emit the **Canonical PR Status Summary** as defined in /gh-cli-patterns, titled
-`Ship Summary`. Affected repos = current repo. Fetch each PR's full URL via:
-
-```bash
-gh pr view <PR_NUMBER> --json url --jq '.url'
-```
-
-Section 1 lists the PRs targeted by this `/ship` invocation. Section 2 lists all open
-PRs in the current repo (including unrelated ones).
-
-## Examples
-
-```text
-# Ship uncommitted changes (commit + PR + finalize)
-/ship
-
-# Ship when PR already exists on current branch
-/ship
-
-# Multi-PR: uncommitted changes create new PR, existing PR also finalized
-/ship
-```
+Fetch each PR's full URL via `gh pr view <PR_NUMBER> --json url --jq '.url'`.
+Then emit the [Canonical PR Status Summary](../gh-cli-patterns/references/pr-status-summary.md)
+titled `Ship Summary`. Section 1 covers this invocation's PRs. Section 2 lists all open
+PRs in the current repo, including unrelated ones.
 
 ## Related Skills
 
-- finalize-pr (github-workflows) — invoked by ship to drive each PR to mergeable state
+- finalize-pr (github-workflows) — drives each PR to mergeable state
 - merge-pr (github-workflows) — merge a PR after ship reports it ready
-- resolve-pr-threads (github-workflows) — invoked internally via finalize-pr to resolve review threads
-- gh-cli-patterns (github-workflows) — canonical gh CLI command shapes, placeholder convention, PR gate, code-scanning query
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- gh-cli-patterns (github-workflows) — command shapes, PR gate, code-scanning query
+- For branch creation and PR-branch sync, follow the
+  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
