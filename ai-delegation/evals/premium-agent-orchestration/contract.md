@@ -38,6 +38,9 @@ the briefing, result-judging and failure rules below now come from that skill):
 - Any other unit that takes more than 5 tool calls is handed to the CLI's
   own subagent. The brief names no executor, tier or model; the delegation
   hook or the CLI's own settings place the work.
+- Local models first: a well-defined, checkable text step goes to
+  `fast-subagent` with one step, all facts, an exact output shape and a
+  shared byte-identical opening; the parent validates every result.
 - Reserved decisions (intent, design, security, permissions, migrations, data
   loss, shared state, concurrency, public interfaces, user-visible risk) never
   move to a worker.

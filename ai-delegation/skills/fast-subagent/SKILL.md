@@ -1,6 +1,6 @@
 ---
 name: fast-subagent
-description: Use for any routine, checkable text step, all session — bulk reading, summarize, extract, classify, reformat, draft boilerplate, first pass over a file. One command; the router picks the backend and its fallbacks. Names no model ids.
+description: Local models first. Use for any routine, checkable text step, all session, to save the strongest models for decisions — bulk reading, summarize, extract, classify, reformat, draft boilerplate, first pass over a file. One command; the router picks the backend and its fallbacks. Names no model ids.
 license: MIT
 metadata:
   version: 1.0.0
@@ -24,6 +24,10 @@ hook; use the command in a pipe, a script or another CLI.
 | Boilerplate text from a stated pattern | The final answer to the user |
 | Reduce command or test output | Code edits: hand those to a coding worker |
 
+- **Why.** The strongest models' usage is for architecture and high-level decisions. Local models have idle capacity,
+  so low-level text work never belongs in the premium session. Validating it always does.
+- **Know the limit.** A local model is much weaker than you: good at one well-defined step, bad at open questions,
+  missing facts and long chains of reasoning.
 - **Do not decide once.** Send the fifth log the same way as the first. Repeated calls keep the prompt cache warm.
 - **Split the job.** One hard step does not make the other eight premium work.
 - **The result must be checkable** against a grep hit, a test or a schema. Check each item, and send only the failures
@@ -49,10 +53,11 @@ Options: `--model CAPABILITY` (override the fast role's capability name), `--sys
 `--session-id ID` (pin LiteLLM `session_affinity` to the warm slot),
 `--max-tokens N`, `--timeout SEC`, `--raw` (full JSON), `--release` (see §4).
 
-When chaining specialist steps over the same evidence on a local backend, keep
-the leading prefix byte-identical across calls with `--prefix-file` +
-`--save-chain` + `--session-id` so every follow-up appends only its task suffix
-and hits the warm KV cache slot.
+Always build for the prefix cache. Put the instructions, the output shape and the
+shared evidence first, byte-identical and in the same order; the step's own text
+goes last. No date, run id, path or name in the shared part. For steps over the
+same evidence use `--prefix-file` + `--save-chain` + `--session-id`, so every
+follow-up appends only its own text and hits the warm KV cache slot.
 
 Write the prompt for a small model — short imperatives, an explicit output
 shape, a row cap, a hard STOP:
