@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.112.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.111.2...v6.112.0) (2026-12-27)
+
+
+### Features
+
+* **ai-delegation:** let premium-agent-orchestration run in any CLI ([#1158](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1158)) ([17a014c](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/17a014cb2d9f3de8ded56035d3254181c0ec80cb))
+
 ## [6.111.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.111.1...v6.111.2) (2026-12-26)
 
 
