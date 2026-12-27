@@ -139,6 +139,12 @@ repository variables from the sweep.
 - A job that fails while its downstream publish step merely *skips* produces
   no visible signal. Surface it as a finding rather than letting it pass.
 
+### Phase 4 closeout record
+
+Read back each executed action and record: merge times, target bases, closed
+evidence, revive pushes, and acknowledged hand-offs. Keep every merged PR in
+the validation queue until its Phase 5 validation passes.
+
 ## Part 2 — Parallel protocol
 
 ### Worker report schema (Phase 1 → lead)
@@ -235,4 +241,26 @@ One per PR, no diffs:
 ```text
 <repo#N> — <title>. <+a/-d, f files>, <state>, <checks>. <One line on what
 makes it uncertain.> Question: <specific yes/no>.
+```
+
+### Claude project route
+
+On Claude projects, run one project thread per repository instead of the local
+worker fan-out; see the
+[claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
+
+### Round report template
+
+```text
+PR Sweep — <scope> — round <n>
+  Merged:     <repo#N> — <title>
+  Fixed+merged: <repo#N> — <what was repaired>
+  Closed: <repo#N> — <evidence>
+  Revived: <repo#N> — <branch>
+  Handed off: <repo#N> → <session> (ack <timestamp>)
+  Validated: <repo#N> — <CI / promotion / e2e result>
+  Escalated:  <repo#N> — <question> → <decision>
+  Repo findings: <broken base | repo-wide gate | CI-fix state | infra failure>
+  Open before → after: <b> → <a>
+  Stale open (>24h) before → after: <b> → <a>
 ```
