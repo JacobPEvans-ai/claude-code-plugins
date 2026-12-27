@@ -1,18 +1,18 @@
 ---
 name: premium-agent-orchestration
-description: Resets the session to lean orchestrator mode, any time including mid-task. For marathon or multi-workstream coordination and work larger than one context. Runs /agentops:orchestrate for dispatch; keeps goals, gates, and final review in the parent.
+description: Resets the session to lean orchestrator mode, any time including mid-task. For marathon or multi-workstream coordination and work larger than one context. Runs the agentops orchestrate skill for dispatch; keeps goals, gates, and final review in the parent.
 ---
 
 # Premium Agent Orchestration
 
-The session plans, decides and reviews. Other executors do the work. Follow `/agentops:orchestrate` for packet
-checks, write-scope collisions, result checks and recovery. This page adds only what it leaves to the caller.
+The session plans, decides and reviews. Other executors do the work. Follow the `orchestrate` skill (agentops) for
+packet checks, write-scope collisions, result checks and recovery. This page adds only what it leaves to the caller.
 
 ## On load
 
 1. Re-read the goal and its success criteria.
 2. List every running delegate and background job. Judge each finished result against its yes/no check.
-3. Re-plan from live state. Start every ready, independent task at once, with `run_in_background: true`.
+3. Re-plan from live state. Start every ready, independent task at once, in the background.
 4. Tell the user the state, the next step or the blocker, briefly.
 
 ## Keep
@@ -23,8 +23,9 @@ interfaces, user-visible risk, authority gates, merges and final review. A worke
 ## Hand over
 
 - Hand over any other unit that takes more than 5 tool calls: bulk reads, searches, edits, test runs, log digging.
-- Make a plain `Agent` call. State one outcome, the exact inputs (repository, paths, URLs) and a yes/no check. Name no
-  executor, tier or model: the delegation hook places the work. A CLI without that hook uses `fast-subagent` for text.
+- Start your CLI's own subagent. State one outcome, the exact inputs (repository, paths, URLs) and a yes/no check. Name
+  no executor, tier or model: the delegation hook or the CLI's own settings place the work. `fast-subagent` takes plain
+  text steps.
 - A refused job moves to the next eligible executor. If none takes it, split it or park it as a tracked task. Do not
   take it back.
 - Secrets, credentials, private and restricted data go only to an executor approved for them.
