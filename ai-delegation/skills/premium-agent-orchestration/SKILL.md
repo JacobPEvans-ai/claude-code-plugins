@@ -1,6 +1,6 @@
 ---
 name: premium-agent-orchestration
-description: Resets the session to lean orchestrator mode, any time including mid-task. For marathon or multi-workstream coordination and work larger than one context. Runs the agentops orchestrate skill for dispatch; keeps goals, gates, and final review in the parent.
+description: Resets the session to lean orchestrator mode, any time including mid-task. For marathon or multi-workstream coordination and work larger than one context. Runs the agentops orchestrate skill for dispatch; sends simple steps to local models first; keeps goals, gates, and final review in the parent.
 ---
 
 # Premium Agent Orchestration
@@ -20,6 +20,25 @@ packet checks, write-scope collisions, result checks and recovery. This page add
 Intent, goals, plans, design, risk, security, permissions, migrations, data loss, shared state, concurrency, public
 interfaces, user-visible risk, authority gates, merges and final review. A worker gathers evidence; it never decides.
 
+## Local models first
+
+The strongest models' usage is for architecture and high-level decisions. Save it: never do the low-level work
+yourself, and always validate it. Local models have idle capacity and use none of that quota, so every step that fits
+goes to them, through `fast-subagent`, all session long.
+
+- **Test for each step:** can a small model do it from the text you give it, and can you check the answer? Two times
+  yes: send it. Typical: summarize, extract, classify, compare two lists, reduce logs and test output, first pass over
+  files, draft commit and request texts, turn notes into a table.
+- **Local models are much weaker than you.** They do well-defined, simple steps well. They fail at open questions,
+  missing facts, design and long chains of reasoning. Give one step, every fact it needs, the exact output shape and a
+  row cap. Cut a hard task until such steps fall out, and keep the rest.
+- **Validate every result** with a search hit, a test, a schema or a sample you read yourself. Send only the failures
+  again, once. After that the step goes to a stronger executor.
+- **Always build for the prefix cache.** A local model computes every token it does not find there. Put the
+  instructions, the output shape and the shared files first, byte-identical and in the same order, and the step's own
+  text last. No date, run id, path or name in the shared part. Keep it in one file (`--prefix-file`), send steps that
+  share it back to back with one `--session-id`, and only append. Target: 80 percent of the prompt from the cache.
+
 ## Hand over
 
 - Hand over any other unit that takes more than 5 tool calls: bulk reads, searches, edits, test runs, log digging.
@@ -29,7 +48,6 @@ interfaces, user-visible risk, authority gates, merges and final review. A worke
 - A refused job moves to the next eligible executor. If none takes it, split it or park it as a tracked task. Do not
   take it back.
 - Secrets, credentials, private and restricted data go only to an executor approved for them.
-- Put the shared text first and the task's own text last, byte-identical across calls, so calls hit the prefix cache.
 - One agent per tool. The session knows only the contract: call this agent with these inputs and expect this output.
   The agent runs on a local model and carries the tool's instructions, so no other context does.
 
