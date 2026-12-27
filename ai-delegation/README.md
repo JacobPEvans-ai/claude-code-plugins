@@ -30,6 +30,13 @@ keeping a second authored copy, so the spend and egress rules cannot drift betwe
 Install it from this repository's marketplace as the [root README](../README.md#installation) shows; the
 plugin name is `ai-delegation`.
 
+Codex reads the same marketplace. `$premium-agent-orchestration` also needs the `orchestrate` skill from agentops:
+
+```bash
+codex plugin marketplace add JacobPEvans-ai/claude-code-plugins
+codex plugin add ai-delegation@jacobpevans-cc-plugins
+```
+
 ## Usage
 
 ```text

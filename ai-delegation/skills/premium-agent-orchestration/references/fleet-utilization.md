@@ -42,7 +42,7 @@ proof, and its next item.
 ## 5. Fan-out
 
 A worker with independent items runs them concurrently; the delegation hook
-places each spawn. Size the fan-out to the work and to measured machine
+or the CLI's own settings place each spawn. Size the fan-out to the work and to measured machine
 load, never to a fixed cap.
 
 ## 6. No keep-warm pings
