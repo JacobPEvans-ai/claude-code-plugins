@@ -1,13 +1,14 @@
 ---
 name: refresh-repo
-description: Check PR readiness and fast-forward the local default branch.
+description: Check PR readiness, fast-forward the local default branch, and remove merged worktrees.
 ---
 
 <!-- cspell:words headRefOid -->
 
 # Git Refresh
 
-Check open PR merge-readiness and fast-forward the local default branch.
+Check open PR merge-readiness, fast-forward the local default branch, and remove
+worktrees whose PR is merged.
 For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 > **State warning**: Branch state, remote tracking, and PR status change between
@@ -66,11 +67,19 @@ A PR is ready only when all of these conditions pass:
    `git rev-list --left-right --count <default>...origin/<default>` and skip.
    Do not force, reset, or rebase the local default branch.
 
+### 4. Remove merged worktrees
+
+Run [prune-branches](../prune-branches/SKILL.md) with `--worktrees-only`. It keeps
+every branch, every worktree in use, and every worktree with local work. Never
+add `--force`.
+
 ## Report
 
 Report each PR's readiness status and the local default branch as
-fast-forwarded, already current, or skipped with its reason.
+fast-forwarded, already current, or skipped with its reason. List the removed
+worktrees, and the merged ones that stay with the reason.
 
 ## Related Skills
 
 - **gh-cli-patterns** (github-workflows) — PR-readiness gate and default-branch detection
+- **prune-branches** (github-workflows) — worktree and branch cleanup
