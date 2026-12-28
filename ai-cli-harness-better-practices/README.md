@@ -19,6 +19,9 @@ The default `/wrap-up` does not.
 - **`/wrap-up`** — Decide whether the plan is actually complete, then emit the
   right forward artifact for either answer. It composes `/goal`,
   `/agentops:research`, `/agentops:postmortem` and `/agentops:doc`.
+- **`/reset-session`** — Write a handoff, clear the session and start it again
+  from the handoff with the same model, effort and permission mode. In Herdr it
+  runs by itself; elsewhere it prints the two lines to send.
 - **`/track-followups`** — File triaged follow-ups in the task tracker or the
   incident system; `/agentops:triage` decides untriaged items first.
 - **`/work-management`** — Start work from a tracker card, rank a card or epic,
@@ -32,6 +35,7 @@ The default `/wrap-up` does not.
 ```bash
 /wrap-up                               # end-of-session verdict + forward artifact
 /wrap-up purge-pr 123                  # close one PR and purge its local state
+/reset-session                         # handoff, clear, continue in the same pane
 /track-followups                       # file follow-ups in the right tracker
 /work-management start <card>          # start work from a tracker card
 ```
