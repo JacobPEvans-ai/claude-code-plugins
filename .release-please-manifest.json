@@ -1,7 +1,7 @@
 {
-  ".": "6.113.0",
+  ".": "6.113.1",
   "ai-cli-harness-better-practices": "4.36.0",
-  "ai-delegation": "6.24.0",
+  "ai-delegation": "6.24.1",
   "code-standards": "6.3.0",
   "codeql-resolver": "6.3.0",
   "content-guards": "6.7.0",
