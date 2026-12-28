@@ -3994,15 +3994,16 @@ describe('subscription usage', () => {
   const start = { cwd: '/workspace', isInteractive: true }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-  test('a moved rate limit posts Claude windows, and any other measurement posts nothing', async () => {
+  test('a moved rate limit posts Claude windows, and a context measurement posts no Claude windows', async () => {
     const w = world({ env })
     const rateLimits = [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-26T00:00:00Z' }, { kind: 'spend_limit', percentUsed: 4 }]
+    const claudePoints = () => points(w).filter((point) => point.split(' ')[1] === 'claude')
     await w.invoke('session.measure', { changed: ['context'], rateLimits })
     await settle()
-    expect(points(w)).toEqual([])
+    expect(claudePoints()).toEqual([])
     await w.invoke('session.measure', { changed: ['rateLimits'], rateLimits })
     await settle()
-    expect(points(w)).toEqual(['used_percent claude five_hour 23.5', 'window_seconds claude five_hour 18000', 'reset_timestamp_seconds claude five_hour 1798243200'])
+    expect(claudePoints()).toEqual(['used_percent claude five_hour 23.5', 'window_seconds claude five_hour 18000', 'reset_timestamp_seconds claude five_hour 1798243200'])
   })
 
   test('sessions that start close together share one agy reading', async () => {
@@ -4016,6 +4017,29 @@ describe('subscription usage', () => {
       'window_seconds agy gemini_weekly 604800', 'window_seconds agy claude_five_hour 18000',
       'reset_timestamp_seconds agy gemini_weekly 1798325053',
     ])
+  })
+
+  test('session measurements refresh agy usage after ten minutes and share the refreshed reading', async () => {
+    const startedAt = Date.parse('2026-12-26T22:00:00Z')
+    const w = world({ env, now: startedAt })
+    const agyReads = () => w.calls.filter((call) => call.argv[0] === 'agy' && call.argv[1] === 'usage')
+    const gauge = [
+      'used_percent agy gemini_weekly 21', 'used_percent agy claude_five_hour 0',
+      'window_seconds agy gemini_weekly 604800', 'window_seconds agy claude_five_hour 18000',
+      'reset_timestamp_seconds agy gemini_weekly 1798325053',
+    ]
+
+    await w.invoke('session.start', start)
+    await settle()
+    expect(agyReads()).toHaveLength(1)
+
+    w.setNow(startedAt + 10 * 60_000 + 1)
+    await w.invoke('session.measure', { changed: ['context'], rateLimits: [] })
+    await w.invoke('session.measure', { changed: ['context'], rateLimits: [] })
+    await settle()
+
+    expect(agyReads()).toHaveLength(2)
+    expect(points(w)).toEqual([...gauge, ...gauge])
   })
 
   test('Antigravity stops at 14% of its week per day and starts again the next day', async () => {
