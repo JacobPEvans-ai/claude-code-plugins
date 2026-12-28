@@ -8,6 +8,7 @@ Repository conventions for Ansible playbooks, roles, inventories, and collection
 - Lint, syntax, and Molecule checks
 - Shared workflow and dependency versioning
 - Runtime secret handling
+- Tasks that stay safe when a step fails, is skipped or cannot answer
 
 ## Installation
 
@@ -16,7 +17,8 @@ plugin name is `ansible`.
 
 ## Usage
 
-Use `/ansible-conventions` when changing or reviewing an Ansible repository.
+Use `/ansible-conventions` when changing or reviewing an Ansible repository, and `/ansible-failure-paths` for tasks that
+probe state, delete or replace data, restart services or wait.
 
 ## License
 

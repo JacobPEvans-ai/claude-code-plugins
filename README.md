@@ -86,7 +86,7 @@ On-demand skill-based plugins that load specific standards as context.
 |--------|--------|----------|
 | **code-standards** | `/code-quality-standards` | Estate-specific code conventions: logging format, monitoring-vs-test philosophy, doc format |
 | **infra-standards** | `/infrastructure-standards` | Proxmox, Terraform, Ansible deployment |
-| **ansible** | `/ansible-conventions` | Ansible repository layout, linting, testing, dependencies, releases, and secrets |
+| **ansible** | `/ansible-conventions`, `/ansible-failure-paths` | Ansible repository layout, role inputs, linting, testing, releases and secrets; tasks that stay safe when a step fails |
 | **cribl** | `/cribl-pack-conventions` | Cribl pack structure, validation, tests, releases, and secrets |
 | **splunk** | `/splunk-app-conventions` | Splunk app and deployment layout, validation, releases, and secrets |
 | **project-standards** | `/agent-builder`, `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Agent builder, skills registry, Nix tool policy, and app config capture |
