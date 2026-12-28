@@ -1,6 +1,6 @@
 ---
 name: ansible-conventions
-description: Use when creating, reviewing, linting, testing, versioning, or releasing Ansible playbooks, roles, inventories, or collections; apply the documented repository conventions.
+description: Use when creating, reviewing, linting, testing, versioning or releasing Ansible playbooks, roles, inventories or collections. Covers repository ownership, role inputs, shared CI and secrets.
 ---
 
 # Ansible Repository Conventions
@@ -25,16 +25,39 @@ description: Use when creating, reviewing, linting, testing, versioning, or rele
 
 ## Shared workflows and versions
 
-- Call shared reusable workflows from `JacobPEvans/.github` at `@v1`.
+- A collection calls `jpe-ansible/.github/.github/workflows/_collection-ci.yml@v0`, which runs lint, sanity, the Galaxy
+  importer and the changelog check. Other shared workflows come from `JacobPEvans/.github` at `@v1`.
+- In `galaxy.yml`, give every dependency a lower bound that was tested, never `"*"`. Exact pins belong in
+  `requirements.yml`.
 - When a repository consumes `dryvist/homelab-contracts`, use a major-version
   release tag and follow that repository's pinning policy. Do not consume a
   moving branch.
 - Keep dependency versions in their documented single source of truth.
 
+## Roles in a public collection
+
+A role is a contract for strangers. Its defaults work, or fail with a clear message, without the author's inventory.
+
+- Take every site value as a documented role variable. Do not read `hostvars['localhost']`, a fixed inventory group or
+  generated inventory data in `defaults/`; the calling repository maps those to role variables.
+- Keep real names, access lists, repository targets and network details in the calling repository.
+- A feature that contacts, exposes or deletes something is off by default.
+- Comments and README text say what the code does now. They hold no dates, history or site wiring.
+- One role has one home. Search the other collections before adding a role or copying a script.
+
 ## Secrets
 
 - Resolve secrets from OpenBao at runtime. Never commit secret values, plaintext secret files, rendered credentials, or tokens.
 - Keep roles independent of the secret injector; read values through the repository's documented runtime interface.
+- Where a general Ansible guide names another secret store or sets `validate_certs: false`, these rules win: verify the
+  certificate and pass a private CA through `ca_path`.
+- A file that holds a secret gets mode `0600`, or `0640` with the service's group. That includes Compose files, unit
+  files and scripts with a token in them. Prefer a separate environment file.
+- Keep a secret off the command line, where every local user can read it. Use stdin, a file or the environment:
+  `curl -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN")`.
+- Put `no_log: true` on each task that handles a secret, templates included, because `--diff` prints them. Do not put it
+  on a whole block: it hides why the other tasks failed.
+- When a task removes a credential, use the same variable for the path as the task that wrote it.
 
 ## Do not
 
