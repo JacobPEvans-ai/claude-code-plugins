@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ansible-v1.1.0...ansible-v1.2.0) (2026-12-28)
+
+
+### Features
+
+* **ansible:** add ansible-failure-paths and extend ansible-conventions ([#1170](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1170)) ([ad6b177](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/ad6b177a79c9914a961b046724cc684a2a504605))
+
 ## [1.1.0](https://github.com/dryvist/claude-code-plugins/compare/ansible-v1.0.0...ansible-v1.1.0) (2026-10-17)
 
 

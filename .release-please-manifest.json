@@ -1,5 +1,5 @@
 {
-  ".": "6.115.0",
+  ".": "6.116.0",
   "ai-cli-harness-better-practices": "4.37.0",
   "ai-delegation": "6.24.1",
   "code-standards": "6.3.0",
@@ -13,7 +13,7 @@
   "jpe-ai-delegation": "1.58.2",
   "infra-standards": "6.3.0",
   "openbao": "4.22.2",
-  "ansible": "1.1.0",
+  "ansible": "1.2.0",
   "cribl": "1.1.2",
   "splunk": "1.1.0",
   "attention-notify": "1.1.2",
