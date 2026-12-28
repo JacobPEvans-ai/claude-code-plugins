@@ -15,6 +15,7 @@
     "secrets"
   ],
   "skills": [
-    "./skills/ansible-conventions"
+    "./skills/ansible-conventions",
+    "./skills/ansible-failure-paths"
   ]
 }
