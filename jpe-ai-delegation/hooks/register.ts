@@ -2061,6 +2061,7 @@ export const register: Register = (on) => {
   }).catch(($, e, next) => next(e))
 
   on('session.measure', ($, e, next) => {
+    void readAgyUsage($)
     if (e.changed.includes('rateLimits')) void exportUsage($, claudeUsage(e.rateLimits))
     return next(e)
   }).catch(($, e, next) => next(e))
