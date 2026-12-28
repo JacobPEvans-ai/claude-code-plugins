@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.36.0...ai-cli-harness-better-practices-v4.37.0) (2026-12-28)
+
+
+### Features
+
+* **ai-cli-harness-better-practices:** add reset-session ([#1168](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1168)) ([30972c3](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/30972c3c089f08d62d2bf10238af0385641c51cc))
+
 ## [4.36.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.35.2...ai-cli-harness-better-practices-v4.36.0) (2026-12-25)
 
 
