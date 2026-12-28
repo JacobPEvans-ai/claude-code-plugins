@@ -51,11 +51,22 @@ A branch clears Protected and meets either:
 Three passes, one per ref shape:
 
 1. **Worktree-paired branches** — `git worktree list` (skip bare repo
-   entries). If Stale: `git worktree remove <path>` — never `--force`; a
-   dirty worktree blocks removal, report and skip. Then `git branch -d
-   <branch>` (fall back to `-D` only when the merged-PR `headRefOid` matched
-   the branch tip before removal — a squash-merged branch unreachable from
-   local default).
+   entries). If Stale and Removable: `git worktree remove <path>` — never
+   `--force`; a dirty worktree blocks removal, report and skip. Then
+   `git branch -d <branch>` (fall back to `-D` only when the merged-PR
+   `headRefOid` matched the branch tip before removal — a squash-merged branch
+   unreachable from local default).
+
+   Removable means both hold, checked right before the removal:
+
+   - **Nothing but rebuildable ignored files.** `git worktree remove` deletes
+     ignored files without asking. Read `git status --porcelain --ignored`;
+     keep the worktree when a `!!` entry is anything but dependencies, build
+     output, caches, or a file a tool in the repo generates. A local settings
+     or `.env` file keeps it.
+   - **Not in use.** No running process or open terminal pane has its folder
+     as working directory (`lsof -a -d cwd -Fn`), and it is not the worktree
+     of this session.
 2. **Bare local branches** — local branches with no worktree
    (`git for-each-ref refs/heads`, excluding pass-1 branches). If Stale:
    `git branch -d <branch>` (same `-D` fallback as pass 1).
@@ -82,11 +93,11 @@ git merge-base --is-ancestor origin/<branch> origin/<default>
 Skip and report if it no longer holds. Otherwise: `git push origin --delete
 <branch>`.
 
-## Cross-Repo Operating Modes
+## Operating Modes
 
-Optional modes that widen this from single-repo to workspace-wide. Both
+`--sweep` and `--prune-stale` widen the run; `--worktrees-only` narrows it. All
 reuse Protected + Stale and the deletion rules above — they only add
-pre-filters on top of every rule above.
+filters on top of every rule above.
 
 ### `--sweep [<repo-glob>]`
 
@@ -124,6 +135,17 @@ Per branch: if `gh pr list --head <branch> --json number --limit 1` is empty and
 
 Use `--prune-stale 30` for an aggressive sweep, `--prune-stale 90` for
 conservative.
+
+### `--worktrees-only`
+
+The mode `/refresh-repo` runs. Pass 1 on the current repo, and nothing else:
+
+- Stale means only the merged PR whose `headRefOid` equals the worktree's
+  `HEAD`. Zero commits ahead does not count: that is also a worktree another
+  session has just created.
+- Delete no branch, local or remote.
+- Skip a repo that your instructions mark as hands-off or frozen.
+- Report each removed worktree, and each merged one that stays with its reason.
 
 ## Related Skills
 
