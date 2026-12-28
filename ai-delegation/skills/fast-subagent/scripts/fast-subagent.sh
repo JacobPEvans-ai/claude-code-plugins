@@ -105,7 +105,7 @@ else
 fi
 
 jq -cn --arg m "$model" --argjson n "$max_tokens" --slurpfile msgs "$msgs_file" --arg sid "$session_id" \
-  '{model:$m, max_tokens:$n, temperature:0, messages:$msgs[0]} + (if $sid != "" then {litellm_session_id:$sid} else {} end)' > "$req_file"
+  '{model:$m, max_tokens:$n, messages:$msgs[0]} + (if $sid != "" then {litellm_session_id:$sid} else {} end)' > "$req_file"
 
 extra=()
 [ "$release" = 1 ] && extra+=(-H 'x-subagent-release: 1')
