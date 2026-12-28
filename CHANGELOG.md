@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.116.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.116.0...v6.116.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** read agy usage while a session works ([#1172](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1172)) ([8876403](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/88764033c2f37146ad4f59dbf577a8f5d1332b25))
+* **jpe-ai-delegation:** read Antigravity usage while a session works ([8876403](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/88764033c2f37146ad4f59dbf577a8f5d1332b25))
+
 ## [6.116.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.115.0...v6.116.0) (2026-12-28)
 
 
