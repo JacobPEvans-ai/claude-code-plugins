@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.113.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.113.0...v6.113.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ai-delegation:** let the router choose the sampling of a fast call ([#1164](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1164)) ([aada544](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aada5440cab6f57f1f6a2d9fb1bf336ddee00702))
+
 ## [6.113.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.112.0...v6.113.0) (2026-12-27)
 
 
