@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.114.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.113.1...v6.114.0) (2026-12-28)
+
+
+### Features
+
+* **github-workflows:** remove merged worktrees on refresh ([#1166](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1166)) ([0aaab8e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0aaab8ecc95abe5f8ada9d591f6b3dc1f4c2d0d5))
+
 ## [6.113.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.113.0...v6.113.1) (2026-12-28)
 
 
