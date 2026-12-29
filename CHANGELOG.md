@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.116.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.116.2...v6.116.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** let a brief that forbids a pull request win over the shipping steps ([#1176](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1176)) ([9551db0](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9551db0ffb08e96ceb056222921f567ba76d6420))
+
 ## [6.116.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.116.1...v6.116.2) (2026-12-29)
 
 
