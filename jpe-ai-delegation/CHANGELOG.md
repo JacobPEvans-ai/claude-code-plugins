@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.4...jpe-ai-delegation-v1.58.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** let a brief that forbids a pull request win over the shipping steps ([#1176](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1176)) ([9551db0](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/9551db0ffb08e96ceb056222921f567ba76d6420))
+
 ## [1.58.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.3...jpe-ai-delegation-v1.58.4) (2026-12-29)
 
 
