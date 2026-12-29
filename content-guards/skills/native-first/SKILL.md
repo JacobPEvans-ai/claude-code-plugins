@@ -52,6 +52,16 @@ Climb in order. Each rung is cheaper to maintain than the one below it.
    module), nixpkgs (a package/option), the language package index. A maintained
    module beats a bespoke script.
 
+   *A self-hosted app in Ansible:* start with
+   [mother-of-all-self-hosting](https://github.com/orgs/mother-of-all-self-hosting/repositories?type=all),
+   about 200 `ansible-role-<app>` repositories. Most run one app as a container under
+   systemd and have Molecule tests. Name the Git URL and a tag in
+   `requirements.yml`; `ansible-galaxy install` fetches it without the Galaxy server.
+   [mash-playbook](https://github.com/mother-of-all-self-hosting/mash-playbook) lists them in `docs/supported-services.md` and wires them in `components/<app>/`.
+   Use a role unmodified, pinned to a tag, and keep only your values. The roles are
+   AGPL-3.0: depend on them, never copy their code into a repository with another
+   licence.
+
 5. **The issue tracker.**
    Ask the source: search the tool's GitHub issues/discussions for
    "how do I do X natively" or "is X supported". The answer — including "not

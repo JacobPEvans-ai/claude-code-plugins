@@ -21,6 +21,9 @@ that has to be answered before any custom code gets written.
   pattern with three is probably a mistake.
 - **Real usage of an API, flag, or config key** the docs mention but do not show.
 - **Prior art for a design decision** — how five projects structured the same thing.
+- **An Ansible role for a self-hosted app** — filter with `repo: "mother-of-all-self-hosting/"`,
+  a [catalog of about 200 maintained roles](https://github.com/orgs/mother-of-all-self-hosting/repositories?type=all),
+  one per app. Use a role as it is instead of writing one.
 - **Error strings and stack frames** — searching the literal message often lands on
   the upstream source that emits it.
 
