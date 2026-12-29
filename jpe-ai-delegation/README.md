@@ -26,6 +26,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
   every result and route line names each tried-and-failed executor with its reason; an
   `agent.spawn` hook denies tool-started and teammate subagent spawns
+- **Stopping a job** - A signal to the `codex` or `agy` process the hook spawned ends the job, and no other executor
+  takes it over. A signal to one of its inner processes can come back as an ordinary exit, and then the next one does
 - **Background and time limits** - A spawn that omits `run_in_background` runs in the background where a person is at
   the prompt, as the Agent tool states, and is waited on in a `-p` or SDK run. Background and waited-on spawns use the
   same eligibility and executor ranking; route telemetry records the generated background job id. A waited-on route ends inside the

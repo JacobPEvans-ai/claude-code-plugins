@@ -8,9 +8,9 @@ import type { AgentDefinition } from './lib/agent-definition'
 type Engine = EngineInterface
 type AgentCall = { description?: string; prompt: string; subagent_type?: string; model?: string; effort?: string; name?: string; isolation?: string; run_in_background?: boolean; backgroundJob?: string }
 // One child CLI attempt: its answer text on success, with the usage it reported, or one bounded line on why it failed.
-type ChildAttempt = { text?: string; reason?: string; notInstalled?: true }
+type ChildAttempt = { text?: string; reason?: string; end?: AttemptEnd; notInstalled?: true }
 // One executor attempt: the routed result on success, or the reason its rung fell through.
-type Attempt = { result?: unknown; reason?: string }
+type Attempt = { result?: unknown; reason?: string; end?: AttemptEnd }
 // A fall-through reason is one bounded line; only an uncommitted-files suffix may exceed that bound.
 const REASON_MAX_CHARS = 160
 const UNCOMMITTED_MAX_CHARS = 600
@@ -630,7 +630,7 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Codex failed: ${why}`)
   await logDecision($, `codex failure: ${why}`)
-  return { reason: reason ?? boundedReason(why) }
+  return { reason: reason ?? boundedReason(why), ...(end === 'cancelled' ? { end } : {}) }
 }
 
 // One headless Antigravity (`agy`) run.
@@ -699,7 +699,7 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   const why = failure ?? 'unknown failure'
   $.ui.log(`ai-delegation: Antigravity failed: ${why}`)
   await logDecision($, `agy failure: ${why}`)
-  return { reason: reason ?? boundedReason(why) }
+  return { reason: reason ?? boundedReason(why), ...(end === 'cancelled' ? { end } : {}) }
 }
 
 // Attempt outcomes use only the row id, result class, hook clock and run duration; prompt and answer text stay out of the log.
@@ -904,7 +904,7 @@ async function runRoutedCodex($: Engine, e: AgentCall, route: string, codexRoute
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
   const child = await runCodex($, codexRoute, sandbox, e.prompt, limit, cwd, e.backgroundJob, row, needs, repo)
-  if (!child.text) return { reason: child.reason ?? 'unknown failure' }
+  if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.end === 'cancelled' ? { end: child.end } : {}) }
   await logDecision($, `route: ${route} -> codex ${codexRoute.family} ${codexRoute.effort} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-codex', child.text, `[routed: codex ${codexRoute.family} ${codexRoute.effort}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
@@ -918,7 +918,7 @@ async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: Ag
   const cwd = isolated.cwd
   if (cwd) detail += `, worktree ${cwd}`
   const child = await runAgy($, agyRoute, sandbox, e.prompt, limit, cwd, e.backgroundJob)
-  if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.notInstalled ? { notInstalled: true } : {}) }
+  if (!child.text) return { reason: child.reason ?? 'unknown failure', ...(child.end === 'cancelled' ? { end: child.end } : {}), ...(child.notInstalled ? { notInstalled: true } : {}) }
   await logDecision($, `route: ${route} -> agy ${agyRoute.family} (${sandbox})`)
   return { result: routedResult(e, 'ai-delegation-agy', child.text, `[routed: agy ${agyRoute.family}, ${detail}]`, started === null ? 0 : ((await clockNow($)) ?? started) - started) }
 }
@@ -1874,6 +1874,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       }
       let result: unknown | undefined
       let reason: string | undefined
+      let endedAs: AttemptEnd | undefined
       let cancelled = false
       let unaccepted = false
       let unconfirmed = false
@@ -1881,11 +1882,13 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         const attempt = await queuedAttempt($, row.id, foreground, until, () => runCodexRung($, e, row, needs, customSandbox, rungLabel, until))
         result = attempt.result
         reason = attempt.reason
+        endedAs = attempt.end
         if (!result) skipped[executor] = 'failed'
       } else if (row.transport === 'agy') {
         const attempt = await queuedAttempt($, row.id, foreground, until, () => runAgyRung($, e, customSandbox, rungLabel, until))
         result = attempt.result
         reason = attempt.reason
+        endedAs = attempt.end
         if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
       } else if (row.transport === 'router-chat' && event.fell_through_from.includes(`local ${row.model}`)) {
         // The local rung already sent this prompt to this alias and it failed its check.
@@ -1968,6 +1971,10 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       }
       event.reasons[executor] = reason ?? 'failed'
       if (!event.fell_through_from.includes(executor)) event.fell_through_from.push(executor)
+      if (endedAs === 'cancelled') {
+        const reason = 'stopped from outside; no other executor was started'
+        return refuse($, e, event, reason, reason)
+      }
     }
     return undefined
   }
