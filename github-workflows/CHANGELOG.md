@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.21.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.20.0...github-workflows-v6.21.0) (2026-12-29)
+
+
+### Features
+
+* **skills:** name the catalog of maintained roles for self-hosted apps ([#1178](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1178)) ([d6ff7d1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d6ff7d105a22bba11a9d8cb2683df67651dd8914))
+
 ## [6.20.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.19.3...github-workflows-v6.20.0) (2026-12-28)
 
 

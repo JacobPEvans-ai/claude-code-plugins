@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ansible-v1.2.0...ansible-v1.3.0) (2026-12-29)
+
+
+### Features
+
+* **skills:** name the catalog of maintained roles for self-hosted apps ([#1178](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1178)) ([d6ff7d1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d6ff7d105a22bba11a9d8cb2683df67651dd8914))
+
 ## [1.2.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ansible-v1.1.0...ansible-v1.2.0) (2026-12-28)
 
 
