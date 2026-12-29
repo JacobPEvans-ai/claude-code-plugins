@@ -55,10 +55,10 @@ Climb in order. Each rung is cheaper to maintain than the one below it.
    *A self-hosted app in Ansible:* start with
    [mother-of-all-self-hosting](https://github.com/orgs/mother-of-all-self-hosting/repositories?type=all),
    about 200 `ansible-role-<app>` repositories. Most run one app as a container under
-   systemd and have Molecule tests. Name the Git URL and a tag in
-   `requirements.yml`; `ansible-galaxy install` fetches it without the Galaxy server.
+   systemd and have Molecule tests. Name the Git URL in
+   `requirements.yml` with `version: <full commit> # <tag>`; `ansible-galaxy install` fetches it without the Galaxy server.
    [mash-playbook](https://github.com/mother-of-all-self-hosting/mash-playbook) lists them in `docs/supported-services.md` and wires them in `components/<app>/`.
-   Use a role unmodified, pinned to a tag, and keep only your values. The roles are
+   Use a role unmodified, pinned to a commit, and keep only your values. The roles are
    AGPL-3.0: depend on them, never copy their code into a repository with another
    licence.
 
