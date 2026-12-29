@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.3...jpe-ai-delegation-v1.58.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep a job stopped when it is stopped from outside ([#1174](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1174)) ([1cb2130](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1cb21304a06223061c6be80dbbfc38f4e0b7fd22))
+
 ## [1.58.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.2...jpe-ai-delegation-v1.58.3) (2026-12-28)
 
 

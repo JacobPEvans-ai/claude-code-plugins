@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.116.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.116.1...v6.116.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep a job stopped when it is stopped from outside ([#1174](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1174)) ([1cb2130](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/1cb21304a06223061c6be80dbbfc38f4e0b7fd22))
+
 ## [6.116.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.116.0...v6.116.1) (2026-12-28)
 
 
