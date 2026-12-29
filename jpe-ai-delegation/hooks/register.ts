@@ -1874,7 +1874,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       }
       let result: unknown | undefined
       let reason: string | undefined
-      let attemptEnd: AttemptEnd | undefined
+      let endedAs: AttemptEnd | undefined
       let cancelled = false
       let unaccepted = false
       let unconfirmed = false
@@ -1882,13 +1882,13 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         const attempt = await queuedAttempt($, row.id, foreground, until, () => runCodexRung($, e, row, needs, customSandbox, rungLabel, until))
         result = attempt.result
         reason = attempt.reason
-        attemptEnd = attempt.end
+        endedAs = attempt.end
         if (!result) skipped[executor] = 'failed'
       } else if (row.transport === 'agy') {
         const attempt = await queuedAttempt($, row.id, foreground, until, () => runAgyRung($, e, customSandbox, rungLabel, until))
         result = attempt.result
         reason = attempt.reason
-        attemptEnd = attempt.end
+        endedAs = attempt.end
         if (!result) skipped[executor] = attempt.notInstalled ? 'not_installed' : 'failed'
       } else if (row.transport === 'router-chat' && event.fell_through_from.includes(`local ${row.model}`)) {
         // The local rung already sent this prompt to this alias and it failed its check.
@@ -1971,7 +1971,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
       }
       event.reasons[executor] = reason ?? 'failed'
       if (!event.fell_through_from.includes(executor)) event.fell_through_from.push(executor)
-      if (attemptEnd === 'cancelled') {
+      if (endedAs === 'cancelled') {
         const reason = 'stopped from outside; no other executor was started'
         return refuse($, e, event, reason, reason)
       }

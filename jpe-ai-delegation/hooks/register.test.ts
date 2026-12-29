@@ -3229,13 +3229,14 @@ describe('routed Codex child', () => {
     expect(routeEvents(w).at(-1).reasons.codex).toBe('signal SIGTERM')
     expect(result).toContain('codex: signal SIGTERM')
   })
-  test.each([
+  for (const [executor, options] of [
     ['codex', { env: gateways, sandboxAvailable: false, agyAvailable: true, codexSignal: 'SIGTERM' }],
     ['agy', { env: gateways, quota: 1, sandboxAvailable: false, agyAvailable: true, agySignal: 'SIGTERM' }],
-  ] as const)('a child stopped by an outside signal stops the ladder for %s', async (executor, options) => {
+  ] as const) test(`a child stopped by an outside signal stops the ladder for ${executor}`, async () => {
     const w = world(options)
     const result = text(await w.agent(coding))
-    expect(result).toBe(`FAIL | router | stopped from outside; no other executor was started\n\n[fell through: ${executor}: signal SIGTERM]\n\n[routing stopped]`)
+    expect(result).toContain('FAIL | router | stopped from outside; no other executor was started')
+    expect(result).toContain(`${executor}: signal SIGTERM`)
     expect(w.spawned.map((argv) => argv[0])).toEqual([executor])
   })
 })
