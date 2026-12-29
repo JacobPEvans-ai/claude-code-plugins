@@ -3229,6 +3229,15 @@ describe('routed Codex child', () => {
     expect(routeEvents(w).at(-1).reasons.codex).toBe('signal SIGTERM')
     expect(result).toContain('codex: signal SIGTERM')
   })
+  test.each([
+    ['codex', { env: gateways, sandboxAvailable: false, agyAvailable: true, codexSignal: 'SIGTERM' }],
+    ['agy', { env: gateways, quota: 1, sandboxAvailable: false, agyAvailable: true, agySignal: 'SIGTERM' }],
+  ] as const)('a child stopped by an outside signal stops the ladder for %s', async (executor, options) => {
+    const w = world(options)
+    const result = text(await w.agent(coding))
+    expect(result).toBe(`FAIL | router | stopped from outside; no other executor was started\n\n[fell through: ${executor}: signal SIGTERM]\n\n[routing stopped]`)
+    expect(w.spawned.map((argv) => argv[0])).toEqual([executor])
+  })
 })
 describe('failure reasons', () => {
   test('a refused ladder without a timeout still says nothing ran and names each failed executor', async () => {
