@@ -47,7 +47,8 @@ A role is a contract for strangers. Its defaults work, or fail with a clear mess
 - Before you write, move or upgrade a role for an app, look for a maintained one, first in
   [mother-of-all-self-hosting](https://github.com/orgs/mother-of-all-self-hosting/repositories?type=all). Pin it to a
   tag in `requirements.yml` and use it unmodified; the calling repository holds only the values. Those roles are
-  AGPL-3.0, so never copy their code.
+  AGPL-3.0, so never copy their code. Read the role's uninstall tasks first: some delete the app's folder when the
+  role is switched off, so keep the data outside that folder.
 
 ## Secrets
 
