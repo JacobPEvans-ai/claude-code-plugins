@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.59.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.59.0...jpe-ai-delegation-v1.59.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** keep network tasks off the local text models ([#1189](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1189)) ([a12ba82](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a12ba826cee735e5f8324c60ab18bae8f1d7c13f))
+* **jpe-ai-delegation:** let a brief name a setting in code marks ([#1188](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1188)) ([d2421dc](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d2421dc0d37981a4339a1dc0243bf7278cfabd89))
+
 ## [1.59.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.6...jpe-ai-delegation-v1.59.0) (2026-12-30)
 
 
