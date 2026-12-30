@@ -1829,6 +1829,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
 
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
+  const needs = event.needs
   const research = needs.includes('web')
   const repo = restricted || (research && credentialBrief(`${e.description ?? ''}\n${e.prompt}`)) ? undefined : research
     ? (await repositoryVisibility($, RESEARCH_REPOSITORY) === 'public' ? RESEARCH_REPOSITORY : undefined)
@@ -1841,7 +1842,6 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
   // Every quota executor in the table is reported, so the event shows why an ineligible row's quota is unknown too.
   const quota = await currentQuota($, table)
-  const needs = event.needs
   const withoutNeeds = eligibleRows(table, Boolean(repo), now, quota.budgets)
   const eligible = eligibleRows(table, Boolean(repo), now, quota.budgets, needs)
   // Needs cause the refusal only when rows pass every other eligibility check and the needs filter removes all of them.
