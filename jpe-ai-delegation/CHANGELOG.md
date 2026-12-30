@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.58.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.5...jpe-ai-delegation-v1.58.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** finish publishing jobs when a local check cannot run ([#1181](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1181)) ([654fb2a](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/654fb2a43e09f5add22c593b6493278d12fa23e4))
+* **jpe-ai-delegation:** match credentials, not single words, in public briefs ([#1182](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1182)) ([bba1342](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/bba1342fb57847329dab5d4324a3930b7ee7471a))
+
 ## [1.58.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.58.4...jpe-ai-delegation-v1.58.5) (2026-12-29)
 
 
