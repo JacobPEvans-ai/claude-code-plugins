@@ -1369,13 +1369,12 @@ describe('model and payload guards', () => {
       'token=writer',
     ]) expect(safePayload(payload)).toBe(false)
   })
-  test('permission levels and environment references pass the payload scan; their token words keep the brief off the sandbox rows', async () => {
+  test('permission levels and environment references pass the payload scan; their token words keep sandbox rows eligible', async () => {
     const w = world({ quota: 1, env: gateways })
     const prompt = 'Grant `id-token: write` and read api_key: $TOKEN_ENV; the writer role is service-writer-role.'
     expect(safePayload(prompt)).toBe(true)
     await w.agent({ ...coding, prompt })
-    expect(w.calls.some((c) => c.argv[0] === 'untrusted-job' && ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode', 'cursor-agent'].some((tool) => c.argv.includes(tool)))).toBe(false)
-    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'tag' }, chosen: 'qwen-code-local', skipped: { 'qwen-code-qwencloud': 'ineligible', 'opencode-qwencloud': 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' } })
+    expect(routeEvents(w).at(-1)).toMatchObject({ kind: { value: 'code', source: 'tag' }, chosen: 'zcode', eligible: ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local'] })
   })
   for (const model of ['haiku', 'sonnet', undefined]) {
     test(`installed plugin agent ${model} definition is loaded and screened`, async () => {
@@ -2415,7 +2414,12 @@ describe('routing batch', () => {
     await w.agent({ ...coding, prompt: 'Implement the router routing change for the memory cluster.' })
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'zcode', eligible: ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local'] })
   })
-  for (const word of ['credential', 'auth', 'secret', 'token', 'password', 'key']) {
+  test('a brief with YAML keys and output tokens in a verified public repository keeps the sandbox rows eligible', async () => {
+    const w = world({ quota: 1, env: gateways })
+    await w.agent({ ...coding, prompt: 'Sort the YAML keys and count the output tokens.' })
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'zcode', eligible: ['qwen-code-qwencloud', 'opencode-qwencloud', 'zcode', 'opencode-go', 'codex', 'cursor', 'agy', 'qwen-code-local'] })
+  })
+  for (const word of ['service account credential', 'bearer token', 'client secret', 'API key', 'private key', 'deploy key']) {
     test(`a ${word} brief in a verified public repository never reaches a sandbox row`, async () => {
       const w = world({ quota: 1, env: gateways })
       await w.agent({ ...coding, prompt: `Implement the ${word} change.` })
@@ -2423,9 +2427,21 @@ describe('routing batch', () => {
       expect(routeEvents(w).at(-1).skipped).toMatchObject({ 'qwen-code-qwencloud': 'ineligible', 'opencode-qwencloud': 'ineligible', zcode: 'ineligible', 'opencode-go': 'ineligible', cursor: 'ineligible' })
     })
   }
-  test('credentialBrief matches credential words only, and mandatoryLabel still labels router work', () => {
-    for (const t of ['auth', 'authentication', 'secrets', 'credential', 'tokens', 'password', 'keys']) expect(credentialBrief(`the ${t} change`)).toBe(true)
-    for (const t of ['router', 'routing', 'memory', 'clusters', 'keyboard', 'monkey']) expect(credentialBrief(`the ${t} change`)).toBe(false)
+  test('credentialBrief matches credential terms and values, and mandatoryLabel still labels router work', () => {
+    for (const t of [
+      'The password is Sommer2026!', 'Log in with the password Tr0ub4dor.', 'the secret value 9f8e7d6c5b4a',
+      'credential abc123def456', 'Rotate the database password.', 'Mint a write token for the repository.',
+      'Read the API key from the store.', 'Copy the private key to the host.', 'the client secret of the app',
+      'Paste the credentials into the form.', 'the unseal keys', 'the access token of the bot',
+      'Read the API\nkey from the store.', 'Rotate the passphrase before the release.',
+    ]) expect(credentialBrief(t)).toBe(true)
+    for (const t of [
+      'router', 'routing', 'memory', 'clusters', 'keyboard', 'monkey', 'Sort the YAML keys.',
+      'the cache key of the job', 'the key ansible-galaxy-v2-linux', 'output tokens per call',
+      'tokens: compacted_under_10m above', 'api_key: none', 'Never print secrets.', 'roles/seed-keys.yml',
+      'edit .token-limits.yaml', 'the detect-private-key hook', 'the key that names the group',
+      'authentication page layout', `key${' '.repeat(200_000)}`,
+    ]) expect(credentialBrief(t)).toBe(false)
     expect(mandatoryLabel('router work')).toBe('bulk-complex')
   })
   test('6: with the prepaid plans unavailable, public-repo code takes our own model', async () => {
