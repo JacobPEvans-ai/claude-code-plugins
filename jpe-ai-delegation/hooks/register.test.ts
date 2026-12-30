@@ -1991,6 +1991,17 @@ describe('untagged kind classification', () => {
     }
   })
 
+  test('a task that needs the network never runs on a local model, which has no tools', async () => {
+    for (const description of ['[needs: network]', '[needs: network] [repo: example-org/example-repo]']) {
+      const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: 'text' } })
+      await w.agent({ description, prompt: 'Read the request and report the findings.' })
+      expect(classifierCalls(w)).toEqual([])
+      const event = routeEvents(w).at(-1)
+      expect(event).toMatchObject({ local: null, kind: { value: 'other', source: 'none' } })
+      expect(event.chosen).not.toMatch(/^local /)
+    }
+  })
+
   test('an unknown class tag still makes one kind-classifier request', async () => {
     const w = world({ quota: 1, env: gateways, gatewayAnswer: { small: 'other' } })
     await w.agent({ description: '[class: banana]', prompt: 'Summarize this text.' })
