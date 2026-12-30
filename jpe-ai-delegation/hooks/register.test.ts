@@ -1923,8 +1923,8 @@ describe('network work', () => {
   test('a custom network agent keeps its tool restrictions', async () => {
     const w = world({ env: gateways, definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
     const spawn = { subagent_type: 'gh-ops', description: '[class: standard]', prompt: 'Merge the green PRs.' }
-    expect(text(await w.agent(spawn))).toContain('no non-Claude executor answered; nothing ran')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, needs: ['web'], eligible: [] })
+    expect(text(await w.agent(spawn))).toContain('no executor offers needs: web')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'no executor offers needs: web', needs: ['web'], eligible: [] })
     expect(w.nextCalls).toEqual([])
   })
   test('an unknown egress value fails the definition closed', async () => {
@@ -2246,8 +2246,8 @@ describe('scoring and eligibility policy', () => {
     expect(jobNeeds({ description: '[needs: net.work] [repo: owner/project]', prompt: 'Check the release.' })).toEqual([])
     expect(jobNeeds({ description: '[needs: network] [repo: owner/project.name]', prompt: 'Publish the change.' })).toEqual(['ship'])
   })
-  test('open-web access has no eligible executor', () => {
-    expect(eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['web']).rows).toEqual([])
+  test('open-web access is eligible only for ZCode', () => {
+    expect(eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['web']).rows.map((row) => row.id)).toEqual(['zcode'])
   })
   test('shipping public code keeps sandbox rows plus a Codex override that offers ship', () => {
     const shipped = eligibleRows(EXECUTOR_TABLE, true, 0, new Map(), ['ship'])
