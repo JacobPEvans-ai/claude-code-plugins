@@ -2977,7 +2977,7 @@ describe('routed Codex child', () => {
     for (const [description, label, sandbox] of [
       ['[task: code]', 'standard', 'workspace-write'], ['Implement work', 'plan', 'read-only'], ['[task: code] [class: plan]', 'plan', 'read-only'],
     ] as const) {
-      const w = world({ gatewayAnswer: { small: 'plan' } })
+      const w = world({ env: gateways, gatewayAnswer: { small: 'plan' } })
       expect(text(await w.agent({ description, prompt: 'Implement the change.' }))).toContain(`class ${label}`)
       expect(runs(w)[0].argv).toContain(sandbox)
     }
