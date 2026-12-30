@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
-import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
+import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, publishesByRepository, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import type { AgentDefinition } from './lib/agent-definition'
@@ -937,7 +937,8 @@ async function runCodexRung($: Engine, e: AgentCall, row: ExecutorRow, needs: Ne
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until, row, needs)
+  const publishes = row.ship && needs.length === 0 && sandbox === 'workspace-write' && publishesByRepository(e.description, e.prompt) && await publicCodeRepo($, e, true)
+  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until, row, publishes ? ['ship'] : needs)
 }
 
 async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt & { notInstalled?: true }> {

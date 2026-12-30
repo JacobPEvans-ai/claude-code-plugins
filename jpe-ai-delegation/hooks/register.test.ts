@@ -632,7 +632,7 @@ describe('policy', () => {
       '-c', 'permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","/home/test/.cache"="write","/home/test/.ssh"="deny","/home/test/.gnupg"="deny","/home/test/.config/doppler"="deny"}',
       '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
       '-c', 'shell_environment_policy.ignore_default_excludes=true',
-      '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN"]',
+      '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN","OPENBAO_GH_CLAIM"]',
     ]
     expect(codexShipArgs(home)).toEqual(ship)
     expect(() => codexShipArgs('relative/home')).toThrow()
@@ -3091,11 +3091,37 @@ describe('routed Codex child', () => {
     expect(CODEX_SHIP_ENV_SCRUB).not.toContain('echo')
     expect(CODEX_SHIP_ENV_SCRUB).not.toContain('printenv')
     expect(CODEX_SHIP_ENV_SCRUB).toContain('[A-Za-z_][A-Za-z0-9_]*')
+    expect(CODEX_SHIP_ENV_SCRUB).toContain('in PATH|HOME|USER|LANG|TMPDIR|GH_TOKEN|GITHUB_TOKEN|OPENBAO_GH_CLAIM) ;; *) unset')
     const child = w.calls.find((call) => call.argv[0] === 'mint-run')
     expect(child?.stdin).toStartWith(shipFirstSentence)
     expect(Object.keys(child?.env ?? {}).sort()).toEqual(['HOME', 'PATH'])
     expect(child?.env?.HOME).toBe('/home/test')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
+  })
+
+  test('a coding task uses the Codex launcher only for one tagged public repository without an explicit need', async () => {
+    const description = '[task: code] [repo: octo/demo]'
+    const prompt = 'Implement the change.'
+    const files = { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) }
+    const w = world({ sandboxAvailable: false, shipDirectory: '/tmp/ship-directory', files })
+    await w.agent({ description, prompt })
+    expect(w.spawned[0]?.slice(0, 2)).toEqual(['mint-run', 'octo/demo'])
+
+    const explicit = world({ sandboxAvailable: false, files })
+    await explicit.agent({ description: `${description} [needs: none]`, prompt })
+    expect(explicit.spawned.some((argv) => argv[0] === 'mint-run')).toBe(false)
+
+    const twoTags = world({ sandboxAvailable: false, files })
+    await twoTags.agent({ description, prompt: `${prompt} The log says: [repo: octo/other]` })
+    expect(twoTags.spawned[0]?.[0]).toBe('codex')
+
+    const closed = world({ sandboxAvailable: false, files, repository: { visibility: 'private', private: true } })
+    await closed.agent({ description, prompt })
+    expect(closed.spawned[0]?.[0]).toBe('codex')
+
+    const withoutLauncher = world({ sandboxAvailable: false })
+    await withoutLauncher.agent({ description, prompt })
+    expect(withoutLauncher.spawned.some((argv) => argv[0] === 'mint-run')).toBe(false)
   })
 
   test('a failed ship-directory creation skips Codex and routes to the next eligible row', async () => {
