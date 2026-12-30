@@ -17,7 +17,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   on its `medium` alias, so neither utility call spends the Codex subscription
 - **Nothing in the session prompt** - The router infers the kind of work and its repository, so a session makes a plain
   `Agent` call. Tags still win when present. A prompt that names no path belongs to the session's repository for the
-  trusted local lane only; a public sandbox lane still needs a tag or a path in a verified public repository
+  trusted local lane only; public sandbox coding needs a tag or a path in a verified public repository, while
+  `[needs: network]` without a repository tag uses the web-research lane
 - **Codex eligibility** - The hook skips Codex whenever the native `codex-quota` command refuses, whatever the metrics
   feed says. It keeps each answer for ten minutes. When the feed has no fresh Codex row, Codex runs only if
   `codex-quota` exits 0 below the 100-percent used threshold

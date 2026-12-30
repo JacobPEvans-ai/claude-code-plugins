@@ -101,6 +101,17 @@ const CREDENTIAL_TERMS = new RegExp([
   String.raw`(?<![\w-])(?<passwordWord>(?:passwords?|passphrases?))(?:\s+(?:is|was|value))?(?:\s*[:=])?\s+["'\x60]?(?=[^\s"'\x60]*\d)(?=[^\s"'\x60]*[A-Za-z])[\w+/.~!@#$%^&*-]{6,}`,
   String.raw`(?<![\w-])(?<credentialWord>(?:secrets?|tokens?|keys?|credentials?))(?:\s+(?:is|was|value))?(?:\s*[:=])?\s+["'\x60]?(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9+/.~]{8,}(?![\w-])`,
 ].join('|'), 'i')
+// Whether the text holds a whole word or phrase of a private name list: one name per line, `#` starts a comment, `cs:`
+// marks a case-sensitive name, and `_` separates words on both sides. A list without a name throws.
+export function holdsListedName(text: string, list: string): boolean {
+  const names = list.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+  if (!names.length) throw new Error('the name list is empty')
+  const plain = text.replace(/_/g, ' ')
+  return names.some((name) => {
+    const term = name.replace(/^cs:/, '').replace(/_/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?<!\\w)${term}(?!\\w)`, name.startsWith('cs:') ? '' : 'i').test(plain)
+  })
+}
 export const credentialBrief = (text: string): boolean => CREDENTIAL_TERMS.test(text)
 export const credentialWords = (text: string): string | undefined => {
   const groups = CREDENTIAL_TERMS.exec(text)?.groups
@@ -382,7 +393,10 @@ export type ExecutorRow = {
 export function rowOffers(row: ExecutorRow): Need[] {
   if (row.transport === 'codex') return row.ship ? ['local', 'ship'] : ['local']
   if (row.transport === 'agy') return ['local']
-  if (row.transport === 'sandbox') return row.trust === 'subscription-trusted' ? ['local', 'ship'] : ['ship']
+  if (row.transport === 'sandbox') {
+    if (row.trust === 'subscription-trusted') return ['local', 'ship']
+    return row.id === 'zcode' && row.tool === 'zcode' ? ['ship', 'web'] : ['ship']
+  }
   return []
 }
 // Antigravity (agy) sits at the bottom of the ladder, below Codex and all other subscriptions.
@@ -475,7 +489,7 @@ export type SkipReason = 'ineligible' | 'exhausted' | 'expired' | 'not_installed
 // How a sandbox job ended, from the dispatcher's `status`: a failed quota reason maps to `rate_limited`, a
 // refused repository token to `refused`; otherwise an
 // `end` in JOB_ENDS decides, or `state` maps to an end: `succeeded` with a non-empty `pr` is `pr_opened`, with an empty
-// one `answered` for a trusted-local job that has output, `patch_ready` for a public job whose output holds a patch, otherwise
+// one `answered` for a trusted-local or research job that has output, `patch_ready` for a public job whose output holds a patch, otherwise
 // `no_commit`; `patch-ready` is `patch_ready` and `no-change` is `no_commit`; `failed` and `timeout` map to themselves;
 // `stalled`, `no_start` and `backstop` are time limits, so `timeout`; `cancelled` and `cancelling` map to `cancelled`; `running`
 // and anything else are no end yet. `duration` (whole seconds the job ran) only dates the end.
@@ -485,9 +499,9 @@ export type JobState = { end: JobEnd; duration_ms?: number; pr?: string; output?
 // The dispatcher got no GitHub token for the repository; every sandbox executor asks for the same one.
 const TOKEN_REFUSED_REASON = /\btoken mint refused\b/i
 const QUOTA_EXHAUSTED_REASON = /insufficient[_ -]quota|\b(?:usage|quota|credits?|budget)\b.{0,40}\b(?:exhausted|depleted|exceeded|insufficient|reached|out of)\b|\bout of (?:usage|quota|credits?|budget)\b|\bhit your (?:usage|rate) limit\b/i
-export function jobState(status: unknown): JobState | undefined {
+export function jobState(status: unknown, research = false): JobState | undefined {
   const { end, state, pr, duration, reason, trust_profile, output } = (status ?? {}) as { end?: unknown; state?: unknown; pr?: unknown; duration?: unknown; reason?: unknown; trust_profile?: unknown; output?: unknown }
-  const answer = trust_profile === 'trusted-local' && typeof output === 'string' ? output.trim() : ''
+  const answer = (trust_profile === 'trusted-local' || research) && typeof output === 'string' ? output.trim() : ''
   const quotaExhausted = typeof reason === 'string' && QUOTA_EXHAUSTED_REASON.test(reason)
   const tokenRefused = typeof reason === 'string' && TOKEN_REFUSED_REASON.test(reason)
   const failed: JobEnd = quotaExhausted ? 'rate_limited' : tokenRefused ? 'refused' : 'failed'

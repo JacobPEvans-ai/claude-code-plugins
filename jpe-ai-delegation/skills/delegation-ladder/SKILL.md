@@ -27,7 +27,8 @@ eligible executors and falls through on failure. A tag wins over what the hook r
 - `[class: bulk-complex]`: Complicated bulk work. The hook adds it itself for auth, secrets, router,
   memory and cluster topics.
 
-`[needs: network]` alone asks for the open web. No executor offers it, so the hook refuses the spawn.
+`[needs: network]` without a repository tag means web research. The prompt may hold public text only: the hook
+refuses one that holds a name from the workstation's private name list.
 
 | Kind | Sandbox eligibility | Use |
 | --- | --- | --- |
