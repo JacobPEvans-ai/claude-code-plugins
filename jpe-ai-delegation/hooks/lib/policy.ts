@@ -124,7 +124,6 @@ export const safePayload = (text: string): boolean => {
 }
 export const codingTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'task') === 'code' || tagValue(description, prompt, 'class') === 'code'
 export const simpleTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'class') === 'simple'
-export const hasCodeTaskTag = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'task') === 'code'
 // A review ask: the text asks for a review, audit or verdict and asks for no change, so the task never needs to write.
 export const reviewOnly = (text: string): boolean =>
   /\b(review|audit|verdict)\b/i.test(text) && !/\b(fix|implement|edit|write|apply|commit|refactor|change the|update the)\b/i.test(text)
