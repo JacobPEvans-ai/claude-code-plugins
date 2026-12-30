@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
-import { CODEX_SHIP_ENV_SCRUB, CODEX_SHIP_PROMPT, repositoryTag } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, CODEX_SHIP_PROMPT, credentialWords, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_HEADLESS_PROMPT, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
@@ -2443,6 +2443,29 @@ describe('routing batch', () => {
       'authentication page layout', `key${' '.repeat(200_000)}`,
     ]) expect(credentialBrief(t)).toBe(false)
     expect(mandatoryLabel('router work')).toBe('bulk-complex')
+  })
+  test('credentialWords names only the words that matched', () => {
+    for (const [brief, words] of [
+      ['Read the API key from the store.', 'API key'],
+      ['Rotate the database password.', 'Rotate ... password'],
+      ['Log in with the password Tr0ub4dor.', 'password'],
+    ] as const) {
+      const result = credentialWords(brief)
+      expect(result).toBe(words)
+      expect(result).not.toContain('Tr0ub4dor')
+    }
+  })
+  test('a filtered public code brief names its credential in the answer only', async () => {
+    const brief = { ...coding, prompt: 'Implement the API key change.' }
+    const note = 'A brief that says "API key" never goes to a public sandbox.\n[routed: '
+    const filtered = world({ quota: 1, env: gateways })
+    expect(text(await filtered.agent(brief))).toContain(note)
+    expect(filtered.writes.join('\n')).not.toContain('API key')
+    const background = world({ quota: 1, env: gateways })
+    expect(await detached(background, brief)).toContain(note)
+    expect(background.appended[0]).not.toContain('data from router')
+    const ordinary = world({ quota: 1, env: gateways })
+    expect(text(await ordinary.agent({ ...coding, prompt: 'Sort the YAML keys.' }))).not.toContain('public sandbox')
   })
   test('6: with the prepaid plans unavailable, public-repo code takes our own model', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'opencode' } })
