@@ -120,9 +120,11 @@ export const reviewOnly = (text: string): boolean =>
   /\b(review|audit|verdict)\b/i.test(text) && !/\b(fix|implement|edit|write|apply|commit|refactor|change the|update the)\b/i.test(text)
 // A tag for work that requires network access; row capability and repository checks decide where it can run.
 export const networkTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'needs') === 'network'
-// A coding task that names its repository and carries no needs tag: a Codex row with a launcher publishes it.
+// A coding task that names one repository and carries no needs tag: a Codex row with a launcher publishes it. Tags that
+// disagree, for example one inside a quoted log, publish nothing, because the tag decides where the worker may write.
 export const publishesByRepository = (description: string | undefined, prompt?: string): boolean =>
-  codingTask(description, prompt) && repositoryTag(description, prompt) !== undefined && tagValue(description, prompt, 'needs') === undefined
+  codingTask(description, prompt) && repositoryTag(description, prompt) !== undefined && tagValue(description, prompt, 'needs') === undefined &&
+  new Set(taggedText(description, prompt).match(/\[repo: [^\]\s]+\]/g)).size === 1
 
 export function jobNeeds(input: { description?: string; prompt: string; egress?: string; isolation?: string }): Need[] {
   const { description, prompt, egress, isolation } = input

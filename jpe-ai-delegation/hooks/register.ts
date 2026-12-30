@@ -937,7 +937,8 @@ async function runCodexRung($: Engine, e: AgentCall, row: ExecutorRow, needs: Ne
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until, row, row.ship && needs.length === 0 && sandbox === 'workspace-write' && publishesByRepository(e.description, e.prompt) ? ['ship'] : needs)
+  const publishes = row.ship && needs.length === 0 && sandbox === 'workspace-write' && publishesByRepository(e.description, e.prompt) && await publicCodeRepo($, e, true)
+  return runRoutedCodex($, e, label, CODEX[label], sandbox, `class ${label}`, until, row, publishes ? ['ship'] : needs)
 }
 
 async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | undefined, rungLabel: () => Promise<Label>, until: number | null): Promise<Attempt & { notInstalled?: true }> {

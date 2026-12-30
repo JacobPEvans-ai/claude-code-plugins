@@ -3083,7 +3083,7 @@ describe('routed Codex child', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
   })
 
-  test('a repository-tagged coding task uses the Codex launcher only without an explicit need', async () => {
+  test('a coding task uses the Codex launcher only for one tagged public repository without an explicit need', async () => {
     const description = '[task: code] [repo: octo/demo]'
     const prompt = 'Implement the change.'
     const files = { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) }
@@ -3094,6 +3094,14 @@ describe('routed Codex child', () => {
     const explicit = world({ sandboxAvailable: false, files })
     await explicit.agent({ description: `${description} [needs: none]`, prompt })
     expect(explicit.spawned.some((argv) => argv[0] === 'mint-run')).toBe(false)
+
+    const twoTags = world({ sandboxAvailable: false, files })
+    await twoTags.agent({ description, prompt: `${prompt} The log says: [repo: octo/other]` })
+    expect(twoTags.spawned[0]?.[0]).toBe('codex')
+
+    const closed = world({ sandboxAvailable: false, files, repository: { visibility: 'private', private: true } })
+    await closed.agent({ description, prompt })
+    expect(closed.spawned[0]?.[0]).toBe('codex')
 
     const withoutLauncher = world({ sandboxAvailable: false })
     await withoutLauncher.agent({ description, prompt })
