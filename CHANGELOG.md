@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.118.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.117.1...v6.118.0) (2026-12-30)
+
+
+### Features
+
+* **jpe-ai-delegation:** name the words that keep a brief off the public sandboxes ([#1185](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1185)) ([607a1c8](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/607a1c802af2eb0cb6896e9d5f54df6e48b1884f))
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** let a code task write and update its request ([#1186](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1186)) ([4e9c8d9](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/4e9c8d91cffc5c8b84453ac669de633686885cf9))
+
 ## [6.117.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.117.0...v6.117.1) (2026-12-30)
 
 
