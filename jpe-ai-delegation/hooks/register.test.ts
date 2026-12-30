@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
@@ -3101,11 +3102,12 @@ describe('routed Codex child', () => {
   })
 
   test('the shipping environment scrub keeps only OPENBAO_GH_CLAIM from the launcher environment', () => {
-    const child = Bun.spawnSync(['/bin/sh', '-c', CODEX_SHIP_ENV_SCRUB, 'sh', '/usr/bin/env'], {
+    const child = spawnSync('/bin/sh', ['-c', CODEX_SHIP_ENV_SCRUB, 'sh', '/usr/bin/env'], {
+      encoding: 'utf8',
       env: { PATH: '/usr/bin:/bin', OPENBAO_GH_CLAIM: 'octo/demo', OTHER_VALUE: 'x' },
     })
-    expect(child.exitCode).toBe(0)
-    const output = new TextDecoder().decode(child.stdout)
+    expect(child.status).toBe(0)
+    const output = child.stdout
     expect(output.split('\n')).toContain('OPENBAO_GH_CLAIM=octo/demo')
     expect(output).not.toContain('OTHER_VALUE=')
   })
