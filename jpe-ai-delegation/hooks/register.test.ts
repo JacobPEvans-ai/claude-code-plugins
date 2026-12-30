@@ -632,7 +632,7 @@ describe('policy', () => {
       '-c', 'permissions.ship.filesystem={":root"="read",":workspace_roots"="write",":tmpdir"="write",":slash_tmp"="write","/home/test/.cache"="write","/home/test/.ssh"="deny","/home/test/.gnupg"="deny","/home/test/.config/doppler"="deny"}',
       '-c', 'permissions.ship.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow","*.githubusercontent.com"="allow","cache.nixos.org"="allow"}}',
       '-c', 'shell_environment_policy.ignore_default_excludes=true',
-      '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN"]',
+      '-c', 'shell_environment_policy.include_only=["PATH","HOME","USER","LANG","TMPDIR","GH_TOKEN","GITHUB_TOKEN","OPENBAO_GH_CLAIM"]',
     ]
     expect(codexShipArgs(home)).toEqual(ship)
     expect(() => codexShipArgs('relative/home')).toThrow()
@@ -2200,11 +2200,6 @@ describe('scoring and eligibility policy', () => {
   })
   test('job needs distinguish network shipping, web access and local paths', () => {
     expect(jobNeeds({ description: '[needs: network] [repo: owner/project]', prompt: 'Publish the change.' })).toEqual(['ship'])
-    expect(jobNeeds({ description: '[task: code] [repo: owner/project]', prompt: 'Fix the parser.' })).toEqual(['ship'])
-    expect(jobNeeds({ description: '[task: code] [repo: owner/project] [needs: none]', prompt: 'Fix the parser.' })).toEqual([])
-    expect(jobNeeds({ description: '[task: code] [repo: owner/project]', prompt: 'Fix /Users/x/repo/file.ts.' })).toEqual(['local'])
-    expect(jobNeeds({ description: '[task: code] [repo: owner/project]', prompt: 'Fix the parser.', isolation: 'worktree' })).toEqual(['local'])
-    expect(jobNeeds({ description: '[repo: owner/project]', prompt: 'Read the parser.' })).toEqual([])
     expect(jobNeeds({ description: '[needs: network]', prompt: 'Check the release.' })).toEqual(['web'])
     expect(jobNeeds({ description: 'inspect files', prompt: 'Open /Users/x/repo and summarize it.' })).toEqual(['local'])
     expect(jobNeeds({ prompt: 'Inspect `/Users/x/repo/file.ts`.' })).toEqual(['local'])
@@ -3086,6 +3081,33 @@ describe('routed Codex child', () => {
     expect(Object.keys(child?.env ?? {}).sort()).toEqual(['HOME', 'PATH'])
     expect(child?.env?.HOME).toBe('/home/test')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
+  })
+
+  test('a repository-tagged coding task uses the Codex launcher only without an explicit need', async () => {
+    const description = '[task: code] [repo: octo/demo]'
+    const prompt = 'Implement the change.'
+    const files = { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) }
+    const w = world({ sandboxAvailable: false, shipDirectory: '/tmp/ship-directory', files })
+    await w.agent({ description, prompt })
+    expect(w.spawned[0]?.slice(0, 2)).toEqual(['mint-run', 'octo/demo'])
+
+    const explicit = world({ sandboxAvailable: false, files })
+    await explicit.agent({ description: `${description} [needs: none]`, prompt })
+    expect(explicit.spawned.some((argv) => argv[0] === 'mint-run')).toBe(false)
+
+    const withoutLauncher = world({ sandboxAvailable: false })
+    await withoutLauncher.agent({ description, prompt })
+    expect(withoutLauncher.spawned.some((argv) => argv[0] === 'mint-run')).toBe(false)
+  })
+
+  test('the shipping environment scrub keeps only OPENBAO_GH_CLAIM from the launcher environment', () => {
+    const child = Bun.spawnSync(['/bin/sh', '-c', CODEX_SHIP_ENV_SCRUB, 'sh', '/usr/bin/env'], {
+      env: { PATH: '/usr/bin:/bin', OPENBAO_GH_CLAIM: 'octo/demo', OTHER_VALUE: 'x' },
+    })
+    expect(child.exitCode).toBe(0)
+    const output = new TextDecoder().decode(child.stdout)
+    expect(output.split('\n')).toContain('OPENBAO_GH_CLAIM=octo/demo')
+    expect(output).not.toContain('OTHER_VALUE=')
   })
 
   test('a failed ship-directory creation skips Codex and routes to the next eligible row', async () => {

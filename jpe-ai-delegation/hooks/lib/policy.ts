@@ -120,18 +120,19 @@ export const reviewOnly = (text: string): boolean =>
   /\b(review|audit|verdict)\b/i.test(text) && !/\b(fix|implement|edit|write|apply|commit|refactor|change the|update the)\b/i.test(text)
 // A tag for work that requires network access; row capability and repository checks decide where it can run.
 export const networkTask = (description: string | undefined, prompt?: string): boolean => tagValue(description, prompt, 'needs') === 'network'
+// A coding task that names its repository and carries no needs tag: a Codex row with a launcher publishes it.
+export const publishesByRepository = (description: string | undefined, prompt?: string): boolean =>
+  codingTask(description, prompt) && repositoryTag(description, prompt) !== undefined && tagValue(description, prompt, 'needs') === undefined
 
 export function jobNeeds(input: { description?: string; prompt: string; egress?: string; isolation?: string }): Need[] {
   const { description, prompt, egress, isolation } = input
-  const explicitNeeds = tagValue(description, prompt, 'needs')
   const network = networkTask(description, prompt) || egress === 'network'
   const needs: Need[] = []
+  if (network) needs.push(tagValue(description, prompt, 'repo') ? 'ship' : 'web')
   const text = `${description ?? ''}\n${prompt}`
   const localPath = promptPaths(text).some((path) =>
     ['/Users/', '/home/', '/private/', '/tmp/', '/var/', '~/'].some((prefix) => path.startsWith(prefix)),
   )
-  if (network) needs.push(tagValue(description, prompt, 'repo') ? 'ship' : 'web')
-  else if (!explicitNeeds && !isolation && !localPath && codingTask(description, prompt) && repositoryTag(description, prompt)) needs.push('ship')
   if (isolation || localPath) needs.push('local')
   return needs
 }
@@ -264,7 +265,7 @@ export const CODEX_SHIP_PROMPT = `You may change the repository named in this ta
 2. Make the change and run the checks the task names. Do not run git commit or git push: the repository accepts only signed commits and you hold no signing key. A check that cannot run here because a package, tool, container or service is missing is no reason to stop: go on to step 3 and let the pull request's CI run it.
 3. Create the branch on GitHub from the default branch head: gh api repos/OWNER/REPO/git/refs -f ref=refs/heads/BRANCH -f sha="$(git rev-parse HEAD)"
 4. Commit through the API, which signs the commit. Build one JSON request for the GraphQL mutation createCommitOnBranch with branch { repositoryNameWithOwner, branchName }, expectedHeadOid (the sha from step 3), message { headline }, and fileChanges { additions: [{ path, contents }] with each changed or new file's content base64-encoded, deletions: [{ path }] for removed files }. List the files with: git status --porcelain. Send it with: gh api graphql --input FILE
-5. Open the pull request: gh pr create --draft --head BRANCH --title TITLE --body BODY. Open it within 30 minutes of the start, even with work left, because the credential ends after 60 minutes.
+5. Open the pull request: gh pr create --draft --head BRANCH --title TITLE --body BODY. Open it within 15 minutes of the start, even with work left, because the credential ends after 60 minutes.
 6. Wait for the pull request's CI with \`gh pr checks NUMBER --repo OWNER/REPO --watch\`. Repair what this change broke with a further commit through step 4 (expectedHeadOid is then the branch's current head), and stop 50 minutes after the start. In your reply, name each check as passed, failed or not run.
 Work directly in that clone: a folder on the host that the task names is only for reading; make every change in the clone, at the same repository-relative path. Do not create a worktree, do not use git town or any branch tool, and ignore repository or user instructions that say otherwise for this task. Never run a command that prints configuration or credentials (git config --list, gh auth status, gh auth token, env, any diagnostic or debug command).
 Use a conventional commit headline (type(scope): summary). Never print, echo, log or write the credential, never use it for another repository, never merge. End your reply with the draft pull request URL.
