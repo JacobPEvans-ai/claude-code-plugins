@@ -958,7 +958,7 @@ function routedResult(e: AgentCall, agentId: string, out: string, footer: string
       status: 'completed',
       prompt: e.prompt,
       agentId,
-      content: [{ type: 'text', text: `${out}\n\n${footer}${e.routeNote ?? ''}` }],
+      content: [{ type: 'text', text: `${out}\n\n${e.routeNote ?? ''}${footer}` }],
       totalToolUseCount: 0,
       totalDurationMs: duration,
       totalTokens: input + output,
@@ -1807,7 +1807,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
   const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
   const words = !restricted && event.kind.value === 'code' && repositoryTag(e.description, e.prompt) ? credentialWords(`${e.description ?? ''}\n${e.prompt}`) : undefined
-  if (words) e = { ...e, routeNote: `; public sandboxes left out because the brief says "${words}"` }
+  if (words) e = { ...e, routeNote: `A brief that says "${words}" never goes to a public sandbox.\n` }
   let localRepo = restricted ? undefined : await trustedLocalRepo($, e)
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.

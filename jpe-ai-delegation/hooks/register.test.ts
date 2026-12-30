@@ -2457,11 +2457,16 @@ describe('routing batch', () => {
     }
   })
   test('a filtered public code brief names its credential in the answer only', async () => {
+    const brief = { ...coding, prompt: 'Implement the API key change.' }
+    const note = 'A brief that says "API key" never goes to a public sandbox.\n[routed: '
     const filtered = world({ quota: 1, env: gateways })
-    expect(text(await filtered.agent({ ...coding, prompt: 'Implement the API key change.' }))).toContain('; public sandboxes left out because the brief says "API key"')
+    expect(text(await filtered.agent(brief))).toContain(note)
     expect(filtered.writes.join('\n')).not.toContain('API key')
+    const background = world({ quota: 1, env: gateways })
+    expect(await detached(background, brief)).toContain(note)
+    expect(background.appended[0]).not.toContain('data from router')
     const ordinary = world({ quota: 1, env: gateways })
-    expect(text(await ordinary.agent({ ...coding, prompt: 'Sort the YAML keys.' }))).not.toContain('public sandboxes left out')
+    expect(text(await ordinary.agent({ ...coding, prompt: 'Sort the YAML keys.' }))).not.toContain('public sandbox')
   })
   test('6: with the prepaid plans unavailable, public-repo code takes our own model', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'opencode' } })
