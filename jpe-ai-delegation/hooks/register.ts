@@ -1833,7 +1833,8 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   event.quota_source = quota.sources
   // One label classification per spawn, asked by whichever executor runs first.
   let labelPromise: Promise<Label> | undefined
-  const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
+  const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e).then((label) =>
+    label === 'plan' && e.subagent_type !== 'Plan' && codingTask(e.description, e.prompt) && !explicitLabel(e.description, e.prompt) ? 'standard' : label))
   const ranked = rankRows(rows, scores, now)
   // Simple work goes to our own model before any subscription.
   const own = new Set(rows.filter(isOwnModel).map((r) => r.id))

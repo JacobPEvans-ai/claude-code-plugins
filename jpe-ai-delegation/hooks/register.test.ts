@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
-import { credentialWords } from './lib/policy'
-import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
+import { CODEX_SHIP_ENV_SCRUB, CODEX_SHIP_PROMPT, credentialWords, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_HEADLESS_PROMPT, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
@@ -2989,6 +2988,23 @@ describe('routed Codex child', () => {
   const CODEX_SHIP_OVERRIDE = '/home/test/.config/ai-delegation/executors.json'
   const shipTask = { description: '[needs: network] [task: code] [repo: octo/demo]', prompt: 'Implement the change.' }
   const shipFirstSentence = 'You may change the repository named in this task and open a draft pull request there. Your working directory is empty. `gh` reads its credential from the environment.'
+  test('shipping instructions update only an existing request branch safely', () => {
+    expect(CODEX_SHIP_PROMPT).toContain('gh pr update-branch NUMBER -R OWNER/REPO')
+    expect(CODEX_SHIP_PROMPT).toContain('without `--rebase`')
+    expect(CODEX_SHIP_PROMPT).toContain("exactly two parents (the request's head first, the base's head second)")
+    expect(CODEX_SHIP_PROMPT).toContain('force=false')
+    expect(CODEX_SHIP_PROMPT).toContain('send no author, committer or signature')
+    expect(CODEX_SHIP_PROMPT).toContain('Do not run git commit or git push')
+  })
+  test('a task code tag promotes only a classifier plan to standard', async () => {
+    for (const [description, label, sandbox] of [
+      ['[task: code]', 'standard', 'workspace-write'], ['Implement work', 'plan', 'read-only'], ['[task: code] [class: plan]', 'plan', 'read-only'],
+    ] as const) {
+      const w = world({ env: gateways, gatewayAnswer: { small: 'plan' } })
+      expect(text(await w.agent({ description, prompt: 'Implement the change.' }))).toContain(`class ${label}`)
+      expect(runs(w)[0].argv).toContain(sandbox)
+    }
+  })
   // An exhausted plan limit, as `codex exec --json` reports it on standard output.
   const quotaLimit = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 4:49 PM.'
   const quotaStream = [
