@@ -90,9 +90,18 @@ export const explicitLabel = (description: string | undefined, prompt?: string):
 }
 
 export const mandatoryLabel = (text: string): Label | undefined => /\b(auth(?:entication|orization)?|secrets?|credentials?|routers?|routing|memory|clusters?)\b/i.test(text) ? 'bulk-complex' : undefined
-// Words that keep a brief off the public sandbox rows even in a verified public repository; labelling stays with
-// mandatoryLabel.
-export const credentialBrief = (text: string): boolean => /\b(auth(?:entication|orization)?|secrets?|credentials?|tokens?|passwords?|keys?)\b/i.test(text)
+// Text that keeps a brief off the public sandbox rows even in a verified public repository: it names a credential or
+// holds one. A bare "key", "token" or "secret" is no such text; labelling stays with mandatoryLabel.
+const CREDENTIAL_TERMS = new RegExp([
+  // A key or token beside the word that makes it a credential: "API key", "bearer token", "client secret".
+  String.raw`(?<![\w-])(?:api|access|private|bearer|signing|ssh|deploy|client|refresh|unseal|root|admin|oauth|personal[ -]access|service[ -]account)[ -](?:keys?|tokens?|secrets?|passwords?|credentials?)(?![\w-])`,
+  // Work on the credential itself: "rotate the secrets", "mint a write token".
+  String.raw`\b(?:rotat|mint|decrypt|unseal|revok|inject|past)(?:e|es|ed|ing|s)?\b(?:\s+[\w-]+){0,3}?\s+(?:keys?|tokens?|secrets?|passwords?|credentials?)(?![\w-])`,
+  // A value right behind the word. A name with a dash or an underscore is no value, except behind "password".
+  String.raw`(?<![\w-])(?:passwords?|passphrases?)(?:\s+(?:is|was|value))?\s*[:=]?\s+["'\x60]?(?=[^\s"'\x60]*\d)(?=[^\s"'\x60]*[A-Za-z])[\w+/.~!@#$%^&*-]{6,}`,
+  String.raw`(?<![\w-])(?:secrets?|tokens?|keys?|credentials?)(?:\s+(?:is|was|value))?\s*[:=]?\s+["'\x60]?(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9+/.~]{8,}(?![\w-])`,
+].join('|'), 'i')
+export const credentialBrief = (text: string): boolean => CREDENTIAL_TERMS.test(text)
 // One alternation built from the single list drives both checks, so they cannot drift; the names are plain words.
 const CLAUDE_MODEL_PATTERN = CLAUDE_MODEL_NAMES.join('|')
 export const forbiddenModel = (model: string | undefined): boolean => new RegExp(`(?:^|[-/\\s])(${CLAUDE_MODEL_PATTERN})(?:$|[-/\\s\\d])`, 'i').test(model ?? '')
