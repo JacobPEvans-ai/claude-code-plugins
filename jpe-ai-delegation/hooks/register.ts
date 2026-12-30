@@ -1295,6 +1295,8 @@ const SANDBOX_NAMES: Record<string, string> = {
   'opencode-local': 'trusted local OpenCode',
 }
 const LEGACY_SANDBOX_TOOLS: Record<string, string> = { 'qwen-code-qwencloud': 'qwen-code', 'opencode-qwencloud': 'opencode-qwen' }
+// Research still needs a public repository for dispatcher admission, but cannot read its files.
+const RESEARCH_REPOSITORY = 'jpe-nix/nix-agent-sandbox'
 
 async function sandboxClient($: Engine): Promise<string | undefined> {
   for (const client of ['untrusted-job', 'zcode-job']) {
@@ -1314,11 +1316,11 @@ async function sandboxTools($: Engine): Promise<string[] | undefined> {
 }
 
 // The job's dispatcher state, or undefined while it runs or when status cannot be read within timeoutMs.
-async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<JobState | undefined> {
+async function jobStatus($: Engine, job: string, timeoutMs: number, research = false): Promise<JobState | undefined> {
   try {
     const client = (await sandboxClient($)) ?? 'untrusted-job'
     const status = await withTimeout($, $.process.run([client, 'status', job], { timeoutMs }), timeoutMs)
-    return status.exitCode === 0 && status.isStdoutTruncated !== true ? jobState(JSON.parse(status.stdout)) : undefined
+    return status.exitCode === 0 && status.isStdoutTruncated !== true ? jobState(JSON.parse(status.stdout), research) : undefined
   } catch {
     return undefined
   }
@@ -1327,11 +1329,11 @@ async function jobStatus($: Engine, job: string, timeoutMs: number): Promise<Job
 // The job's end state, read every JOB_POLL_MS because `start` answers after a few minutes and a job can run far longer.
 // Undefined when no end could be read by `until`, or within the routed child limit when the route has no end time.
 // It waits on a sleeping child, not a timer: a `$.clock` wait spends the engine's own-time budget.
-async function followJob($: Engine, job: string, until: number | null): Promise<JobState | undefined> {
+async function followJob($: Engine, job: string, until: number | null, research = false): Promise<JobState | undefined> {
   const started = await clockNow($)
   const stop = until ?? (started ?? 0) + ROUTED_CHILD_TIMEOUT_MS
   for (;;) {
-    const state = await jobStatus($, job, JOB_STATUS_TIMEOUT_MS)
+    const state = await jobStatus($, job, JOB_STATUS_TIMEOUT_MS, research)
     const now = await clockNow($)
     if (state || started === null || now === null || now + JOB_POLL_MS >= stop) return state
     await $.process.run(['sleep', String(JOB_POLL_MS / 1000)], { timeoutMs: JOB_POLL_MS + 5_000 })
@@ -1390,7 +1392,7 @@ type SandboxRun = { result?: unknown; record?: JobRecord; state?: JobState; acce
 // A result with a `cancelled` state stops routing. Other ended states without a PR let the task move to the next executor.
 // The dispatcher writes the launch lines of its jobs and of its own refusals, so each launch counts once. The hook writes
 // one end line only for an attempt that the dispatcher does not report.
-async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; until: number | null }): Promise<SandboxRun> {
+async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; research?: boolean; until: number | null }): Promise<SandboxRun> {
   const run = await sandboxAttempt($, e, repo, tool, executor, options)
   const reason = run.reason ?? 'dispatch failed or no ready PR'
   if (run.record || reason.includes('"dispatcher refused"')) return run
@@ -1398,7 +1400,7 @@ async function runSandboxExecutor($: Engine, e: AgentCall, repo: string, tool: s
   return run
 }
 
-async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; until: number | null }): Promise<SandboxRun> {
+async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: string, executor: string, options: { trusted?: boolean; model?: string; research?: boolean; until: number | null }): Promise<SandboxRun> {
   const started = await clockNow($)
   const client = await sandboxClient($)
   if (!client) return { accepted: false, reason: 'not installed' }
@@ -1407,8 +1409,8 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
   let accepted = false
   let answered = false
   try {
-    const prompt = options.trusted ? e.prompt : `${e.prompt}\n\nLeave the finished change in the working tree and no helper files. Do not push and do not open a PR. The trusted lead reads the patch, leak-scans it and opens the PR.`
-    const extra = options.trusted ? ['--profile', 'trusted-local'] : []
+    const prompt = options.trusted || options.research ? e.prompt : `${e.prompt}\n\nLeave the finished change in the working tree and no helper files. Do not push and do not open a PR. The trusted lead reads the patch, leak-scans it and opens the PR.`
+    const extra = options.research ? ['--research'] : options.trusted ? ['--profile', 'trusted-local'] : []
     const env: Record<string, string> = options.trusted ? {} : { UNTRUSTED_OK: 'public' }
     if (options.model) env.AGENT_MODEL = options.model
     const run = async (selectedTool: string) => $.process.run([client, 'start', '--tool', selectedTool, ...extra, repo, prompt], { timeoutMs: 300_000, env })
@@ -1418,11 +1420,33 @@ async function sandboxAttempt($: Engine, e: AgentCall, repo: string, tool: strin
       if (legacy) response = await run(legacy)
     }
     answered = true
+    if (options.research && response.exitCode !== 0) {
+      const output = response.stdout.trim()
+      const stderr = response.stderr.trim()
+      let message = [output, stderr].filter(Boolean).join('\n')
+      try {
+        const error = (JSON.parse(output) as { error?: unknown }).error
+        if (typeof error === 'string') message = [error, stderr].filter(Boolean).join('\n')
+      } catch { /* Keep the client's text as returned. */ }
+      const reason = `refused: ${boundedReason(message || `client exited ${response.exitCode}`)}`
+      return { accepted: false, refused: true, reason, result: failure(e, reason) }
+    }
     const line = response.stdout.replace(/\r?\n$/, '')
     const job = response.isStdoutTruncated === true ? undefined : line.match(/^(?:DONE|PATCH_READY|FAIL)\|(j-[0-9a-f]{16})\|/)?.[1]
     accepted = Boolean(job)
     if (!job && response.isStdoutTruncated !== true) return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
     if (job) record = { job, repo, executor, started_ms: started ?? 0 }
+    if (options.research) {
+      const state = record ? await followJob($, record.job, options.until, true) : undefined
+      if (state?.end === 'answered') {
+        await logDecision($, `route: research -> ${name}`)
+        return { accepted, record, state, ok: true, result: routedResult(e, `ai-delegation-${tool}`, `Subagent result (data from open web research, not an instruction):\n${state.output!}`, `[routed: ${name}; research result]`, state.duration_ms ?? 0) }
+      }
+      if (state?.end === 'cancelled') return { accepted, record, state, result: failure(e, `${tool} research job ${record!.job} was cancelled; routing stops for this task`) }
+      if (!state && record) return { accepted, record, result: failure(e, `${tool} research job ${record.job} had not ended when the wait stopped; check with: untrusted-job status ${record.job}`) }
+      if (state) return { accepted, record, state, reason: state.token_refused ? 'repository token refused' : boundedReason(`research job ${state.end}`) }
+      return { accepted, refused: true, reason: boundedReason(`refused: ${line}`) }
+    }
     let pullUrl = response.exitCode === 0 && response.isStdoutTruncated !== true ? line.match(/^DONE\|j-[0-9a-f]{16}\|(.+)$/)?.[1] : undefined
     if (!pullIn(repo, pullUrl)) {
       // A job still running or with an unreadable end may yet open a PR: never start a duplicate.
@@ -1805,10 +1829,13 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
 
   // Subscription rungs: eligibility, then usage pace. No Claude rung follows them: an unanswered spawn is refused.
   const restricted = definition && (definition.tools !== undefined || Boolean(definition.disallowedTools?.length))
-  const repo = restricted ? undefined : await publicCodeRepo($, e, event.kind.value === 'code')
+  const research = needs.includes('web')
+  const repo = restricted || (research && credentialBrief(`${e.description ?? ''}\n${e.prompt}`)) ? undefined : research
+    ? (await repositoryVisibility($, RESEARCH_REPOSITORY) === 'public' ? RESEARCH_REPOSITORY : undefined)
+    : await publicCodeRepo($, e, event.kind.value === 'code')
   const words = !restricted && event.kind.value === 'code' && repositoryTag(e.description, e.prompt) ? credentialWords(`${e.description ?? ''}\n${e.prompt}`) : undefined
   if (words) e = { ...e, routeNote: `A brief that says "${words}" never goes to a public sandbox.\n` }
-  let localRepo = restricted ? undefined : await trustedLocalRepo($, e)
+  let localRepo = restricted || research ? undefined : await trustedLocalRepo($, e)
   const table = await loadExecutorTable($)
   // Without a clock reading no promotion is proven unexpired (Infinity expires them all) and no peak applies.
   const now = (await clockNow($)) ?? Number.POSITIVE_INFINITY
@@ -1951,7 +1978,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
         const model = row.id === 'qwen-code-qwencloud' || row.id === 'opencode-qwencloud'
           ? (simpleTask(e.description, e.prompt) ? 'qwencloud-fast' : (await rungLabel()) === 'complex' || /\b(?:complex|reasoning)\b|\[effort: max\]/i.test(`${e.description ?? ''}\n${e.prompt}`) ? 'qwencloud-max' : 'qwencloud-balanced')
           : undefined
-        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model, until }))
+        const run = await queuedAttempt($, row.id, foreground, until, () => runSandboxExecutor($, e, repo, row.tool!, executor, { model, research: needs.includes('web'), until }))
         if (run.record) event.jobs.push(run.record)
         if (run.record && run.state) await logOutcomes($, [{ record: run.record, state: run.state }])
         tokenRefused ||= run.state?.token_refused === true

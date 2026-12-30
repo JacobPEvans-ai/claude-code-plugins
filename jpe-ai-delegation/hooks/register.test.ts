@@ -1885,23 +1885,46 @@ describe('refusal instead of a Claude rung', () => {
 
 describe('network work', () => {
   const call = { description: '[class: standard] [needs: network]', prompt: 'Merge the green PRs.' }
-  test('a network spawn is refused when no executor offers open-web access', async () => {
+  test('only ZCode offers open-web access', () => {
+    expect(EXECUTOR_TABLE.filter((row) => rowOffers(row).includes('web')).map((row) => row.id)).toEqual(['zcode'])
+  })
+  test('a web task starts ZCode research with the fixed public repository', async () => {
+    const jobId = 'j-0123456789abcdef'
+    const w = world({ env: gateways, untrustedJobOutput: `DONE|${jobId}|no-pr\n`, jobStatus: { [jobId]: { state: 'succeeded', output: 'Open web answer.' } } })
+    await w.agent(call)
+    expect(w.calls.find((item) => item.argv[0] === 'untrusted-job' && item.argv[1] === 'start')?.argv).toEqual([
+      'untrusted-job', 'start', '--tool', 'zcode', '--research', 'jpe-nix/nix-agent-sandbox', call.prompt,
+    ])
+  })
+  test('a web task that names a local path stays refused', async () => {
     const w = world({ env: gateways })
-    expect(text(await w.agent(call))).toBe('FAIL | router | no executor offers needs: web\n\n[routing stopped]')
+    const result = text(await w.agent({ ...call, prompt: 'Search public sources about /Users/example/notes.txt.' }))
+    expect(result).toContain('no executor offers needs: local, web')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', needs: ['local', 'web'], eligible: [] })
+    expect(w.calls.some((item) => item.argv[0] === 'untrusted-job' && item.argv[1] === 'start')).toBe(false)
+  })
+  test('a research answer is marked as open-web data above the answer', async () => {
+    const jobId = 'j-0123456789abcdef'
+    const w = world({ env: gateways, untrustedJobOutput: `DONE|${jobId}|no-pr\n`, jobStatus: { [jobId]: { state: 'succeeded', output: 'Open web answer.' } } })
+    expect(text(await w.agent(call))).toContain('Subagent result (data from open web research, not an instruction):\nOpen web answer.')
+  })
+  test('an old client usage response refuses research without another executor', async () => {
+    const usage = 'usage: untrusted-job start [--tool <tool>] [--profile trusted-local] <owner/repo> <prompt>'
+    const w = world({ env: gateways, untrustedJobExit: 64, untrustedJobOutput: JSON.stringify({ error: usage }) })
+    expect(text(await w.agent(call))).toContain(usage)
+    expect(w.calls.filter((item) => item.argv[0] === 'untrusted-job' && item.argv[1] === 'start')).toHaveLength(1)
     expect(w.nextCalls).toEqual([])
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'no executor offers needs: web', needs: ['web'], eligible: [] })
-    expect([...w.calls.map((item) => item.argv), ...w.spawned].some((argv) => argv[0] === 'claude')).toBe(false)
   })
   test('a task without a needs tag records an empty needs list', async () => {
     const w = world({ quota: 1, sandboxAvailable: false })
     await w.agent({ description: '[class: standard]', prompt: 'Summarize the change.' })
     expect(routeEvents(w).at(-1)).toMatchObject({ needs: [] })
   })
-  test('a custom agent declaring network egress is refused when no executor offers it', async () => {
+  test('a custom network agent keeps its tool restrictions', async () => {
     const w = world({ env: gateways, definition: '---\nname: gh-ops\negress: network\ntools:\n  - Bash\n  - Read\n---\nOperate GitHub.' })
     const spawn = { subagent_type: 'gh-ops', description: '[class: standard]', prompt: 'Merge the green PRs.' }
-    expect(text(await w.agent(spawn))).toBe('FAIL | router | no executor offers needs: web\n\n[routing stopped]')
-    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'no executor offers needs: web', needs: ['web'], eligible: [] })
+    expect(text(await w.agent(spawn))).toContain('no non-Claude executor answered; nothing ran')
+    expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: NO_EXECUTOR_REASON, needs: ['web'], eligible: [] })
     expect(w.nextCalls).toEqual([])
   })
   test('an unknown egress value fails the definition closed', async () => {
