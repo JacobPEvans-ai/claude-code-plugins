@@ -95,6 +95,7 @@ const JOB_LOG_BYTES = 131_072
 const LOG_TIMEOUT_MS = 5_000
 const REPOSITORY_VISIBILITY_TTL_MS = 3_600_000
 let routeTelemetryFailureLogged = false
+let accountNoticeLogged = false
 
 // A quota read: the instant-query result, or why there is none.
 type QuotaFetch = { result?: unknown[]; failure?: 'quota_unconfigured' | 'quota_unreachable' }
@@ -1623,11 +1624,29 @@ const exportTelemetry = ($: Engine, line: string, ts_ms: number | null, hook_ver
     }],
   }))
 
-// Percentages and reset times only: no login or account detail is read or sent.
-async function exportUsage($: Engine, windows: readonly UsageWindow[]): Promise<void> {
+// Percentages, reset times and, for Claude, the account id go to the session's own collector: no login, name or address.
+async function exportUsage($: Engine, windows: readonly UsageWindow[], account?: string): Promise<void> {
   const now = await clockNow($)
   if (now === null || !windows.length) return
-  await postTelemetry($, 'metrics', () => ({ resourceMetrics: [{ resource: TELEMETRY_RESOURCE, scopeMetrics: [{ scope: { name: 'jpe-ai-delegation' }, metrics: usageMetrics(windows, now) }] }] }))
+  await postTelemetry($, 'metrics', () => ({ resourceMetrics: [{ resource: TELEMETRY_RESOURCE, scopeMetrics: [{ scope: { name: 'jpe-ai-delegation' }, metrics: usageMetrics(windows, now, account) }] }] }))
+}
+
+// Several accounts can report to one collector, so Claude's windows carry the id from the session's own settings file.
+async function exportClaudeUsage($: Engine, windows: readonly UsageWindow[]): Promise<void> {
+  if (!(await collectorEndpoint($))) return
+  let account: string | undefined
+  try {
+    const directory = (await $.env.get('CLAUDE_CONFIG_DIR')) || (await $.env.get('HOME'))
+    const id = JSON.parse((await $.fs.read(`${directory}/.claude.json`)) as string).oauthAccount.accountUuid
+    if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) account = id
+  } catch {
+    // Without a readable id the usage goes out without the label.
+  }
+  if (!account && !accountNoticeLogged) {
+    accountNoticeLogged = true
+    $.ui.log('ai-delegation: no Claude account id found, usage is sent without it')
+  }
+  await exportUsage($, windows, account)
 }
 
 // `agy usage` takes seconds, so calls that come close together share one read.
@@ -2102,6 +2121,7 @@ export const register: Register = (on) => {
   foregroundRows = newRowQueue()
   interactive = false
   routeTelemetryFailureLogged = false
+  accountNoticeLogged = false
 
   // Start the first quota read without delaying the session.
   on('session.start', async ($, e, next) => {
@@ -2113,7 +2133,7 @@ export const register: Register = (on) => {
 
   on('session.measure', ($, e, next) => {
     void readAgyUsage($)
-    if (e.changed.includes('rateLimits')) void exportUsage($, claudeUsage(e.rateLimits))
+    if (e.changed.includes('rateLimits')) void exportClaudeUsage($, claudeUsage(e.rateLimits)).catch(() => {})
     return next(e)
   }).catch(($, e, next) => next(e))
 
