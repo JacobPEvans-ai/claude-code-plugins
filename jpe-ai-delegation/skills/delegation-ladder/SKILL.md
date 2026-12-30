@@ -19,7 +19,8 @@ eligible executors and falls through on failure. A tag wins over what the hook r
   The worker clones the repository, so push a local branch first.
 - `[task: code] [repo: owner/repository]`: Coding in a public repository that the brief does not name by path. Codex
   publishes the task itself when it has a launcher, the repository is verified public, every `[repo: ...]` tag names the
-  same one, and the brief has no `[needs: ...]` tag, local path or isolation.
+  same one, and the brief has no `[needs: ...]` tag, local path or isolation. This tag promotes a classifier's `plan`
+  to `standard`; explicit advisory classes and a brief without this tag keep their class.
 - `[class: text]`: Text work with all input in the prompt; the model has no tools.
 - `[class: simple]`: Small coding with a clear check; trusted local models go first.
 - `[class: plan]`, `[class: deep]`: Design or architecture review in a read-only sandbox.

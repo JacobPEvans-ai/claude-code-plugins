@@ -1,4 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { hasCodeTaskTag } from './lib/policy'
 import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
 import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, publishesByRepository, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
@@ -1831,7 +1832,8 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   event.quota_source = quota.sources
   // One label classification per spawn, asked by whichever executor runs first.
   let labelPromise: Promise<Label> | undefined
-  const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e))
+  const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e).then((label) =>
+    label === 'plan' && e.subagent_type !== 'Plan' && hasCodeTaskTag(e.description, e.prompt) && !explicitLabel(e.description, e.prompt) ? 'standard' : label))
   const ranked = rankRows(rows, scores, now)
   // Simple work goes to our own model before any subscription.
   const own = new Set(rows.filter(isOwnModel).map((r) => r.id))
