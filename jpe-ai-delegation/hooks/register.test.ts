@@ -2433,13 +2433,14 @@ describe('routing batch', () => {
       'credential abc123def456', 'Rotate the database password.', 'Mint a write token for the repository.',
       'Read the API key from the store.', 'Copy the private key to the host.', 'the client secret of the app',
       'Paste the credentials into the form.', 'the unseal keys', 'the access token of the bot',
+      'Read the API\nkey from the store.', 'Rotate the passphrase before the release.',
     ]) expect(credentialBrief(t)).toBe(true)
     for (const t of [
       'router', 'routing', 'memory', 'clusters', 'keyboard', 'monkey', 'Sort the YAML keys.',
       'the cache key of the job', 'the key ansible-galaxy-v2-linux', 'output tokens per call',
       'tokens: compacted_under_10m above', 'api_key: none', 'Never print secrets.', 'roles/seed-keys.yml',
       'edit .token-limits.yaml', 'the detect-private-key hook', 'the key that names the group',
-      'authentication page layout',
+      'authentication page layout', `key${' '.repeat(200_000)}`,
     ]) expect(credentialBrief(t)).toBe(false)
     expect(mandatoryLabel('router work')).toBe('bulk-complex')
   })
