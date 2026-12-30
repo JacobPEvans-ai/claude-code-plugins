@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.119.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.118.1...v6.119.0) (2026-12-30)
+
+
+### Features
+
+* **jpe-ai-delegation:** place web research in the sandbox ([#1191](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1191)) ([2a98150](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/2a981502d11fc26b626086f8c66e9999a0b8155d))
+
 ## [6.118.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.118.0...v6.118.1) (2026-12-30)
 
 
