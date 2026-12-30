@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
+import { credentialWords } from './lib/policy'
 import { CODEX_SHIP_ENV_SCRUB, repositoryTag } from './lib/policy'
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
@@ -2443,6 +2444,24 @@ describe('routing batch', () => {
       'authentication page layout', `key${' '.repeat(200_000)}`,
     ]) expect(credentialBrief(t)).toBe(false)
     expect(mandatoryLabel('router work')).toBe('bulk-complex')
+  })
+  test('credentialWords names only the words that matched', () => {
+    for (const [brief, words] of [
+      ['Read the API key from the store.', 'API key'],
+      ['Rotate the database password.', 'Rotate ... password'],
+      ['Log in with the password Tr0ub4dor.', 'password'],
+    ] as const) {
+      const result = credentialWords(brief)
+      expect(result).toBe(words)
+      expect(result).not.toContain('Tr0ub4dor')
+    }
+  })
+  test('a filtered public code brief names its credential in the answer only', async () => {
+    const filtered = world({ quota: 1, env: gateways })
+    expect(text(await filtered.agent({ ...coding, prompt: 'Implement the API key change.' }))).toContain('; public sandboxes left out because the brief says "API key"')
+    expect(filtered.writes.join('\n')).not.toContain('API key')
+    const ordinary = world({ quota: 1, env: gateways })
+    expect(text(await ordinary.agent({ ...coding, prompt: 'Sort the YAML keys.' }))).not.toContain('public sandboxes left out')
   })
   test('6: with the prepaid plans unavailable, public-repo code takes our own model', async () => {
     const w = world({ quota: 1, env: { ...gateways, AGENT_ROUTE_SANDBOX_TOOLS: 'opencode' } })
