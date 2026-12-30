@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.60.0...jpe-ai-delegation-v1.61.0) (2026-12-30)
+
+
+### Features
+
+* **jpe-ai-delegation:** label Claude usage with its account id ([#1195](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1195)) ([b3f0f08](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b3f0f085732cbea30fc4d5053a0ed50a022312a1))
+
 ## [1.60.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.59.1...jpe-ai-delegation-v1.60.0) (2026-12-30)
 
 
