@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, credentialWords, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, networkTask, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
+import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, credentialWords, holdsListedName, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, networkTask, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
 import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, publishesByRepository, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -1523,6 +1523,7 @@ type RouteEvent = {
   quota_unknown: Record<string, QuotaReason>; quota_source: Record<string, string>
   retry_after_ms?: number
   error?: string
+  listed_name?: boolean
 }
 
 // One line naming every executor that was tried before the one that answered, each with its failure reason.
@@ -1770,6 +1771,13 @@ function startBackground($: Engine, call: AgentCall): unknown {
   return routedResult(call, `ai-delegation-${job}`, `Started background job ${job}. Its result arrives later as a message from jpe-ai-delegation.`, `[routed: background ${job}]`, 0)
 }
 
+// Whether the text holds a name of the workstation's private list, or undefined when the list cannot be read.
+async function listedName($: Engine, text: string): Promise<boolean | undefined> {
+  try {
+    return holdsListedName(text, (await $.fs.read(`${await $.env.get('HOME')}/.config/gh-guard/identifiers.txt`)) as string)
+  } catch { return undefined }
+}
+
 // One routed spawn. `foreground` is true for a call the session is waiting on: its attempts queue per executor row,
 // first in first out. The detached background path re-enters without the flag and runs unqueued, as before.
 async function route($: Engine, e: AgentCall, foreground = false): Promise<unknown> {
@@ -1835,6 +1843,11 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
     ? (await repositoryVisibility($, RESEARCH_REPOSITORY) === 'public' ? RESEARCH_REPOSITORY : undefined)
     : await publicCodeRepo($, e, event.kind.value === 'code')
   const words = !restricted && (research || (event.kind.value === 'code' && repositoryTag(e.description, e.prompt))) ? credentialWords(`${e.description ?? ''}\n${e.prompt}`) : undefined
+  // Research reads the open web, so a brief that holds a name of the private list, or a list that cannot be read, stops
+  // it. For a coding brief that may go to a public sandbox the route line only records the answer.
+  const listed = research || (repo && event.kind.value === 'code') ? await listedName($, `${e.description ?? ''}\n${e.prompt}`) : undefined
+  if (research && listed !== false) return stopRoute($, e, event, listed ? 'a web research brief takes public text only, and this one holds a name from the private name list' : 'the private name list could not be read, so no web research starts')
+  if (listed !== undefined) event.listed_name = listed
   if (words) e = { ...e, routeNote: `A brief that says "${words}" never goes to a public sandbox.\n` }
   let localRepo = restricted || research ? undefined : await trustedLocalRepo($, e)
   const table = await loadExecutorTable($)

@@ -101,6 +101,17 @@ const CREDENTIAL_TERMS = new RegExp([
   String.raw`(?<![\w-])(?<passwordWord>(?:passwords?|passphrases?))(?:\s+(?:is|was|value))?(?:\s*[:=])?\s+["'\x60]?(?=[^\s"'\x60]*\d)(?=[^\s"'\x60]*[A-Za-z])[\w+/.~!@#$%^&*-]{6,}`,
   String.raw`(?<![\w-])(?<credentialWord>(?:secrets?|tokens?|keys?|credentials?))(?:\s+(?:is|was|value))?(?:\s*[:=])?\s+["'\x60]?(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9+/.~]{8,}(?![\w-])`,
 ].join('|'), 'i')
+// Whether the text holds a whole word or phrase of a private name list: one name per line, `#` starts a comment, `cs:`
+// marks a case-sensitive name, and `_` separates words on both sides. A list without a name throws.
+export function holdsListedName(text: string, list: string): boolean {
+  const names = list.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+  if (!names.length) throw new Error('the name list is empty')
+  const plain = text.replace(/_/g, ' ')
+  return names.some((name) => {
+    const term = name.replace(/^cs:/, '').replace(/_/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?<!\\w)${term}(?!\\w)`, name.startsWith('cs:') ? '' : 'i').test(plain)
+  })
+}
 export const credentialBrief = (text: string): boolean => CREDENTIAL_TERMS.test(text)
 export const credentialWords = (text: string): string | undefined => {
   const groups = CREDENTIAL_TERMS.exec(text)?.groups
