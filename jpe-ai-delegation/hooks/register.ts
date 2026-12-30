@@ -1834,7 +1834,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   const repo = restricted || (research && credentialBrief(`${e.description ?? ''}\n${e.prompt}`)) ? undefined : research
     ? (await repositoryVisibility($, RESEARCH_REPOSITORY) === 'public' ? RESEARCH_REPOSITORY : undefined)
     : await publicCodeRepo($, e, event.kind.value === 'code')
-  const words = !restricted && event.kind.value === 'code' && repositoryTag(e.description, e.prompt) ? credentialWords(`${e.description ?? ''}\n${e.prompt}`) : undefined
+  const words = !restricted && (research || (event.kind.value === 'code' && repositoryTag(e.description, e.prompt))) ? credentialWords(`${e.description ?? ''}\n${e.prompt}`) : undefined
   if (words) e = { ...e, routeNote: `A brief that says "${words}" never goes to a public sandbox.\n` }
   let localRepo = restricted || research ? undefined : await trustedLocalRepo($, e)
   const table = await loadExecutorTable($)

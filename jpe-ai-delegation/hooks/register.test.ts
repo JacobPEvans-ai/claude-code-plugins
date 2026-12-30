@@ -1903,6 +1903,11 @@ describe('network work', () => {
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', needs: ['local', 'web'], eligible: [] })
     expect(w.calls.some((item) => item.argv[0] === 'untrusted-job' && item.argv[1] === 'start')).toBe(false)
   })
+  test('a web task about a credential is refused with the word that stopped it', async () => {
+    const w = world({ env: gateways })
+    expect(text(await w.agent({ ...call, prompt: 'Rotate the API key.' }))).toContain('never goes to a public sandbox')
+    expect(w.calls.some((item) => item.argv[0] === 'untrusted-job' && item.argv[1] === 'start')).toBe(false)
+  })
   test('a research answer is marked as open-web data above the answer', async () => {
     const jobId = 'j-0123456789abcdef'
     const w = world({ env: gateways, untrustedJobOutput: `DONE|${jobId}|no-pr\n`, jobStatus: { [jobId]: { state: 'succeeded', output: 'Open web answer.' } } })
