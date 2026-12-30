@@ -116,8 +116,9 @@ export const forbiddenModel = (model: string | undefined): boolean => new RegExp
 // non-alphanumeric are removed. Over-blocking an odd router name is the safe direction; agent type names keep forbiddenModel.
 export const forbiddenRowModel = (model: string | undefined): boolean => new RegExp(`${CLAUDE_MODEL_PATTERN}|claude`).test((model ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
 // A key assignment whose value cannot carry a credential: a workflow permission level, an environment variable
-// reference, or a placeholder.
-const SENSITIVE_ASSIGNMENT = /\b(?:password|passwd|token|api[_-]?key|secret[_-]?key)["']?\s*[:=]\s*(\S+)/gi
+// reference, or a placeholder. A bare name in Markdown code marks, such as `token:`, is no assignment unless a word with
+// a letter and a digit follows the closing mark.
+const SENSITIVE_ASSIGNMENT = /\b(?:password|passwd|token|api[_-]?key|secret[_-]?key)["']?\s*[:=](?!`(?=[\s,.;)]|$)(?![\s,.;)]*(?=\S*\d)(?=\S*[a-z])\S{6}))\s*(\S+)/gi
 const assignmentReference = (raw: string): boolean => {
   const value = raw.replace(/^[`"']+|[`"',.;)]+$/g, '')
   return /^(?:read|write|none)$/.test(value) || /^\$(?:[A-Za-z_]\w*|\{[^}]+\})$/.test(value) || /^<[^>]+>$/.test(value)

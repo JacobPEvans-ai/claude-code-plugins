@@ -1356,6 +1356,7 @@ describe('model and payload guards', () => {
       'api_key: $TOKEN_ENV',
       'secret-key: ${SECRET_REFERENCE}',
       'password: <configured-role>',
+      'Invent samples with `password:` and `API_KEY=`, one per line.',
     ]) expect(safePayload(payload)).toBe(true)
     // Built at runtime so the secret scanner does not read a credential-shaped literal.
     const mixed = ['abc', 'defghijklmnop', 'QRSTUVWX', '123456'].join('')
@@ -1367,6 +1368,10 @@ describe('model and payload guards', () => {
       'token: service-writer-role',
       'password: correcthorse',
       'token=writer',
+      'token: `writer`',
+      'token:`writer`',
+      `\`token:\` ${mixed}`,
+      `\`token=\`, ${mixed}`,
     ]) expect(safePayload(payload)).toBe(false)
   })
   test('permission levels and environment references pass the payload scan; their token words keep sandbox rows eligible', async () => {
