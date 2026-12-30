@@ -769,9 +769,10 @@ export function metricsResult(body: unknown): unknown[] | undefined {
 const quotaLabel = (v: unknown): boolean => typeof v === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(v) && safePayload(v)
 // Instant-query result list to quota rows, grouped by `executor` and `window`. A window counts only with all three series,
 // each a finite number, and with its oldest sample no more than 15 minutes old. Unknown keys are `executor` (no series)
-// or `executor/window` (incomplete or stale); `sources` names the source of each window used.
+// or `executor/window` (incomplete or stale); `sources` names the source of each window used. The three series come from
+// one account: the one with the newest complete reading.
 export function quotaFromMetrics(result: readonly unknown[], ids: readonly string[], nowSeconds: number): QuotaRead {
-  const groups = new Map<string, Map<string, Partial<Record<keyof QuotaWindow, Sample>>>>()
+  const groups = new Map<string, Map<string, Map<unknown, Partial<Record<keyof QuotaWindow, Sample>>>>>()
   for (const raw of result) {
     const { metric, value } = (raw ?? {}) as { metric?: Record<string, unknown>; value?: unknown }
     const field = QUOTA_FIELDS[String(metric?.__name__)]
@@ -780,8 +781,10 @@ export function quotaFromMetrics(result: readonly unknown[], ids: readonly strin
     if (!field || typeof metric?.executor !== 'string' || !quotaLabel(metric.window) || typeof at !== 'number' || !Number.isFinite(number)) continue
     const windows = groups.get(metric.executor) ?? new Map()
     groups.set(metric.executor, windows)
-    const window = windows.get(metric.window) ?? {}
-    windows.set(metric.window, window)
+    const accounts = windows.get(metric.window) ?? new Map()
+    windows.set(metric.window, accounts)
+    const window = accounts.get(metric.user_account_uuid) ?? {}
+    accounts.set(metric.user_account_uuid, window)
     // Two sources for one series: the newer sample wins.
     if (!window[field] || window[field]!.at < at) window[field] = { value: number, at, source: quotaLabel(metric.source) ? metric.source as string : 'unrecognized' }
   }
@@ -790,10 +793,11 @@ export function quotaFromMetrics(result: readonly unknown[], ids: readonly strin
     const windows = groups.get(id)
     if (!windows) { read.unknown[id] = 'quota_missing'; continue }
     const row: QuotaRow = { id, status: 'ok', as_of: 0, windows: [] }
-    for (const [name, w] of windows) {
-      const { used_percent: used, window_seconds: duration, reset_at: reset } = w
-      if (!used || !duration || !reset) { read.unknown[`${id}/${name}`] = 'quota_missing'; continue }
-      const at = Math.min(used.at, duration.at, reset.at)
+    for (const [name, accounts] of windows) {
+      const [newest] = [...accounts.values()].flatMap(({ used_percent: used, window_seconds: duration, reset_at: reset }) =>
+        used && duration && reset ? [{ used, duration, reset, at: Math.min(used.at, duration.at, reset.at) }] : []).sort((a, b) => b.at - a.at)
+      if (!newest) { read.unknown[`${id}/${name}`] = 'quota_missing'; continue }
+      const { used, duration, reset, at } = newest
       if (nowSeconds - at > QUOTA_STALE_SECONDS) { read.unknown[`${id}/${name}`] = 'quota_stale'; continue }
       row.windows.push({ used_percent: used.value, window_seconds: duration.value, reset_at: reset.value })
       row.as_of = Math.max(row.as_of, at)
@@ -904,14 +908,17 @@ export const agyDay = (kept: AgyDay | undefined, used: number, ms: number): AgyD
   ({ day: utcDay(ms), from: kept?.day === utcDay(ms) ? Math.min(kept.from, used) : used, used })
 
 // The OTLP gauges for a set of windows, under the names the quota query reads.
-export function usageMetrics(windows: readonly UsageWindow[], ms: number): unknown[] {
+export function usageMetrics(windows: readonly UsageWindow[], ms: number, account?: string): unknown[] {
   const gauge = (name: string, value: (w: UsageWindow) => number) => ({
     name,
     gauge: {
       dataPoints: windows.flatMap((w) => Number.isFinite(value(w)) ? [{
         timeUnixNano: (BigInt(ms) * 1_000_000n).toString(),
         asDouble: value(w),
-        attributes: [{ key: 'executor', value: { stringValue: w.executor } }, { key: 'window', value: { stringValue: w.window } }],
+        attributes: [
+          { key: 'executor', value: { stringValue: w.executor } }, { key: 'window', value: { stringValue: w.window } },
+          ...(account ? [{ key: 'user_account_uuid', value: { stringValue: account } }] : []),
+        ],
       }] : []),
     },
   })

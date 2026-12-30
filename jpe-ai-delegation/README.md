@@ -47,8 +47,9 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
   configured. A collector failure never changes the routed result
 - **Subscription usage** - The same collector receives `agent_quota_used_percent`, `agent_quota_window_seconds` and
   `agent_quota_reset_timestamp_seconds` for the Claude and agy windows. Claude's come from the session, agy's from
-  `agy usage` on session start and measurements, at most once every ten minutes. Only percentages and times are sent,
-  never a login
+  `agy usage` on session start and measurements, at most once every ten minutes. Only percentages and times are sent
+  and, for Claude, the account id from its settings file as the label `user_account_uuid`, never a login, name or
+  address
 
 ## Installation
 

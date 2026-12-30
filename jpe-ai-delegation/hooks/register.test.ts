@@ -178,6 +178,7 @@ function world(w: World = {}) {
         fsReads.push(path)
         if (path === w.readThrows) throw new Error('EISDIR: illegal operation on a directory')
         if (path === w.readHangs) return new Promise<never>(() => {})
+        if (path.endsWith('/.claude.json') && w.files?.[path] === undefined) throw new Error('file not found')
         return path === '/token' ? 'test-token' : outputFiles.get(path) ?? w.files?.[path] ?? w.definition ?? ''
       },
     },
@@ -2625,6 +2626,24 @@ describe('quota from the metrics store', () => {
     ['request throws', { quotaThrows: true }],
   ]
 
+  test('adapter: interleaved account samples use the newest complete fresh group', () => {
+    const sample = (account: string, field: string, value: number, at: number, source: string) => ({
+      metric: { __name__: `agent_quota_${field}`, executor: 'claude', window: 'weekly', source, user_account_uuid: account },
+      value: [at, String(value)],
+    })
+    const result = [
+      sample('11111111-1111-4111-8111-111111111111', 'used_percent', 11, 990, 'provider'),
+      sample('22222222-2222-4222-8222-222222222222', 'used_percent', 22, 980, 'estimate'),
+      sample('11111111-1111-4111-8111-111111111111', 'window_seconds', 111, 960, 'provider'),
+      sample('22222222-2222-4222-8222-222222222222', 'window_seconds', 222, 980, 'estimate'),
+      sample('11111111-1111-4111-8111-111111111111', 'reset_timestamp_seconds', 1111, 960, 'provider'),
+      sample('22222222-2222-4222-8222-222222222222', 'reset_timestamp_seconds', 2222, 980, 'estimate'),
+    ]
+    const read = quotaFromMetrics(result, ['claude'], 1_000)
+    expect(read.rows).toEqual([{ id: 'claude', status: 'ok', as_of: 980, windows: [{ used_percent: 22, window_seconds: 222, reset_at: 2222 }] }])
+    expect(read.unknown).toEqual({})
+    expect(read.sources).toEqual({ 'claude/weekly': 'estimate' })
+  })
   test('adapter: all three series fresh group into rows by executor and window', () => {
     const read = quotaFromMetrics(recorded().data.result, ids, RECORDED_NOW_MS / 1000)
     expect(read.unknown).toEqual({})
@@ -4150,6 +4169,60 @@ describe('subscription usage', () => {
     .flatMap((metric) => metric.gauge.dataPoints.map((p) => [metric.name.replace('agent_quota_', ''), ...p.attributes.map((a) => a.value.stringValue), p.asDouble].join(' ')))
   const start = { cwd: '/workspace', isInteractive: true }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const accountIds = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+
+  for (const [source, settingsPath, configDir] of [
+    ['HOME', '/home/test/.claude.json', undefined],
+    ['CLAUDE_CONFIG_DIR', '/claude-config/.claude.json', '/claude-config'],
+  ] as const) {
+    test(`Claude gauges use the account id from ${source} settings and agy gauges stay unlabeled`, async () => {
+      const files = { [settingsPath]: JSON.stringify({ oauthAccount: { accountUuid: accountIds[0] } }) }
+      const w = world({ env: { ...env, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) }, files })
+      const rateLimits = [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-26T00:00:00Z' }]
+      await w.invoke('session.measure', { changed: ['rateLimits'], rateLimits })
+      await settle()
+      files[settingsPath] = JSON.stringify({ oauthAccount: { accountUuid: accountIds[1] } })
+      await w.invoke('session.measure', { changed: ['rateLimits'], rateLimits })
+      await settle()
+      expect(points(w).filter((point) => point.split(' ')[1] === 'claude')).toEqual([
+        `used_percent claude five_hour ${accountIds[0]} 23.5`,
+        `window_seconds claude five_hour ${accountIds[0]} 18000`,
+        `reset_timestamp_seconds claude five_hour ${accountIds[0]} 1798243200`,
+        `used_percent claude five_hour ${accountIds[1]} 23.5`,
+        `window_seconds claude five_hour ${accountIds[1]} 18000`,
+        `reset_timestamp_seconds claude five_hour ${accountIds[1]} 1798243200`,
+      ])
+      const agy = points(w).filter((point) => point.split(' ')[1] === 'agy')
+      expect(agy.length).toBeGreaterThan(0)
+      expect(agy.join(' ')).not.toMatch(/[0-9a-f]{8}-/)
+    })
+  }
+
+  for (const [reason, settings] of [
+    ['no file', undefined],
+    ['bad JSON', '{'],
+    ['wrong id form', JSON.stringify({ oauthAccount: { accountUuid: '11111111-1111-4111-8111-11111111111x' } })],
+  ] as const) {
+    test(`${reason}: Claude gauges omit the account label and log the fallback once`, async () => {
+      const files = settings === undefined ? {} : { '/home/test/.claude.json': settings }
+      const w = world({ env, files })
+      const rateLimits = [{ kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-26T00:00:00Z' }]
+      for (let index = 0; index < 2; index++) {
+        await w.invoke('session.measure', { changed: ['rateLimits'], rateLimits })
+        await settle()
+      }
+      expect(points(w).filter((point) => point.split(' ')[1] === 'claude')).toEqual([
+        'used_percent claude five_hour 23.5',
+        'window_seconds claude five_hour 18000',
+        'reset_timestamp_seconds claude five_hour 1798243200',
+        'used_percent claude five_hour 23.5',
+        'window_seconds claude five_hour 18000',
+        'reset_timestamp_seconds claude five_hour 1798243200',
+      ])
+      expect(w.logs.filter((line) => line === 'ai-delegation: no Claude account id found, usage is sent without it')).toHaveLength(1)
+      expect(w.logs.join('\n')).not.toContain('11111111-1111-4111-8111-11111111111x')
+    })
+  }
 
   test('a moved rate limit posts Claude windows, and a context measurement posts no Claude windows', async () => {
     const w = world({ env })
