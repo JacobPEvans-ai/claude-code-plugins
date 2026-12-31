@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.62.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.62.0...jpe-ai-delegation-v1.62.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **jpe-ai-delegation:** send one bulk request and never wait for a clerk ([#1202](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1202)) ([d936ad9](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/d936ad9bdec060f6f254628c2f919ef208583c96))
+
 ## [1.62.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.61.0...jpe-ai-delegation-v1.62.0) (2026-12-31)
 
 
