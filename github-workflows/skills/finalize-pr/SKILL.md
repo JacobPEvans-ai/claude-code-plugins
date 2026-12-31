@@ -92,7 +92,7 @@ via Task agents; dispatch via `/agentops:orchestrate`.
   [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
   Afterwards validate locally.
 - **Merge state and conflicts**: if `mergeStateStatus` is `BEHIND`, follow the
-  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
+  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md)
   to sync the PR branch before continuing; for a `promote/<version>` → `main`
   promotion PR use `/promote-release`. Git conflicts (`mergeable`): sync the
   same way, resolve locally, report any that remain, and validate. Full

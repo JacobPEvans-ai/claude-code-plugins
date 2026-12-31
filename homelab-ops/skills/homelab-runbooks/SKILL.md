@@ -15,8 +15,8 @@ variable name** (e.g. `IDRAC_USERNAME`, `<NODE>_BMC_HOSTNAME`), never a
 literal value. When writing runbooks, commits, or PRs in a public repo:
 reference the variable name that holds a secret, not the secret itself, and
 never a real hostname/IP/node name either — use `<node>` / `proxmox-N` /
-`<domain>` placeholders. For hosts with working DNS, use the **FQDN** instead
-of a hardcoded IP; addresses can change when a guest moves.
+`<domain>` placeholders. Always address a host by its **FQDN**, never a
+hardcoded IP: an address goes stale the moment a guest moves.
 
 ## Runbook 1: Power-managed DR node wake (Dell PowerEdge / iDRAC)
 

@@ -120,7 +120,7 @@ cp bin/undionly.kpxe /srv/tftp/undionly.kpxe
 
 ### 5. Trigger the install
 
-Set `IPMITOOL_PASSWORD` from the secret store before running these commands;
+Set `BMC_USER` and `IPMITOOL_PASSWORD` from the secret store before running these commands;
 `-E` reads it without putting the password in the command line.
 
 ```bash

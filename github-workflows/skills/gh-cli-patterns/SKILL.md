@@ -37,7 +37,7 @@ gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name'
 | `<DEFAULT_BRANCH>` | Model | Effect on skills in this plugin |
 |---|---|---|
 | `main` | Trunk | `main` is the default branch and production; `/merge-pr` uses its normal default (merge commit) or `--squash`/`-s`. |
-| `develop` | [git-flow](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md) | Feature PRs target the default integration branch `develop` (`/merge-pr` defaults to a merge commit or accepts `--squash`). Production `main` accepts **merge commits only**, no direct pushes. Release-please opens the release PR on `develop` and tags its commit after the `promote/<version>` promotion to `main`. |
+| `develop` | [git-flow](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md) | Feature PRs target the default integration branch `develop` (`/merge-pr` defaults to a merge commit or accepts `--squash`). Production `main` accepts **merge commits only**, no direct pushes. Release-please opens the release PR on `develop` and tags its commit after the `promote/<version>` promotion to `main`. |
 
 **Never infer the model from the current local branch name** — read
 `defaultBranchRef` (or `origin/HEAD`) fresh; it differs per repo and invocation.
