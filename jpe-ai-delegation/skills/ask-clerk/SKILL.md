@@ -21,7 +21,11 @@ loaded alone.
   answers you.
 - Never retry a `refused` request with other wording, and never reach the app
   another way after `unavailable`. Report it.
-- Never bundle several searches or changes into one request.
+- Never bundle different searches or changes into one request. The same change
+  on several YouTrack issues is one request with their keys, at most 25. The
+  Vikunja and Zammad clerks change one record per request.
+- Never wait for a clerk while other work is open. Send, go on, and read the
+  answer later. Answer the operator first.
 
 ## How to call it
 
@@ -50,12 +54,14 @@ When the session has an MCP server named `<app>-clerk` (currently
 keep the `ask-agent` path above.
 
 Send one request in plain words per `a2a_send_message` call, in `text`. Omit
-`context_id` on the first call in a session. Reuse its returned `context_id`
-for every later call in that session; never reuse one from another session.
+`context_id`, so that independent requests run side by side. Pass a returned
+`context_id` only for a follow-up to that request, after its answer.
 
 The reply text uses the same JSON envelope described under
-[Reading the answer](#reading-the-answer). If the task state is not
-`completed`, call `a2a_wait_for_task` with the returned task ID.
+[Reading the answer](#reading-the-answer). A send can return before the
+answer: send all requests first, then read each task with `a2a_get_task` and
+`refresh: true`. Never send a request again because its answer is missing; its
+task still runs.
 
 If the MCP server is missing or a call returns `401` or `403`, report it.
 Never access the app directly.
