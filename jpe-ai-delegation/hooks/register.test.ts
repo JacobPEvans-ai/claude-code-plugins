@@ -72,6 +72,7 @@ function world(w: World = {}) {
   const writes: string[] = []
   const storeMap = new Map<string, unknown>()
   let agyLeft = 79
+  let agyResets = '2026-12-26T22:44:13Z'
   const fetches: { url: string; body?: string }[] = []
   const quotaFetches: string[] = []
   const quotaHeaders: Record<string, string>[] = []
@@ -265,7 +266,7 @@ function world(w: World = {}) {
         if (argv[1] === 'qwen' || argv[1] === 'opencode' || (argv[1] !== undefined && w.localCliAvailable?.includes(argv[1]))) return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1] ?? '') ? 0 : 1 }
         return { ...RAN, exitCode: w.sandboxAvailable === false ? 1 : 0 }
       }
-      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: `Gemini Models\tWeekly Limit Remaining\t${agyLeft}%\t2026-12-26T22:44:13Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n` }
+      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: `Gemini Models\tWeekly Limit Remaining\t${agyLeft}%\t${agyResets}\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n` }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
         clockNow += w.agyElapsedMs ?? 0
         const stdout = [
@@ -416,7 +417,7 @@ function world(w: World = {}) {
       return handler.caught($, e, next)
     }
   }
-  return { setAgyLeft: (left: number) => { agyLeft = left }, agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
+  return { setAgyLeft: (left: number, resets = agyResets) => { agyLeft = left; agyResets = resets }, agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -4287,16 +4288,17 @@ describe('subscription usage', () => {
   })
 
   const change = { description: '[class: standard]', prompt: 'Change the parser.' }
-  for (const [name, left, task, model, now] of [
+  for (const [name, left, task, model, now, resets] of [
     ['quota left', 1, change, TEST_AGY_MODEL],
     ['quota used up', 0, change, AGY_SONNET_MODEL],
     ['quota used up, review', 0, { description: '[class: standard]', prompt: 'Review the parser.' }, undefined],
     ['quota unknown', NaN, change, undefined],
     ['quota used up, week over', 0, change, TEST_AGY_MODEL, Date.parse('2026-12-26T23:00:00Z')],
+    ['quota used up, no reset time', 0, change, TEST_AGY_MODEL, undefined, ''],
   ] as const) {
     test(`agy model with ${name}`, async () => {
       const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok', ...(now ? { now } : {}) })
-      w.setAgyLeft(left)
+      w.setAgyLeft(left, resets)
       const answer = text(await w.agent(task))
       const run = w.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')
       expect(run?.argv[run.argv.indexOf('--model') + 1]).toBe(model)
