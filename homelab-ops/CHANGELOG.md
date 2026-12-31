@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.3.0...homelab-ops-v1.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **skills:** correct wrong places and remove dated text ([#1203](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1203)) ([b274629](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b2746296d7388adc1c5753b3ab22d8fc293e1746))
+
 ## [1.3.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.2.1...homelab-ops-v1.3.0) (2026-12-23)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-workflows-v6.6.2...git-workflows-v6.6.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **skills:** correct wrong places and remove dated text ([#1203](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1203)) ([b274629](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b2746296d7388adc1c5753b3ab22d8fc293e1746))
+
 ## [6.6.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-workflows-v6.6.1...git-workflows-v6.6.2) (2026-12-24)
 
 

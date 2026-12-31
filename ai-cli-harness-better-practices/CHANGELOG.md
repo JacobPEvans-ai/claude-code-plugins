@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.0...ai-cli-harness-better-practices-v4.37.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **skills:** correct wrong places and remove dated text ([#1203](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1203)) ([b274629](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/b2746296d7388adc1c5753b3ab22d8fc293e1746))
+
 ## [4.37.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.36.0...ai-cli-harness-better-practices-v4.37.0) (2026-12-28)
 
 

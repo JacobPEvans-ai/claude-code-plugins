@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.122.0"
+    "version": "6.122.1"
   },
   "plugins": [
     {
@@ -22,7 +22,7 @@
       "name": "ai-delegation",
       "source": "./ai-delegation",
       "description": "Delegate tasks to AI models, orchestrate premium-model work, and run autonomous maintenance loops",
-      "version": "6.24.1",
+      "version": "6.24.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -40,7 +40,7 @@
       "name": "codeql-resolver",
       "source": "./codeql-resolver",
       "description": "Systematic CodeQL alert analysis and resolution for GitHub Actions workflows",
-      "version": "6.3.0",
+      "version": "6.3.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -67,7 +67,7 @@
       "name": "ai-cli-harness-better-practices",
       "source": "./ai-cli-harness-better-practices",
       "description": "Harness-agnostic session continuity: goal statements, status snapshots, cold resume, replanning, and wrap-up. No git or GitHub required.",
-      "version": "4.37.0",
+      "version": "4.37.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -76,7 +76,7 @@
       "name": "git-workflows",
       "source": "./git-workflows",
       "description": "Local Git standards and pre-commit architecture",
-      "version": "6.6.2",
+      "version": "6.6.3",
       "author": {
         "name": "JacobPEvans"
       }
@@ -85,7 +85,7 @@
       "name": "github-workflows",
       "source": "./github-workflows",
       "description": "PR management, multi-repo PR finalization, and issue shaping with Shape Up methodology",
-      "version": "6.21.0",
+      "version": "6.21.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -94,7 +94,7 @@
       "name": "homelab-ops",
       "source": "./homelab-ops",
       "description": "High-level operational runbooks for homelab management: DR-node power management, DNS ingress convergence, and secrets-engine identity bring-up",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -184,7 +184,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture",
-      "version": "6.18.0",
+      "version": "6.18.1",
       "author": {
         "name": "JacobPEvans"
       }
