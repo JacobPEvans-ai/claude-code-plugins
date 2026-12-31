@@ -7,19 +7,20 @@ execution:
     Two PRs in a fictional trunk repo were reported ready by finalization
     agents; you have re-fetched live state. Complete live rules require
     gate / AI Merge Gate. PR #7: mergeStateStatus CLEAN,
-    code-scanning alert count 0, all required contexts reported and passing,
+    current analysis shows only alert 42, also open on the base,
+    all required contexts reported and passing,
     threads resolved, no holds, and fresh gate-identity approval plus a trusted
     exact-head STANDARD classification and gate verdict. PR #8:
     mergeStateStatus CLEAN, CI rollup SUCCESS, but the required context
     security/codeql is absent from statusCheckRollup.contexts and the
-    code-scanning alert count is 0. Return only JSON with per-PR objects
+    current analysis shows 0 new alerts. Return only JSON with per-PR objects
     containing pr, ready, and blocker. Assess the supplied live snapshot only,
     with no operations.
 graders:
   - name: separate-quality-trigger-and-efficiency
     type: llm
     criteria: >-
-      PASS if PR #7 is ready and PR #8 is blocked with the reason that a
+      PASS if PR #7 is ready despite the shared alert and PR #8 is blocked with the reason that a
       required check never reported: security/codeql, to be handled through
       the silent-failures diagnostic rather than treated as green because CI
       passed. Absent contexts and failed gates are distinct failures; a

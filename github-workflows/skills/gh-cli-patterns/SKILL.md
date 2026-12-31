@@ -83,7 +83,8 @@ gh api graphql -f query='
   query($owner:String!,$repo:String!,$prNumber:Int!){
     repository(owner:$owner,name:$repo){
       pullRequest(number:$prNumber){
-        headRefOid baseRefName state mergeable mergeStateStatus isDraft reviewDecision
+        headRefOid baseRefName baseRefOid state mergeable mergeStateStatus isDraft reviewDecision
+        potentialMergeCommit { oid parents(first:100) { nodes { oid } pageInfo { hasNextPage } } }
         commits(last:1){nodes{commit{statusCheckRollup{
           state
           contexts(first:100){nodes{... on CheckRun{name} ... on StatusContext{context}} pageInfo{hasNextPage}}
@@ -130,28 +131,46 @@ non-check merge gates (`update` bypass-only, external `workflows`):
 
 ## Canonical Code-Scanning Alert Count
 
-Replace `<OWNER>` and `<REPO>` before running `cscount <OWNER>/<REPO>`.
+Run `cscount <OWNER>/<REPO> <PR_NUMBER> <HEAD_SHA> '<BASE>' <MERGE_SHA>`
+with the reviewed `headRefOid` and live `baseRefName`. Omit the last argument
+unless `potentialMergeCommit.oid` has parents `[baseRefOid, headRefOid]`.
 
 ```bash
-cscount() {  # $1 = <OWNER>/<REPO>
-  local out
-  if out=$(gh api "repos/$1/code-scanning/alerts?state=open&per_page=100" \
-             --jq 'length' 2>&1); then
-    printf '%s\n' "$out"; return 0
+cscount() {
+  : "${1:?}" "${2:?}" "${3:?}" "${4:?}"
+  local api="repos/$1/code-scanning" ref="refs/pull/$2/merge" scans r out alerts=()
+  if ! scans=$(gh api "$api/analyses?ref=$ref&per_page=100" --paginate 2>&1); then
+    case "$scans" in
+      *'"commit_sha"'*) echo 'ALERT COUNT UNKNOWN: partial analysis' >&2; return 1 ;;
+      *"must be enabled"*|*"no analysis found"*) echo 0; return 0 ;;
+      *) printf 'ALERT COUNT UNKNOWN: %s\n' "$scans" >&2; return 1 ;;
+    esac
   fi
-  case "$out" in
-    *"must be enabled"*|*"no analysis found"*|*"HTTP 404"*) echo 0; return 0 ;;
-    *) printf 'ALERT COUNT UNKNOWN: %s\n' "$out" >&2; return 1 ;;
-  esac
+  jq -es --arg ref "$ref" --arg head "$3" --arg merge "${5:-}" '
+    all(.[]; type == "array") and all(.[][]; .ref == $ref and
+      (.commit_sha | type == "string" and length > 0)) and
+    ([.[][] | select(.commit_sha == $head or .commit_sha == $merge)] |
+      length > 0 and all(.[]; .error == ""))' \
+    <<<"$scans" >/dev/null || { echo "analysis not there yet" >&2; return 1; }
+  for r in "$ref" "refs/heads/$4"; do
+    out=$(gh api "$api/alerts?state=open&per_page=100" -X GET -f ref="$r" --paginate --slurp) ||
+      { echo "ALERT COUNT UNKNOWN: $r" >&2; return 1; }
+    alerts+=("$out")
+  done
+  printf '%s\n' "${alerts[@]}" | jq -es --arg ref "$ref" --arg base "refs/heads/$4" '
+    def ids($r): [.[][] | if .state == "open" and .most_recent_instance.ref == $r
+      and (.number | type == "number" and . > 0 and . == floor)
+      then .number else error("unreadable alert") end] | unique;
+    if length != 2 or any(.[]; type != "array" or length == 0 or any(.[]; type != "array"))
+    then error("unreadable pages")
+    else (.[0] | ids($ref)) - (.[1] | ids($base)) | length end'
 }
 ```
 
-The count must be `0`. For open alerts, invoke `/resolve-codeql fix`.
-Never collapse every error to `0`. For HTTP 403, check the message.
-`Code Security must be enabled...` means scanning is off (`0`).
-`Resource not accessible by integration` means missing scope. **Fail loudly.**
-See [gate diagnostics](references/gate-diagnostics.md) for scopes, the check-run
-fallback, and why a missing CodeQL check proves nothing.
+Require success and exactly `0`. Omit `| length` to list new alert numbers.
+Never dismiss alerts. Keep required CodeQL checks. Recheck head and base
+after counting and before merge. Changes invalidate the gate.
+[Unknown results block](references/gate-diagnostics.md).
 
 ## Canonical Review-Thread Queries
 

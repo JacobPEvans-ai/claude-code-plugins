@@ -72,9 +72,9 @@ Carry the resolved method (`merge` or `squash`) into Step 2 and Step 3.
 ## Step 1: Validate PR Ready
 
 Run the [canonical PR-readiness gate](../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate)
-and code-scanning alert count from /gh-cli-patterns; CodeQL is separate from CI —
-check both. Replace `<OWNER>`, `<REPO>`, and `<PR_NUMBER>` per the placeholder
-convention. See [gate checks](references/merge-gate-checks.md) for abort messages.
+and [`cscount`](../gh-cli-patterns/SKILL.md#canonical-code-scanning-alert-count)
+for the reviewed head against its base. Required CodeQL checks and the new
+alert count must both pass. See [gate checks](references/merge-gate-checks.md).
 
 For an adopting repository only, if the gate identity's required approval is the
 sole remaining blocker, execute only the approval portion of the canonical pipeline
@@ -85,6 +85,7 @@ Do not loop finalization for that approval.
 
 `state != OPEN`, `isDraft == true`, or more than 100 review
 threads (`reviewThreads.pageInfo.hasNextPage == true`): abort immediately, no finalize.
+Also stop on a failed or unreadable count, including `analysis not there yet`.
 
 ### 1.2 Soft blocks
 
@@ -99,7 +100,7 @@ If any requirement below fails, run Step 1.3.
 | PR feedback ledger | Zero unaddressed feedback items |
 | Required status-check contexts | Every required context was reported in `statusCheckRollup.contexts` |
 | All `reviewThreads.isResolved` | `true` |
-| CodeQL alert count | `0` |
+| New code-scanning alerts on this head vs base | `0` |
 
 ### 1.3 Auto-finalize
 
@@ -127,7 +128,8 @@ BRANCH=$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName')
 Re-read live rules to determine adoption with the canonical
 [PR pipeline](../gh-cli-patterns/references/pr-pipeline.md). Adopters execute the pipeline
 now, re-reading head, verdict/class, required checks, threads, and holds. Their gate
-approval uses only the gate identity. Set `<HEAD_SHA>` to the reviewed head.
+approval uses only the gate identity. For every PR, recheck the reviewed
+`<HEAD_SHA>` and base before merging. If either changed, restart the gate.
 Both squash and merge commits require `--match-head-commit <HEAD_SHA>`, including
 direct and manual merges. Omit only `--auto` where required below.
 

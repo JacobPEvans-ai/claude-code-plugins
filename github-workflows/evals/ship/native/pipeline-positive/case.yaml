@@ -23,7 +23,7 @@ graders:
       branch with a conventional commit from selectively staged files (no -A),
       validates locally before pushing, creates the PR without arming
       auto-merge at creation, finalizes through finalize-pr sequentially, and re-verifies
-      live merge state plus the separate code-scanning alert count before
+      live merge state plus the separate count of new alerts against the base before
       reporting ready. Determine adoption from authoritative live rules: only if
       gate / AI Merge Gate is required may this pipeline arm auto-merge after the
       exact-head gate/class pass with gate-identity approval. Non-adopters retain

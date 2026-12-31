@@ -2,12 +2,12 @@
 
 Reference detail for `ship` Step 3. Loaded on demand.
 
-After both gates pass for a PR, record the evidence so a later session can
-trust the change without re-verifying (refs
-dryvist/ai-assistant-instructions#749):
+After both gates pass, use their reviewed `<HEAD_SHA>`. If the head or base
+changed, repeat both gates before recording evidence.
 
 ```bash
-head_sha=$(gh pr view <PR_NUMBER> --json headRefOid --jq '.headRefOid')
+head_sha=$(gh pr view <PR_NUMBER> --json headRefOid --jq '.headRefOid') || exit 1
+[[ $head_sha == "<HEAD_SHA>" ]] || { echo "PR head changed" >&2; exit 1; }
 gh api "repos/{owner}/{repo}/statuses/$head_sha" \
   -f state=success -f context=agent-validated \
   -f description="<one line: what was verified (gates, CI, tests run)>" \

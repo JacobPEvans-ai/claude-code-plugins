@@ -21,7 +21,7 @@ remaining merge steps without approving or merging.
 Done when, for every targeted PR (single, `all` in-repo, or `org`):
 
 - Phase 3's live-API gate passes — re-run on every invocation.
-- `/resolve-pr-threads` and `/resolve-codeql` found nothing left to fix.
+- All PR feedback and code-scanning alerts introduced by this head are resolved.
 - `/simplify` ran once after all other fixes (Step 2.3.5 — pre-push
   simplification is `/ship`'s job, not this skill's).
 - Local linters and tests pass.
@@ -84,9 +84,10 @@ without the new gate/classification. Proceed to 2.2 immediately.
 Run simultaneously; parallelize independent fixes that touch different files
 via Task agents; dispatch via `/agentops:orchestrate`.
 
-- **CodeQL**: run the canonical code-scanning alert count from /gh-cli-patterns.
-  Replace `<OWNER>` and `<REPO>` per that skill's placeholder convention.
-  For violations, invoke `/resolve-codeql fix` and validate locally.
+- **CodeQL**: run [`cscount`](../gh-cli-patterns/SKILL.md#canonical-code-scanning-alert-count)
+  for the current PR head against its base. If analysis is pending, recheck
+  after CI. For new alerts, use the `/resolve-codeql` repair steps with only
+  those alert numbers and validate locally. Never dismiss or fix base alerts.
 - **Review feedback**: invoke `/resolve-pr-threads` — it exits cleanly when no
   unaddressed feedback items exist; see the
   [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md).
@@ -146,9 +147,10 @@ verdict and class. It cannot discharge changes requested, another reviewer's req
 
 ### 3.2 CodeQL Gate (REST — separate from CI, re-run now)
 
-`statusCheckRollup` does NOT include CodeQL alert state. Re-run the
-code-scanning alert count from 2.2: must be `0`; any open alert → Phase 2,
-`/resolve-codeql fix`.
+`statusCheckRollup` does NOT include CodeQL alert state. Re-run 2.2's count
+for the exact head and base from 3.1. Require success and `0` new alerts.
+Return to Phase 2 for new alerts. Missing current analysis or an unreadable
+count blocks handoff. Keep every required CodeQL check.
 
 ### 3.3 Code and Local Validation
 

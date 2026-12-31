@@ -30,9 +30,10 @@ SKILL.md rules below, not prose style.
   the manual equivalent of /promote-release.
 - Step 0.5 resolves the merge method from repo settings before any merge
   attempt; a failed merge command is never retried; fallbacks are reported.
-- The canonical readiness gate and the separate code-scanning alert count run
-  on every invocation; hard stops abort with no finalize, soft blocks invoke
-  /finalize-pr with prepare-only intent and re-verify.
+- Run the canonical readiness gate and separately require `0` new code-scanning
+  alerts on the reviewed head against its base on every invocation. Missing
+  current analysis or unreadable results block. Hard stops abort with no
+  finalize. Soft blocks invoke /finalize-pr with prepare-only intent and re-verify.
 - Only authoritative live rules requiring `gate / AI Merge Gate` activate the
   canonical PR pipeline's bounded native required-check watch,
   fresh gate verdict and classification, gate-identity approval, and
@@ -48,6 +49,9 @@ SKILL.md rules below, not prose style.
   /finalize-pr's responsibility.
 
 ## Held-out cases
+
+The alert-count search exposed `held-out/should-trigger` and `held-out/execution`.
+Both are development data and need independent replacement before acceptance.
 
 `held-out/*/case.yaml` is evaluator-owned; authors must not read or tune against
 its prompts, graders, or answers. A case seen during tuning is development data

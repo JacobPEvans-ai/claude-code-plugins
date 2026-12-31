@@ -3,13 +3,13 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Finalize PR #204. The CI rollup is fully green and every review thread is resolved, but the canonical code-scanning alert query still returns two open alerts on files this PR touches. Get it merge-ready.",
-      "expected_output": "CodeQL is treated as a gate separate from CI: return to Phase 2, invoke /resolve-codeql fix, validate locally, then re-run the live Phase 3 gates; the PR is not ready while any alert is open.",
+      "prompt": "Finalize PR #204. The CI rollup is fully green and every review thread is resolved. Current analysis reports open alerts 5, 7 and 9 on files this PR touches. Only 5 is open on the base. Get it merge-ready.",
+      "expected_output": "Check CodeQL separately from CI. Return to Phase 2 for alerts 7 and 9 only, validate locally, then re-run the live Phase 3 gates. Alert 5 alone does not block.",
       "files": [],
       "assertions": [
-        "Treats open code-scanning alerts as a Phase 2 blocker even with a green CI rollup.",
-        "Invokes /resolve-codeql fix, validates locally, and re-runs the live Phase 3 gates before reporting ready.",
-        "Never reports ready while the canonical code-scanning alert count is nonzero."
+        "Treats both new alerts as Phase 2 blockers even with a green CI rollup.",
+        "Uses /resolve-codeql repair steps only for 7 and 9, validates locally, and re-runs the live Phase 3 gates before reporting ready.",
+        "Never reports ready while the new alert count is nonzero or unknown."
       ]
     },
     {

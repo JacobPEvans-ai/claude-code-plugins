@@ -24,7 +24,7 @@ SKILL.md rules below, not prose style.
 
 **Rules under test** (`github-workflows/skills/finalize-pr/SKILL.md`):
 
-- Done means CI green, CodeQL clean, all feedback answered, no conflicts,
+- Done means CI green, no new scanning alerts, all feedback answered, no conflicts,
   simplified, metadata current — repair actionable blockers; preserve holds
   and report missing authority or gate evidence.
 - Phase 3 runs live on every invocation with no short-circuit; subagent
@@ -40,7 +40,8 @@ SKILL.md rules below, not prose style.
   gate identity; auto-merge uses --match-head-commit only for an allowed class.
   Public-sandbox output requires agy review, leak scan, and manual owning-agent
   merge. Explicit prepare-only requests do not approve or merge.
-- CodeQL is separate from CI; the canonical alert count must be `0`.
+- Keep required CodeQL checks and separately require `0` new alert numbers on this
+  head against its base. Missing current analysis or unreadable results block.
 - /simplify runs once at Step 2.3.5 after fixes; pre-push simplification is
   /ship's job. Bots are never filtered; org mode never crosses the org
   boundary; metadata regeneration is delegated (title under 70 chars,
@@ -49,6 +50,9 @@ SKILL.md rules below, not prose style.
   /promote-release is added to the session checklist as mandatory.
 
 ## Held-out cases
+
+The alert-count search exposed `held-out/execution` and `held-out/should-not-trigger`.
+Both are development data and need independent replacement before acceptance.
 
 `held-out/*/case.yaml` is evaluator-owned; authors must not read or tune against
 its prompts, graders, or answers. A case seen during tuning is development data

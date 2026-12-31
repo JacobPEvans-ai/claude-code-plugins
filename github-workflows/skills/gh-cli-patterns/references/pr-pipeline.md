@@ -48,8 +48,11 @@ discard the old watcher result and bind a fresh wait to the new head.
 ## Re-read and classify
 
 After the wait, re-read the live head, base branch rules, required checks,
-complete [review threads](review-threads.md), feedback ledger, CodeQL alert gate,
-and merge state using the [canonical queries](../SKILL.md). Inspect per-check results with:
+complete [review threads](review-threads.md), feedback ledger, and merge state
+using the [canonical queries](../SKILL.md). Separately require a successful
+[`cscount`](../SKILL.md#canonical-code-scanning-alert-count) of `0` new alerts
+for this head against its base. Missing current analysis or an unreadable
+count blocks. Inspect per-check results with:
 
 ```bash
 gh pr checks <PR_NUMBER> --repo <OWNER>/<REPO> --required --json name,state,bucket,link
@@ -90,8 +93,9 @@ entry point. If direct API approval is that entry point, bind it to the reviewed
 SHA with `gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/reviews --method POST
 -f event=APPROVE -f commit_id=<HEAD_SHA>` under the gate identity. Missing gate
 access is a blocker, never a reason to switch to a personal or builder identity.
-Re-read the head, verdict/class, required checks, threads, and holds again after
-approval and immediately before merge. Only `REVIEW_REQUIRED` solely awaiting
+Re-read the head, base, verdict/class, required checks, new alert count,
+threads, and holds after approval and immediately before merge. A changed
+head or base invalidates the count. Only `REVIEW_REQUIRED` solely awaiting
 this gate approval may be discharged by it; changes requested still block.
 
 For a class permitting auto-merge, arm only after that full gate passes:

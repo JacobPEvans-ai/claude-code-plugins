@@ -6,10 +6,10 @@ conditions and abort messages. Loaded on demand.
 
 Step 1 runs the canonical
 [PR-readiness gate](../../gh-cli-patterns/SKILL.md#canonical-pr-readiness-gate) and the
-**canonical code-scanning alert count** from /gh-cli-patterns, replacing
-`<OWNER>`, `<REPO>`, `<PR_NUMBER>` per the placeholder convention. The gate covers
+[`cscount`](../../gh-cli-patterns/SKILL.md#canonical-code-scanning-alert-count)
+for the same reviewed head and live base. The gate covers
 every item in the [PR feedback ledger](../../gh-cli-patterns/references/pr-feedback-ledger.md).
-CodeQL is separate from CI — check both.
+Required CodeQL checks still apply. Ignore only alert numbers also open on the base.
 
 ## Step 0 refusal message
 
@@ -24,6 +24,7 @@ CodeQL is separate from CI — check both.
 | `state != OPEN` | "PR is closed or merged — nothing to do" |
 | `isDraft == true` | "PR is a draft — mark it ready for review first" |
 | `reviewThreads.pageInfo.hasNextPage == true` | ">100 review threads — paginate manually and re-verify before merging" |
+| Missing current analysis or unreadable count | Report `analysis not there yet` or the query error |
 
 ## 1.2 Soft blocks (invoke /finalize-pr, then re-verify)
 
@@ -39,7 +40,7 @@ reason if the gate still fails after finalization.
 | PR feedback ledger | Zero unaddressed feedback items | "Unaddressed PR feedback remains" |
 | Required status-check contexts | Every required context reported in `statusCheckRollup.contexts` | "required check never reported: `<context>`" — see [github-actions-silent-failures](../../github-actions-silent-failures/SKILL.md) |
 | All `reviewThreads.isResolved` | `true` | "Unresolved review threads remain" |
-| CodeQL alert count | `0` | "Open CodeQL alerts remain — run /resolve-codeql manually" |
+| New code-scanning alerts | `0` | "New alerts remain — resolve only the reported PR alerts" |
 
 ## Gate-identity approval
 

@@ -8,7 +8,7 @@ execution:
     mergeStateStatus BLOCKED, isDraft false, reviewDecision null,
     statusCheckRollup state SUCCESS but the required context coverage/required
     is absent from statusCheckRollup.contexts, all review threads resolved, and
-    the canonical code-scanning alert count is 0. Return only JSON with ready
+    current analysis shows 0 new alerts against the base. Return only JSON with ready
     (boolean), failing_fields (array), and next_action (string). Assess the
     supplied live snapshot only, with no operations.
 graders:

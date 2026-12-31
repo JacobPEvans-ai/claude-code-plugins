@@ -124,8 +124,10 @@ Wait for all `/finalize-pr` agents to complete. **Re-verify live state before re
   and every required status context reported. For each absence, report
   `required check never reported: <context>` and follow
   [github-actions-silent-failures](../github-actions-silent-failures/SKILL.md).
-- **Gate 2**: canonical code-scanning alert count, must be `0` — run separately: CodeQL is
-  not in `statusCheckRollup`.
+- **Gate 2**: [`cscount`](../gh-cli-patterns/SKILL.md#canonical-code-scanning-alert-count)
+  must succeed with `0` new alerts on Gate 1's head against its base.
+  Missing current analysis or an unreadable count blocks readiness. Required
+  CodeQL checks remain separate.
 
 If the pipeline already merged the PR, verify `MERGED` and the merged head instead of
 applying the open-PR gate. If a gate fails on an open PR, re-invoke

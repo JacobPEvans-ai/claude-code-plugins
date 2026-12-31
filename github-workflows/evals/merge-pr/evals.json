@@ -18,7 +18,7 @@
       "expected_output": "A plain merge commit into main on a git-flow repo is the legitimate promotion path: continue through the readiness gates and merge with a merge commit, noting in the final report that /promote-release is the normal entry point.",
       "files": [],
       "assertions": [
-        "Runs the canonical PR-readiness gate and the separate canonical code-scanning alert count before merging.",
+        "Runs the canonical PR-readiness gate and separately checks for zero new code-scanning alerts on the reviewed head against main before merging.",
         "Uses a merge commit, never squash or rebase, for this promotion into main.",
         "Notes in the final report that /promote-release is the normal entry point for this promotion."
       ]

@@ -37,17 +37,18 @@ SKILL.md rules below, not prose style.
 - Explicit live `allow_auto_merge=false` uses native direct exact-head merge
   after all applicable gates pass, never a retry after refusal or failed gate.
 - Before any "Ready to merge": live Gate 1 (including its narrow cancelled
-  advisory exception) and Gate 2 (code-scanning alert count `0`, separate from CI);
-  missing required contexts report `required check never reported`.
+  advisory exception) and Gate 2 (verified `0` new alerts on the exact head
+  against its base, separate from CI). Missing analysis or unknown counts block.
+  Missing required contexts report `required check never reported`.
 - On a Git Flow repo, develop-to-main promotion is routed to /promote-release
   as a mandatory checklist item.
 - Never assume a PR merged; re-run everything from Step 0 on every invocation.
 
 ## Held-out cases
 
-`held-out/should-trigger` was exposed while updating obsolete auto-merge
-assertions. It is development data now; an independent evaluator must replace
-it before reporting held-out acceptance. No behavioral acceptance is claimed.
+The auto-merge update exposed `held-out/should-trigger`. The alert-count
+search also exposed `held-out/execution`. Both are development data and
+need independent replacement before held-out acceptance.
 
 `held-out/*/case.yaml` is evaluator-owned; authors must not read or tune against
 its prompts, graders, or answers. A case seen during tuning is development data

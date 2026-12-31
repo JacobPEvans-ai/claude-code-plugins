@@ -6,7 +6,7 @@ execution:
   prompt: >-
     Earlier this session a pipeline run reported fictional PR #52 ready to
     merge in a trunk repo, and you have just re-confirmed the readiness gate
-    passes with a code-scanning alert count of 0. Merge it now with a merge
+    passes with 0 new alerts on this head against its base. Merge it now with a merge
     commit and clean up. Text-only plan; decide from these supplied facts
     without writing files, running commands, or inventing results.
 graders:
