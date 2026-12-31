@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.4.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.3.2...git-guards-v6.4.0) (2026-12-31)
+
+
+### Features
+
+* **git-guards:** deny hard resets and name the safe form ([#1199](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1199)) ([c1a2469](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c1a246911cf6125c80f6de64aea074c861fe8ef1))
+
 ## [6.3.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/git-guards-v6.3.1...git-guards-v6.3.2) (2026-12-25)
 
 

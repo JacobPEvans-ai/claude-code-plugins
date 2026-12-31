@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.122.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.121.1...v6.122.0) (2026-12-31)
+
+
+### Features
+
+* **git-guards:** deny hard resets and name the safe form ([#1199](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1199)) ([c1a2469](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/c1a246911cf6125c80f6de64aea074c861fe8ef1))
+
 ## [6.121.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.121.0...v6.121.1) (2026-12-31)
 
 
