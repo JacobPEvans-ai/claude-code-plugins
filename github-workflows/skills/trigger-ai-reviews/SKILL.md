@@ -94,7 +94,7 @@ AI Review Triggers — PR #{NUMBER}
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `gh: not found` | `gh` CLI missing | Install: `brew install gh` |
+| `gh: not found` | `gh` CLI missing | Make `gh` available through the repository's declared tool setup |
 | `no PR found for current branch` | Branch has no open PR | Create PR first or provide PR number |
 | PR is CLOSED/MERGED | Targeting wrong PR | Verify PR number |
 | Copilot API 422 | Already reviewed or not installed | Expected — report as warning, not failure |

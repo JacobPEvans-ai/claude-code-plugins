@@ -147,11 +147,8 @@ model from memory. Model selection requires a dated live-source dossier and
 the shared age policy; an undated or over-12-month-old model fails closed.
 Tier 2 stays local and may wait 12 hours. Tiers 0–1 follow privacy-class cloud
 policy; a key-only request requires zero data retention (ZDR). Keep models
-that require prompt retention off ZDR routes; as of 2026-11-09, Fable 5.2 and
-Mythos 5.2 require 30-day retention unless Anthropic expressly authorizes
-zero data retention. Keep the system prompt, tool definitions, and earlier
-messages unchanged within a conversation; Fable 5.2 rejects a replay whose
-earlier turns were edited. Sources: A27.
+that require prompt retention off ZDR routes. Keep the system prompt, tool
+definitions, and earlier messages unchanged within a conversation. Sources: A27.
 
 ## Render and evaluate
 

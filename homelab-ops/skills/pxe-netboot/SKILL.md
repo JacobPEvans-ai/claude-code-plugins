@@ -67,9 +67,9 @@ Total per-node footprint is small — tens of megabytes, not the full ISO.
 ### 2. Stand up the HTTP server
 
 ```bash
-nohup setsid python3 -m http.server 8080 \
-  --bind <netboot-host-ip> --directory /srv/http \
-  </dev/null >/var/log/pxe-http.log 2>&1 &
+systemd-run --unit=pxe-http --description="PXE HTTP server" \
+  python3 -m http.server 8080 \
+  --bind <netboot-host-ip> --directory /srv/http
 ```
 
 A plain `http.server` is fine for a one-shot install; use nginx/caddy if this
@@ -120,10 +120,13 @@ cp bin/undionly.kpxe /srv/tftp/undionly.kpxe
 
 ### 5. Trigger the install
 
+Set `IPMITOOL_PASSWORD` from the secret store before running these commands;
+`-E` reads it without putting the password in the command line.
+
 ```bash
-ipmitool -I lanplus -H <bmc-ip> -U <bmc-user> -P <bmc-password> \
+ipmitool -I lanplus -H <bmc-ip> -U "$BMC_USER" -E \
   chassis bootdev pxe options=persistent
-ipmitool -I lanplus -H <bmc-ip> -U <bmc-user> -P <bmc-password> \
+ipmitool -I lanplus -H <bmc-ip> -U "$BMC_USER" -E \
   chassis power cycle
 ```
 
@@ -144,9 +147,9 @@ ssh <target-ip> 'hostname'
 If the installer fails partway through:
 
 ```bash
-ipmitool -I lanplus -H <bmc-ip> -U <bmc-user> -P <bmc-password> \
+ipmitool -I lanplus -H <bmc-ip> -U "$BMC_USER" -E \
   chassis bootdev none options=persistent
-ipmitool -I lanplus -H <bmc-ip> -U <bmc-user> -P <bmc-password> \
+ipmitool -I lanplus -H <bmc-ip> -U "$BMC_USER" -E \
   chassis power off
 ```
 

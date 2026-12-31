@@ -121,7 +121,7 @@ jobs:
     curl -H "Authorization: Bearer $DEPLOY_KEY" https://deploy.example.com
 ```
 
-**DO NOT**:
+Do not:
 
 - Hardcode secrets in workflow files
 - Echo secrets to stdout (GitHub tries to mask but not guaranteed)
@@ -155,7 +155,7 @@ jobs:
     retention-days: 7  # Auto-delete after 7 days
 ```
 
-**DO NOT**:
+Do not:
 
 - Store secrets in artifacts
 - Upload sensitive files
@@ -232,17 +232,17 @@ jobs:
 **Pattern**: Pin to specific versions, use hashes when possible
 
 ```yaml
-# ✅ GOOD - Specific version
-- uses: actions/checkout@v6
+# ✅ GOOD - Supported release ref
+- uses: actions/checkout@<supported-ref>
 
 # ❌ BAD - Latest version, could have breaking changes
 - uses: actions/checkout@latest
 
-# ✅ BEST - Specific commit hash (immutable)
-- uses: actions/checkout@c85c95e3d7381db58e88eab11b5649be8dffe3b6
+# ✅ BEST - Full commit hash (immutable)
+- uses: actions/checkout@<commit-sha>
 ```
 
-**Note**: GitHub Actions recommends semantic versioning (v6) but hash is most immutable.
+Use a supported release ref for routine updates or a full commit hash for an immutable ref.
 
 ## 10. Audit & Logging
 
@@ -256,7 +256,7 @@ jobs:
     echo "By: ${{ github.actor }}"
 ```
 
-**DO NOT**:
+Do not:
 
 - Log secrets (GitHub masks but not guaranteed)
 - Log sensitive file contents
@@ -286,7 +286,7 @@ Before committing a workflow:
 | Excess `contents: write` | Use `contents: read` unless truly needed |
 | No `set -e` in multi-line scripts | Add `set -euo pipefail` |
 | Hardcoded credentials | Move to GitHub Secrets, reference via `env:` |
-| Actions at `@latest` | Pin to `@v6` or `@<commit-hash>` |
+| Actions at `@latest` | Pin to a supported release ref or full commit hash |
 
 ---
 

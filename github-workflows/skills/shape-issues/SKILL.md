@@ -22,7 +22,7 @@ time-boxed GitHub Issues using Shape Up methodology and continuous discovery pri
 
 | Label | Duration |
 | --- | --- |
-| `size:xs` | < 1 day |
+| `size:xs` | < 1 hour |
 | `size:s` | 1-3 days |
 | `size:m` | 3-5 days |
 | `size:l` | 1-2 weeks |

@@ -75,7 +75,7 @@ expected source as well. Require the independent review's head and provenance.
 TRIVIAL and STANDARD permit auto-merge only when all other gates pass; RISKY
 requires the independent manual review path. Risky paths cannot be downgraded
 by a classification that contradicts repository policy. This attestation is
-the Track A gate interface; until that producer exists, fail closed and report
+the exact-head gate interface; until that producer exists, fail closed and report
 `gate classification unavailable` rather than synthesizing a status.
 Do not infer class from a green check, a label alone, or a builder's report.
 Missing/stale verdicts, unknown classes, risky paths requiring further review,

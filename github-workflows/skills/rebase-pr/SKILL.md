@@ -27,7 +27,7 @@ this runs.
   Do not add operations that would normally be blocked by DENY rules.
 -->
 
-**MANDATORY FIRST STEP**: Spawn a delegate (routing per core AGENTS.md) using the Agent tool with
+First, spawn a delegate (routing per core AGENTS.md) using the Agent tool with
 `mode: "bypassPermissions"`. Pass all content starting from **Prerequisite: Validate Base Branch**
 through end-of-document as the agent prompt; include the current branch name and PR number.
 Do not execute any steps yourself — the subagent runs the complete workflow autonomously with
@@ -70,7 +70,7 @@ gh api repos/<OWNER>/<REPO>/rulesets \
   --jq '.[] | select(.conditions.ref_name.include[] == "~ALL") | .rules[].type'
 ```
 
-**If any of these appear → ABORT with the message shown:**
+If any of these appear, abort with the message shown:
 
 | Rule type | Message |
 |-----------|---------|
@@ -104,14 +104,14 @@ that skill.
 ## Step 2: Sync the PR Branch
 
 Use the existing PR worktree. For branch setup and PR-branch sync, follow the
-[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 Then verify that the PR commits are ahead of `<BASE_BRANCH>`:
 
 ```bash
 git log --oneline origin/<BASE_BRANCH>..HEAD
 ```
 
-## Step 4: Force-Push and Wait for CI
+## Step 3: Force-Push and Wait for CI
 
 Replace `<PR_NUMBER>` before running:
 
@@ -120,7 +120,7 @@ git push --force-with-lease origin {branch}
 gh pr checks <PR_NUMBER> --watch --interval 15
 ```
 
-**Do NOT proceed until all checks pass.**
+Proceed only after all checks pass.
 
 If force-with-lease fails on a bot branch (no upstream tracking):
 
@@ -129,7 +129,7 @@ git branch --set-upstream-to=origin/{branch} {branch}
 git push --force-with-lease origin {branch}
 ```
 
-## Step 5: Fast-Forward Merge to Base Branch
+## Step 4: Fast-Forward Merge to Base Branch
 
 Replace `<BASE_BRANCH>` before running (`cd` into that branch's own worktree, not
 necessarily a directory literally named `main`):
@@ -142,7 +142,7 @@ git merge --ff-only {branch}
 
 If `merge-base --is-ancestor` exits non-zero, the base branch moved since rebase — go back to Step 2.
 
-## Step 6: Push Base Branch
+## Step 5: Push Base Branch
 
 Replace `<BASE_BRANCH>` before running:
 
@@ -163,7 +163,7 @@ Verify merged. Replace `<PR_NUMBER>` before running:
 gh pr view <PR_NUMBER> --json state --jq '.state'   # expect: MERGED
 ```
 
-## Step 7: Cleanup
+## Step 6: Cleanup
 
 ```bash
 git worktree remove {worktree-path}   # remove the merged PR's worktree if one exists
@@ -174,14 +174,14 @@ git worktree prune
 
 ## Never Do This
 
-- **NEVER** use `gh pr merge` — GitHub cannot sign rebase commits
-- **NEVER** `git push --force origin <BASE_BRANCH>` — only force-push feature branches
-- **NEVER** create a local branch from `FETCH_HEAD` — use `origin/{branch}`
-- **NEVER** push to the base branch before CI passes on the rebased branch
-- **NEVER** skip the GraphQL PR validation check
-- **NEVER** use `git branch -D` without first confirming `state=MERGED`
-- **NEVER** fix issues inline — if validation fails, abort and suggest `/finalize-pr`
-- **NEVER** run this skill's push step against `main` on a git-flow repo — the
+- Do not use `gh pr merge` — GitHub cannot sign rebase commits.
+- Do not `git push --force origin <BASE_BRANCH>` — only force-push feature branches.
+- Do not create a local branch from `FETCH_HEAD` — use `origin/{branch}`.
+- Do not push to the base branch before CI passes on the rebased branch.
+- Do not skip the GraphQL PR validation check.
+- Do not use `git branch -D` without first confirming `state=MERGED`.
+- Do not fix issues inline — if validation fails, abort and suggest `/finalize-pr`.
+- Do not run this skill's push step against `main` on a git-flow repo — the
   Prerequisite step must have already refused; if it didn't, stop and re-check
 
 ## Edge Cases
@@ -218,14 +218,12 @@ git commit -m "style: apply pre-push hook auto-fixes"
 git push --force-with-lease origin {branch}
 ```
 
-This commonly occurs with release-please CHANGELOG.md entries that don't conform to markdownlint rules.
-
 ## Related Skills
 
 - **merge-pr** (github-workflows) — Merge after rebase-pr prepares the branch
-- **finalize-pr** (github-workflows) — Full PR finalization pipeline that may invoke rebase-pr
+- **finalize-pr** (github-workflows) — PR readiness and feedback workflow before choosing a merge strategy
 - **promote-release** (github-workflows) — The `promote/<version>` → `main` merge-commit path this skill refuses to substitute for
 - **pr-stacks** (github-workflows) — stack submission and merge tracking
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 - **pr-standards** (github-workflows) — PR creation and review standards
 - **gh-cli-patterns** (github-workflows) — Canonical gh CLI command shapes, placeholder convention, PR-readiness gate, default-branch detection

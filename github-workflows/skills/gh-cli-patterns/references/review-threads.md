@@ -49,7 +49,7 @@ Must return `{"unresolved": 0, "overflow": false}`. Non-zero `unresolved` or
 
 ## Mutation names
 
-| Operation | Correct | WRONG — do not use |
+| Operation | Mutation to use | Avoid |
 |---|---|---|
 | Reply | `addPullRequestReviewThreadReply` | `addPullRequestReviewComment` (creates new comment, not a reply) |
 | Resolve | `resolveReviewThread` | `resolvePullRequestReviewThread` (does not exist) |

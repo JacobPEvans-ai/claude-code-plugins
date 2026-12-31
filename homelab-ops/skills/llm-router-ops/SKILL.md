@@ -56,14 +56,9 @@ instead of the tool re-applying whatever was last saved in its UI.
 
 ## Gotcha: an unconditional import your dependency tree no longer pulls in
 
-If the router's own error-classification path unconditionally imports an
-optional dependency (a DB client, a metrics library) to decide whether a
-failure is an outage vs. a plain auth rejection, and a version bump of the
-router's package drops that dependency as a *transitive* pull, every
-rejected or missing key starts returning a generic 500 instead of a 401 —
-masking real auth failures as opaque server errors. If backend-classifier
-logic in your router depends on an `import` succeeding for an `isinstance`
-check, pin that package explicitly even though you never call it directly.
+Pin a package explicitly when classifier logic depends on its import
+succeeding for an `isinstance` check. Otherwise, a missing optional
+dependency can turn authentication errors into generic server errors.
 
 ## Gotcha: anonymous probes should 401, not 200-with-an-error-body
 

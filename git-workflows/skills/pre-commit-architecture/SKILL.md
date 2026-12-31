@@ -10,7 +10,7 @@ definitions or shared lint configs.
 
 | Artifact | Canonical home | How consumers pull it |
 | --- | --- | --- |
-| Pre-commit hook definitions (Nix consumers) | [`dryvist/nix-devenv`](https://github.com/dryvist/nix-devenv) — `lib/pre-commit-hooks.nix` + `flake-modules/profiles/<name>.nix` | `imports = [ inputs.nix-devenv.flakeModules.<profile> ]` in the consumer's `flake.nix` |
+| Pre-commit hook definitions (Nix consumers) | [`jpe-nix/nix-devenv`](https://github.com/jpe-nix/nix-devenv) — `lib/pre-commit-hooks.nix` + `flake-modules/profiles/<name>.nix` | `imports = [ inputs.nix-devenv.flakeModules.<profile> ]` in the consumer's `flake.nix` |
 | Pre-commit hook definitions (non-Nix consumers) | [`JacobPEvans/.github`](https://github.com/JacobPEvans/.github) `precommit/templates/<profile>.yaml` | Copy at scaffold; Renovate keeps `rev:` pins fresh |
 | Shared lint configs (`.markdownlint-cli2.yaml`, `.tflint.hcl`, `.ansible-lint`, `.yamllint.yml`) | `JacobPEvans/.github` — `.markdownlint-cli2.yaml` at root for backward compat; the rest in `precommit/configs/` | Nix path: `nix-devenv.lib.fetch-shared-configs` materializes nix-store paths; non-Nix path: copy at scaffold |
 | `zizmor.yml` workflow-security policy | `JacobPEvans/.github` at the root | Same as above — passed as `--config` by the base profile's zizmor hook |
@@ -40,10 +40,10 @@ modules — the name signals intent to the reader, not behavior.
 # flake.nix in a consumer repo
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-25.11-darwin";
+    nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     nix-devenv = {
-      url = "github:dryvist/nix-devenv?ref=vN";
+      url = "github:jpe-nix/nix-devenv?ref=vN";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -69,7 +69,7 @@ modules — the name signals intent to the reader, not behavior.
 ```
 
 Scaffold a new repo with this layout via
-`nix flake init -t github:JacobPEvans/nix-devenv#with-hooks`.
+`nix flake init -t github:jpe-nix/nix-devenv#with-hooks`.
 
 ## Consumer pattern (non-Nix path)
 
@@ -94,7 +94,7 @@ pre-commit install
 
 ## Rules for AI agents
 
-- Do NOT add hook definitions to consumer-repo `.pre-commit-config.yaml`
+- Do not add hook definitions to consumer-repo `.pre-commit-config.yaml`
   files. If the canonical profile doesn't cover something, add it to
   `nix-devenv`'s base profile (in `lib/pre-commit-hooks.nix`) or the
   matching profile (in `flake-modules/profiles/<name>.nix`), then bump each consumer's

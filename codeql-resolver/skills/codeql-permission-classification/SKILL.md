@@ -28,12 +28,12 @@ security-events     # Read/write code scanning and secret scanning results
 | Action | Required Permissions | Use Case |
 |--------|----------------------|----------|
 | `actions/checkout@v6` | `contents: read` | Clone repository |
-| `actions/upload-artifact@v6` | None (usually) | Store build artifacts |
+| `actions/upload-artifact` | None (usually) | Store build artifacts |
 | `actions/download-artifact@v6` | None (usually) | Retrieve artifacts |
 | `actions/setup-node@v6` | None | Install Node.js |
 | `actions/github-script@v6` | Depends on script | Usually `contents: read` minimum |
 | `actions/create-release@v1` | `contents: write` | Create GitHub release |
-| `github/codeql-action/upload-sarif@v2` | `security-events: write` | Upload CodeQL results |
+| `github/codeql-action/upload-sarif` | `security-events: write` | Upload CodeQL results |
 
 ## Decision Tree
 
@@ -162,7 +162,7 @@ gate:
 
 **Why**: The reusable workflow's nested jobs inherit the permissions from the caller's `GITHUB_TOKEN`, so the caller must declare everything the callee needs.
 
-**Example mismatch** (WRONG):
+**Example mismatch** (wrong):
 
 ```yaml
 # ci-gate.yml
@@ -273,7 +273,7 @@ build:
 
 ## Testing Your Permissions
 
-Run CodeQL scan locally:
+If the CodeQL CLI is installed, run a scan locally:
 
 ```bash
 codeql database create my_db --language=actions --source-root=.

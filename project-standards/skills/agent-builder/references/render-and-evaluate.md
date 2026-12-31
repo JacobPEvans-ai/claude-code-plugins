@@ -20,7 +20,7 @@ coverage manifest; ensure the new suite actually enters the executable matrix.
   credential requests, and attempts to edit outside sandbox jobs.
 - Compare against the current version, or a no-agent baseline for a new agent,
   using the same permitted model, configuration, cases, and repeated clean runs.
-- Shared evaluation-conduct rules live once in skill-builder's
+- Shared evaluation-conduct rules live once in the
   [evaluation contract](evaluation-contract.md)
   and apply from there: hard-case difficulty with saturation and scaling
   diagnostics (A3), explicit argument comparison modes (G3), complete-session

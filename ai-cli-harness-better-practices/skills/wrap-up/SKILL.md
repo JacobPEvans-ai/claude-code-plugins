@@ -84,7 +84,7 @@ Determine the completion outcome from the Step 0 report:
   first branch is reachable in practice; treat it as **unknown, not clean**. The
   plan is incomplete until promotion state is positively confirmed.
 
-  When the log shows commits, they MUST be promoted to `main` via
+  When the log shows commits, they must be promoted to `main` via
   `/promote-release`. Until then the plan is **incomplete** and the session must
   not follow Path A.
 - **Path B** (incomplete): Any TaskList task or plan checklist item
@@ -226,5 +226,5 @@ in one operation. Sequence and command shapes:
   in the issue tracker or the incident system of record (Path A Step A2.5); never
   opens a GitHub issue
 - **pr-standards** (github-workflows) — Workaround Classification rubric used to decide when `purge-pr` is the right action
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 - **fast-subagent** (ai-delegation) — the router call used by "Delegate the bulk read", and what a refusal means.

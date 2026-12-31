@@ -39,9 +39,8 @@ partial credit." A 90%-complete multi-terabyte transfer that gets
 interrupted in the last minute is exactly as expensive to retry as one
 interrupted in the first minute. On a large dataset, that turns a brief
 unrelated hiccup — a reboot, a flaky link, a maintenance window — into hours
-of repeated, wasted retransfer. One real migration lost 1.52 TiB of an
-already-sent 3.48 TiB dataset to an unrelated host reboot, purely because
-`-s` was omitted.
+of repeated, wasted retransfer. Receive with `-s` to preserve partial
+progress after an interruption.
 
 ## Checklist for any new send/receive script
 

@@ -23,7 +23,7 @@ not a successful start response. Keep manual-only tools outside this routed skil
 3. Run `untrusted-job --help` and `untrusted-job repos`. Require the repository to match the installed dispatcher's
    approved subset and the requested operation to appear in its help. For Qwen Cloud, check applicable dispatcher
    repository properties and default-branch rulesets before submission. The [public dispatcher contract](
-   https://github.com/jpe-nix/nix-agent-sandbox/blob/2162d8c759f241fac8ef11853cc4ca151bf7bdc7/README.md#host-dispatcher
+   https://github.com/jpe-nix/nix-agent-sandbox/blob/main/README.md#host-dispatcher
    ) requires an active ruleset enforcing pull requests on the default branch; classic branch protection alone does
    not satisfy that contract. Verify any repository opt-in property required by the installed dispatcher too. For
    trusted-local, verify the exact host allowlist match. A refusal or missing proof stops dispatch; do not change

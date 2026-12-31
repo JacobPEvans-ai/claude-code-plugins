@@ -2,7 +2,6 @@
 name: monitoring-first
 description: Read system state from monitoring and close telemetry gaps.
 metadata:
-  version: "1.0.0"
   author: Dryvist
 ---
 
@@ -43,8 +42,7 @@ Keep the alert paths separate:
 
 Support each system-state conclusion with the query or dashboard panel used.
 For a query, record the source, query, and time range; for a dashboard, name
-the dashboard and panel and record the selected time range. When reading logs,
-follow the `log-platform` rule for the log search procedure.
+the dashboard and panel and record the selected time range.
 
 For concrete endpoints, dashboards, and sink routes, consult the private
 estate's **Observability stack** reference.

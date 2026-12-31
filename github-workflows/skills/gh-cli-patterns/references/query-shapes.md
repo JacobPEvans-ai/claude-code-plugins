@@ -29,8 +29,8 @@ variables with `-f`/`-F` instead.
 ## REST vs GraphQL Operation Routing
 
 Fields not returned by `gh pr view --json` need `gh api graphql`. Beyond
-`reviewThreads`, these are GraphQL-only: inline thread structure, resolution
-status, the full `mergeStateStatus` enum.
+`reviewThreads`, these are GraphQL-only: inline thread structure and resolution
+status.
 
 | Operation | Use |
 |---|---|

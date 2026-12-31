@@ -3,7 +3,6 @@ name: github-code-search
 description: Search real code across ~1M public GitHub repos via grep.app — use to see how others solved something, find real API/config-key usage, check if a pattern is idiomatic, or gather prior art. Works via the grep MCP server or a keyless HTTP fallback.
 license: Apache-2.0
 metadata:
-  version: 1.0.0
   author: dryvist homelab
   hermes: '{"category":"research","related_skills":["native-first"],"tags":["search","github","prior-art","code-reuse"]}'
 ---

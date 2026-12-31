@@ -120,10 +120,6 @@ resolve that repo's own default branch first (`main` on trunk repos,
 4. Per-repo summary: branches deleted as content-equivalent, branches
    surfaced for review, branches PR-ified, branches unchanged.
 
-**Origin**: the 2026-05-22 sweep opened 8 dead PRs against `ansible-splunk`
-(6 already-on-main duplicates, 2 workaround anti-patterns). Both filters
-above would have caught all 8 before any CI ran.
-
 ### `--prune-stale <days>` (default 60)
 
 Delete local branches with no open PR and no push activity within `<days>`.
