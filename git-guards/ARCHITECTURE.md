@@ -15,7 +15,8 @@ flowchart TD
     PT_EDIT -->|"matcher: Edit, Write, NotebookEdit"| MBG["main-branch-guard.py\n(PreToolUse)"]
 
     PG --> PG_CLASSIFY{"Classify\ncommand"}
-    PG_CLASSIFY -->|"force push, bulk push\nhook or signing bypass\nadd, commit, push on main\ngh pr comment\nruleset change"| PG_BLOCK["permissionDecision: deny\n(BLOCKED)"]
+    PG_BLOCK["permissionDecision: deny\n(BLOCKED)"]
+    PG_CLASSIFY -->|"force push, bulk push, hard reset\nhook or signing bypass\nadd, commit, push on main\ngh pr comment\nruleset change"| PG_BLOCK
     PG_CLASSIFY -->|"Everything else"| PG_ALLOW["exit 0 / no decision\n(allowed)"]
 
     MBG --> MBG_CHECK{"On main\nbranch?"}
@@ -68,7 +69,7 @@ with no decision and the operation proceeds. Blocking is signalled by emitting a
 These hooks never emit `permissionDecision: ask`. An ask stops the agent and waits for a
 human, so in a scheduled run, CI job, container, or overnight session it stalls until
 timeout and the session goal is abandoned. They never emit `permissionDecision: allow` either:
-risky-but-recoverable commands such as `git reset` get no decision, so the session's own
+risky-but-recoverable commands such as `git rm` get no decision, so the session's own
 permission mode decides.
 
 | Outcome | Mechanism | Effect |

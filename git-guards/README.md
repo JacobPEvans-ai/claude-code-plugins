@@ -6,7 +6,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams.
 
 ## Features
 
-- **git-permission-guard**: Blocks dangerous git/gh commands (force push, hook and signing bypass, bulk pushes)
+- **git-permission-guard**: Blocks dangerous git/gh commands (force and bulk push, hard reset, hook and signing bypass)
 - **main-branch-guard**: Prevents file edits on main branch (enforces worktree workflow)
 
 ## Usage

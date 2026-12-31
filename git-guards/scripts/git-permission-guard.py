@@ -34,6 +34,8 @@ DENY_GIT_ONLY = [
     (r"^config\s+--unset\s+(?:commit|tag)\.gpgsign\b", "unsetting reverts signing to default-off"),
     # A leading "+" on a refspec forces that ref; `-uf` holds the short flag; git accepts `--forc`.
     (r"^push\b.*\s'?(?:--forc|-\w*f|\+)", "force-pushes overwrite remote history"),
+    # Matches `--hard` and the shorter spellings git accepts.
+    (r"^reset\b.*\s--ha(?:r|rd)?\b", "throws away uncommitted work"),
     # Bulk-ref pushes publish every local ref, including local-only bookkeeping
     # refs (agent session bookkeeping branches, scratch branches).
     # git accepts unambiguous long-option prefixes, so match by minimal unique
@@ -69,6 +71,7 @@ DENY_GIT_GUIDANCE = {
     "disables commit/tag signing": "Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.",
     "unsetting reverts signing to default-off": "Enable signing with `git config commit.gpgsign true` or `git config tag.gpgsign true`.",
     "force-pushes overwrite remote history": "Use a regular `git push` for fast-forward updates, or `git revert <commit>` to undo published changes.",
+    "throws away uncommitted work": "Use `git reset --keep <ref>`: it moves the branch the same way, but stops when uncommitted work would be lost.",
     "pushes all local refs at once, publishing local-only refs that were never meant for the remote": "Push only the intended branch with `git push origin <branch>`.",
     "uses a wildcard refspec, publishing every matching local ref": "Push only the intended branch with `git push origin <branch>`.",
     "defines an alias that bulk-pushes local refs": "Define the alias to push only the intended branch, such as `git push origin <branch>`.",
