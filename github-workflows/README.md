@@ -10,7 +10,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams and the master s
 - **`/finalize-pr`** - Finalize PRs for merge: single PR, all repo PRs (`all`), or all org PRs (`org`). Includes bot-authored PRs in all modes.
 - **`/refresh-repo`** - Check PR merge-readiness and sync the local repo with its default branch
 - **`/prune-branches`** - Delete branches and worktrees with nothing useful, local and remote; optional multi-repo sweep
-- **`/rebase-pr`** - Merge a PR using local git rebase + signed commits + a direct push to its base branch (main on trunk repos, develop on git-flow repos)
 - **`/merge-pr`** - Validate PR readiness and merge into its base branch. Merge commit by default,
   `--squash`/`-s` to squash instead. Refuses squash/rebase into main on git-flow repos
 - **`/promote-release`** - Drive the shared workflow's `promote/<version>` promotion PR into `main` on git-flow repos, where release-please tags the promoted commit
@@ -40,8 +39,6 @@ plugin name is `github-workflows`.
 /finalize-pr org          # Finalize all open PRs across org (including bots)
 /refresh-repo             # PR check, default-branch sync
 /prune-branches           # Delete dead branches and worktrees
-/rebase-pr                # Rebase-merge current branch
-/rebase-pr 42             # Rebase-merge specific PR by number
 /merge-pr                 # Validate and merge (merge commit by default)
 /merge-pr 42 --squash     # Validate and squash merge specific PR
 /promote-release          # Drive the promote/<version> promotion PR into main (git-flow repos)

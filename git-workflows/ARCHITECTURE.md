@@ -51,7 +51,6 @@ flowchart LR
     subgraph remote["github-workflows — GITHUB API operations"]
         direction TB
         refresh_repo["/refresh-repo"]:::external
-        rebase_pr["/rebase-pr"]:::external
         finalize_pr["/finalize-pr"]:::external
         merge_pr["/merge-pr"]:::external
         resolve_threads["/resolve-pr-threads"]:::external

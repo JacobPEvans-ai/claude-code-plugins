@@ -47,7 +47,6 @@ flowchart LR
             direction LR
             SHIP["/ship"]
             FINALIZE["/finalize-pr"]
-            REBASE["/rebase-pr"]
             MANUAL["Manual edits"]
             OTHER["Any workflow..."]
         end

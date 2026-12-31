@@ -191,7 +191,6 @@ Every issue MUST have explicit, checkbox-format acceptance criteria.
 
 ## Related Skills
 
-- **rebase-pr** (git-workflows) — Rebase-merge workflow for merging approved PRs
 - **finalize-pr** (github-workflows) — Finalize PR state before merging
 - **git-workflow-standards** (git-workflows) — Branch and worktree conventions that feed into PRs
 - **pr-stacks** (github-workflows) — stack submission and merge tracking
