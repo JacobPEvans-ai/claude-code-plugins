@@ -194,7 +194,6 @@ Emit the /gh-cli-patterns **Canonical PR Status Summary** titled
 ## Related Skills
 
 - merge-pr (github-workflows) — merge after finalize-pr reports ready
-- rebase-pr (github-workflows) — alternative merge strategy after finalize-pr reports ready
 - resolve-pr-threads (invoked internally), pr-standards, gh-cli-patterns (github-workflows)
 - code-quality-standards (code-standards)
 - For branch creation and PR-branch sync, follow the Git Town rule linked in 2.2.

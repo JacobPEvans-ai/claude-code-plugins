@@ -11,7 +11,6 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | --- | --- | --- | --- |
 | Sync repo | `/refresh-repo` | `github-workflows` | PR readiness + local default-branch fast-forward |
 | Prune dead branches, worktrees | `/prune-branches` | `github-workflows` | Local and remote |
-| Rebase + merge PR | `/rebase-pr` | `github-workflows` | Local rebase-merge |
 | Merge PR | `/merge-pr` | `github-workflows` | Merge commit by default; `--squash`/`-s` to squash |
 | Pre-commit architecture | `/pre-commit-architecture` | `git-workflows` | Hook/config homes |
 | Shared workflow org refs | `/shared-workflow-org-refs` | `github-workflows` | Literal `uses:` owners |

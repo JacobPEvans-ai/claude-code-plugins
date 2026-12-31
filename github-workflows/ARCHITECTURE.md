@@ -25,15 +25,15 @@ graph LR
 ## 1. Skill Dependency Map
 
 All skills and their cross-plugin dependencies. `/refresh-repo`,
-`/prune-branches`, `/rebase-pr`, `/merge-pr`, `/promote-release`,
+`/prune-branches`, `/merge-pr`, `/promote-release`,
 `/pr-stacks`, and
 `/gh-cli-patterns` are local to this plugin (no cross-plugin hop) —
-`/merge-pr`, `/rebase-pr`, and
-`/promote-release` all consume the canonical PR-readiness gate and the
+`/merge-pr` and
+`/promote-release` both consume the canonical PR-readiness gate and the
 default-branch detection from `/gh-cli-patterns` directly. On a git-flow repo,
-`/rebase-pr` refuses a `main`-targeting PR outright, `/merge-pr` refuses only a
+`/merge-pr` refuses only a
 `--squash`/`-s` attempt against `main` (a plain merge-commit call is a valid
-promotion), and both point to `/promote-release`, which invokes `/merge-pr`
+promotion) and points to `/promote-release`, which invokes `/merge-pr`
 directly for the actual merge.
 
 ```mermaid
@@ -42,7 +42,6 @@ flowchart TD
     FPR["/finalize-pr"]:::ai
     RPT["/resolve-pr-threads"]:::ai
     SMP["/merge-pr"]:::ai
-    RBP["/rebase-pr"]:::ai
     PRR["/promote-release"]:::ai
     RFR["/refresh-repo"]:::ai
     PBR["/prune-branches"]:::ai
@@ -69,14 +68,12 @@ flowchart TD
     RPT -->|"Step 3"| RCR
 
     SMP -->|"refuses --squash, points to (git-flow + base=main)"| PRR
-    RBP -->|"refuses, points to (git-flow + base=main)"| PRR
     PRR -->|"drives PR to mergeable"| FPR
     PRR -->|"invokes for the merge commit"| SMP
 
     FPR -.->|"reference"| GCP
     SHIP -.->|"reference"| GCP
     SMP -.->|"reference"| GCP
-    RBP -.->|"reference"| GCP
     PRR -.->|"reference"| GCP
     RFR -.->|"reference"| GCP
     RPT -.->|"reference"| GCP

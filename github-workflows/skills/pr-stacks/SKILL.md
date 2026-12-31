@@ -69,5 +69,4 @@ requests CLI commands* docs; the upstream `gh-stack` skill covers it in depth.
 - pr-standards (github-workflows) — PR creation guards, issue linking
 - git-workflow-standards (git-workflows) — branch hygiene and worktree cleanup
 - merge-pr (github-workflows) — merges the stack-aware way
-- rebase-pr (github-workflows) — local rebase-merge for individual PRs
 - prune-branches (github-workflows) — protects `--base` refs, so stack layers are safe
