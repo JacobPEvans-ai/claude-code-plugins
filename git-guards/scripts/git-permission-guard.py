@@ -35,7 +35,7 @@ DENY_GIT_ONLY = [
     # A leading "+" on a refspec forces that ref; `-uf` holds the short flag; git accepts `--forc`.
     (r"^push\b.*\s'?(?:--forc|-\w*f|\+)", "force-pushes overwrite remote history"),
     # Matches `--hard` and the shorter spellings git accepts.
-    (r"^reset\b.*\s--ha(?:r|rd)?\b", "throws away uncommitted work"),
+    (r"^reset\b.*\s--h(?:a(?:rd?)?)?\b", "throws away uncommitted work"),
     # Bulk-ref pushes publish every local ref, including local-only bookkeeping
     # refs (agent session bookkeeping branches, scratch branches).
     # git accepts unambiguous long-option prefixes, so match by minimal unique

@@ -171,6 +171,7 @@ all_pass &= check("git clean", "git clean -fd", "silent_allow")
 
 # git reset --hard - DENY: can lose uncommitted work; --keep stops instead
 all_pass &= check("git reset --hard", "git reset -q --hard origin/main", "deny")
+all_pass &= check("git reset --h", "git reset --h origin/main", "deny")
 all_pass &= check("git reset --keep", "git reset -q --keep origin/main", "silent_allow")
 
 # git push --force origin main - must DENY (DENY_GIT_ONLY: any force-push is denied)
