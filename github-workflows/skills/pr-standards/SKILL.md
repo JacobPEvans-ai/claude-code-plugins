@@ -94,8 +94,8 @@ Use `Related to #X` for partial.
 
 If the PR also resolves an operational incident, add a `Zammad: <full ticket
 URL>` line alongside `Closes #X`. GitHub's auto-close syntax does not reach
-Zammad — update the ticket separately (`zammad_update_ticket` when that MCP
-tool is available, otherwise the REST update in `track-followups` step 1).
+Zammad: ask the Zammad clerk through `ask-clerk` to update the ticket, or list the
+update in your report when the clerk is unavailable.
 
 ## AI Mention Policy
 

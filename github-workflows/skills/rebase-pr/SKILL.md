@@ -200,7 +200,7 @@ git rebase --continue
 Wait for CI with `gh pr checks <PR_NUMBER> --watch --interval 15`, then retry push.
 
 **PR already merged:**
-Skip Steps 1–6. Go directly to Step 7 cleanup.
+Skip Steps 1–5. Go directly to Step 6 cleanup.
 
 **merge-base --is-ancestor exits non-zero:**
 The base branch moved while you were waiting for CI. Follow the Git Town rule
