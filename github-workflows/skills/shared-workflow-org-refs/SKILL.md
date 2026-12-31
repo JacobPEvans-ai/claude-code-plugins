@@ -13,7 +13,8 @@ Two hard GitHub constraints:
 
 - `uses:` cannot contain expressions or variables — the owner is always a literal.
   `uses: ${{ vars.X }}/repo/...@ref` is rejected. No org variable can centralize it.
-- `uses:` does NOT follow repository transfer/rename redirects (by design). API, git, and the browser DO follow them; Actions does not.
+- `uses:` does not follow repository transfer/rename redirects (by design).
+  API, git, and the browser do follow them; Actions does not.
 
 Consequence: when a shared-CI repo changes orgs, every consumer's `uses:` fails at parse time
 (the run shows zero jobs and "workflow was not found"). There is no runtime variable that prevents this.
@@ -45,4 +46,4 @@ Shared generic CI, release, lint, and Renovate configuration lives in
 1. `gh search code 'OLD_OWNER/REPO' --owner dryvist` (and `--owner JacobPEvans-personal`), filtered to `.github/workflows/*.yml`.
 2. Per consumer repo: swap only the `uses:` owner segment, preserving path and `@ref`; one PR per repo.
 3. Skip docs and files that are not reusable-workflow callers.
-4. Token tiers: dryvist repos → DRYVIST; JacobPEvans-personal repos → PRIVATE.
+4. Use the credential tier allowed by the target repository's access policy.

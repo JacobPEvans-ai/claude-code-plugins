@@ -13,26 +13,6 @@ the named document; copyright, crawl, and retrieval dates do not establish
 publication. Existing retrieval records are retained. Undated documentation
 is supplementary. Sources older than 12 months are background only; none
 supplies a new rule here. No practitioner sources are used.
-Reverified **2026-11-09**: A1–A3 match their registered publication dates,
-O1 is unchanged, O2 (`f53c624`, 2026-10-13) and O3 (`9d2b318`,
-2026-09-30) remain the latest revisions touching those documents, and the
-2026-10-22 subagent-folding article is unchanged. The current Agent Skills
-documentation (see S6 in the [skill source register](skill-sources.md))
-confirms the name/description limits and body-length guidance this estate
-applies to skills. No registered source contradicts this skill's rules. The
-recheck also registered O4, revised **2026-11-09** and dated after this
-refresh, and SKILL.md now applies its read-only tool-surface rule.
-Refreshed **2026-11-09** against the **2026-11-08** agent-standards
-revision: its source IDs resolve through per-publisher Anthropic, OpenAI,
-ecosystem, and platform files, and the rules below were registered and
-folded into SKILL.md where this skill did not already carry them. The same
-pass registered A13, D5, and D7 for the applied rules, and the shared
-evaluation-conduct rules are owned once by skill-builder and applied here
-by reference; the same pass registered R1 for the calibration position-bias
-check and moved the grader-calibration protocol's single home into
-skill-builder. A same-day second pass registered A26, the Claude Code
-subagents documentation, for the subagent-description rule SKILL.md now
-applies beside the effort, background-command, and safeguard-stop rules.
 
 ## Dated source register
 

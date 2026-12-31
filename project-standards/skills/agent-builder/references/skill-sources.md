@@ -1,18 +1,10 @@
 # Skill authoring sources
 
-Research cutoff: **2026-11-06**; provenance clarified **2026-11-07**.
+Research cutoff: **2026-11-06**.
 Each record separates publication/revision from retrieval. Existing retrieval
-dates are retained; S4, S5, and A3 were rechecked on **2026-11-07**. Undated pages do not
+dates are retained. Undated pages do not
 establish recency; material over 12 months old is background only.
 No practitioner source is required for this refresh.
-Reverified **2026-11-09**: S1–S5, E1, and the shared A1–A3/O1–O4 records
-match their registered dates and pinned revisions, and no current source
-contradicts the applied rules; the entries below record what the recheck
-added. The same recheck refreshed against the **2026-11-08** agent-standards
-revision, registering the rules this skill lacked; SKILL.md now applies them
-through the shared register. A same-day second pass against the S6 pages
-added their reserved-name and no-XML-tag specification limits, which
-SKILL.md now states with the name rule.
 
 ## Skill-specific register
 
@@ -25,7 +17,11 @@ SKILL.md now states with the name rule.
 | S5 | Google [Gemini CLI skill precedence](https://geminicli.com/docs/cli/skills/#precedence-and-aliases) | Updated 2026-04-30 | 2026-11-07 | Same-name scope and alias precedence; selected resource path and revision verification. Outside the preferred 4-month window; within 12 months. |
 | E1 | Local skill authoring limits (repository `AGENTS.md`) | Revised [2026-11-06](https://github.com/dryvist/claude-code-plugins/commit/6790c0dde3767577f543ed7cad9e3bd2af92294c) | 2026-11-06 | 1,024-byte description maximum, approximately 250-character target, canonical placement, self-contained execution, inline safety. |
 | S6 | Anthropic Agent Skills [overview](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview) and [best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) | Unavailable (undated current documentation) | 2026-11-09 | Specification limits: name up to 64 characters lowercase/hyphenated and free of the reserved words `anthropic` and `claude`; name and description free of XML tags; description up to 1,024 characters non-empty; SKILL.md body under 500 lines; references one level deep with a table of contents in files over 100 lines; avoid time-sensitive wording. |
-| S7 | Anthropic [Claude Code changelog, 2.1.321](https://code.claude.com/docs/en/changelog#2-1-321) | Released 2026-11-09 | 2026-11-09 | Headless skill trials set `CLAUDE_CODE_PLUGIN_DIR_WATCH=0` so skills cannot reload mid-trial; skills are not loaded from a nested `.claude/skills` directory under `~/.claude/plugins`. |
+| S7 | Anthropic Claude Code changelog | 2026-11-09 | 2026-11-09 | Disable plugin directory watching during trials. |
+
+S7 source: [Claude Code changelog](https://code.claude.com/docs/en/changelog).
+Trials set `CLAUDE_CODE_PLUGIN_DIR_WATCH=0`.
+Nested `.claude/skills` directories under `~/.claude/plugins` are not loaded.
 
 ## Shared dated sources
 
@@ -63,10 +59,9 @@ tables across the builders. Both directories ship in the same plugin.
 
 - E1's byte budget is stricter than the public 1,024-character skill format.
   Check UTF-8 bytes independently; the units are not interchangeable.
-- The operator-required installed estate authoring standard, version 5.10.0,
-  supplies the on-demand token budget applied on 2026-11-06. Its publication
+- The operator-required installed estate authoring standard supplies the
+  on-demand token budget applied on 2026-11-06. Its publication
   date is unavailable; retrieved 2026-11-06 and consulted again 2026-11-07.
-  The current E1 file does not contain those numbers.
   The entrypoint keeps that binding budget inline; CI separately checks lines.
   Local policy is not attributed to an upstream vendor or a conversion formula.
 - Keep essential safety inline even when another file repeats it. Upstream

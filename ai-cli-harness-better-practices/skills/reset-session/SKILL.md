@@ -9,7 +9,7 @@ metadata:
 
 # Reset session
 
-A compaction carries over its summary and up to 25,000 tokens of loaded skills. `/clear` carries over nothing, and the
+A compaction carries over its summary and selected loaded context. `/clear` carries over nothing, and the
 process keeps its model, effort, permission mode, start options, timers and background jobs.
 
 ## 1. Write the handoff

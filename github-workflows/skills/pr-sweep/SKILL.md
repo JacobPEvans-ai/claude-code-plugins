@@ -12,7 +12,7 @@ decides **which** PRs move and **in what order**; it never reimplements
 merging — repairs go to `/finalize-pr`, merges to `/merge-pr` (method
 resolution owned there: pass no method flag, state no default).
 Branch and PR-target conventions follow the
-[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+[Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
 ## Completion contract
 

@@ -1,6 +1,8 @@
 ---
 name: nix-tool-policy
-description: Use when installing or choosing CLI tools in a Nix flake repo, editing flake.nix or home-manager config, or when tempted to pip/pipx/uv/brew/npm install anything. Tools come from the dev shell or nix shell — never ad-hoc package managers.
+description: >-
+  Use when choosing or installing CLI tools in a Nix flake repo, editing flake.nix or home-manager config, or when
+  tempted to install anything with pip, pipx, uv, brew or npm. Tools come from the dev shell or nix shell.
 ---
 
 # Nix Tool Policy

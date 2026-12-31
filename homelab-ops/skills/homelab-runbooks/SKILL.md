@@ -5,9 +5,8 @@ description: Use when powering on a sleeping DR node, converging DNS records for
 
 # Homelab Operations Runbooks
 
-Generic, vendor/topology-neutral runbooks for recurring homelab operator
-tasks. Every identifier below is a placeholder — substitute your own node
-names, domain, and env-var values; never commit real ones.
+Runbooks for recurring homelab operator tasks. Use placeholders below; substitute
+your node names, domain, and env-var values. Never commit real ones.
 
 ## Operating note: secrets are var-names, never values
 
@@ -16,9 +15,8 @@ variable name** (e.g. `IDRAC_USERNAME`, `<NODE>_BMC_HOSTNAME`), never a
 literal value. When writing runbooks, commits, or PRs in a public repo:
 reference the variable name that holds a secret, not the secret itself, and
 never a real hostname/IP/node name either — use `<node>` / `proxmox-N` /
-`<domain>` placeholders. See also: always address a host by its **FQDN**,
-never a hardcoded IP — IPs are derived from a VLAN + host-id scheme and
-silently go stale the moment a guest moves.
+`<domain>` placeholders. Always address a host by its **FQDN**, never a
+hardcoded IP: an address goes stale the moment a guest moves.
 
 ## Runbook 1: Power-managed DR node wake (Dell PowerEdge / iDRAC)
 

@@ -68,17 +68,6 @@ All plugins sourced from `jacobpevans-cc-plugins`.
 | Git worktrees | `superpowers:using-git-worktrees` | Feature isolation |
 | Interactive CLI | `superpowers:using-tmux-for-interactive-commands` | vim, rebase -i |
 
-## Task Agents & Plugins
-
-| Intent | Name | Type | Notes |
-| --- | --- | --- | --- |
-| Review a PR | `pr-review-toolkit` | plugin | Multi-agent review |
-| Review code | `code-reviewer` | agent | Confidence-scored |
-| Resolve PR threads | `pr-thread-resolver` | agent | After comments |
-| Fix CI failures | `ci-fixer` | agent | Fix CI on PRs |
-| Implement issues | `issue-resolver` | agent | For shaped issues |
-| Review documentation | `docs-reviewer` | agent | Markdown validation |
-
 ## Related Skills
 
 - **`/agentops:skill-builder`** — Use when authoring skills; this repository's limits are in AGENTS.md

@@ -117,7 +117,7 @@ see [github-actions-silent-failures](../../github-actions-silent-failures/SKILL.
 ## Section 1 vs Section 2
 
 - **Section 1**: Only the PRs targeted by this invocation (the ones being finalized/shipped)
-- **Section 2**: ALL open PRs in every affected repo — including ones completely unrelated to
+- **Section 2**: all open PRs in every affected repo — including ones completely unrelated to
   this invocation. This gives a full picture of outstanding work.
 
 ## Merge commands

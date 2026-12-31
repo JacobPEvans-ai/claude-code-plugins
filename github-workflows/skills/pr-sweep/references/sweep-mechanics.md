@@ -247,7 +247,7 @@ makes it uncertain.> Question: <specific yes/no>.
 
 On Claude projects, run one project thread per repository instead of the local
 worker fan-out; see the
-[claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
+[claude-projects rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/claude-projects.md).
 
 ### Round report template
 

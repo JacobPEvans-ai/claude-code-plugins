@@ -122,7 +122,7 @@ For each thread group:
 1. Read the code at the referenced location(s)
 2. Check the claim, then fix the issue or answer with verifiable evidence.
    Acknowledgment alone does not address a finding.
-3. If implementing a fix, make the change and commit (do NOT push yet)
+3. If implementing a fix, make the change and commit it; push in Step 5.
 4. Reply to each inline comment using the **REST reply pattern** from /gh-cli-patterns
    and include that item's exact `<!-- addressed: <id> -->` marker.
    Replace `<OWNER>`, `<REPO>`, `<PR_NUMBER>`, `<DATABASE_ID>` before running:
@@ -131,7 +131,7 @@ For each thread group:
 gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments/<DATABASE_ID>/replies -f body="your reply <!-- addressed: inline-<DATABASE_ID> -->"
 ```
 
-`<DATABASE_ID>` is the NUMERIC value from the fetch response, NOT the PRRT_ node ID.
+`<DATABASE_ID>` is the numeric value from the fetch response, not the PRRT_ node ID.
 
 Track results per thread:
 

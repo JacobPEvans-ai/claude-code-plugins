@@ -22,14 +22,16 @@ credential; it says nothing about the hardware behind it.
 Before **any** power action (reset, cycle, off), confirm the chassis serial
 matches the machine you intend to touch:
 
+Set `IDRAC_USERNAME` and `IPMITOOL_PASSWORD` from the secret store. `-E`
+reads the password from `IPMITOOL_PASSWORD` without exposing it in arguments.
+
 ```bash
-ipmitool -I lanplus -H "$BMC" -U root -P "$PW" fru      # chassis/product serial
+ipmitool -I lanplus -H "$BMC" -U "$IDRAC_USERNAME" -E fru  # chassis/product serial
 curl -sk "https://$BMC/redfish/v1/" | jq '.Oem.Dell'     # ManagerMACAddress, ServiceTag
 ```
 
 If the serial doesn't match, or you can't get one, **do not issue a power
-command.** This is not theoretical — guessing a BMC name from a node's role
-has power-cycled the wrong live machine in this exact scenario.
+command.** A BMC name does not prove which chassis is behind it.
 
 ## Headless bring-up
 
@@ -108,7 +110,7 @@ undocumented change here is invisible forever.
 | Generation | Redfish | Virtual media | Notes |
 | --- | --- | --- | --- |
 | iDRAC 6 (11G) | none — 404 everywhere | broken | Use `ipmitool -I lanplus`, never Redfish. Falls back to Ventoy USB for install media. |
-| iDRAC 9, firmware 3.x | partial (1.0.2) — no `/Memory`, no `/Storage` | NFS/CIFS only, `InsertMedia` returns 405 | Old-firmware symptoms below. |
+| Earlier firmware | partial; no `/Memory` or `/Storage` | NFS/CIFS; `InsertMedia` returns 405 | — |
 | iDRAC 9, firmware 4.x+ | full | HTTP, NFS, CIFS, Redfish `InsertMedia` | Full HTML5 console with an Enterprise license. |
 
 A `404`/`405` on old firmware is the generation talking, not a broken BMC —
@@ -163,8 +165,11 @@ model rather than trying to skip ahead.
   instead — it pushes the file straight to the BMC with no share and no
   catalog:
 
+  Set `$BMC_NETRC` to a permission-restricted netrc file sourced from the
+  secret store; do not pass credentials as command arguments.
+
   ```bash
-  curl -sk -u "root:$PW" -X POST \
+  curl -sk --netrc-file "$BMC_NETRC" -X POST \
     "https://$BMC/redfish/v1/UpdateService/MultipartUpload" \
     -F 'UpdateParameters={"Targets":[],"@Redfish.OperationApplyTime":"Immediate"};type=application/json' \
     -F "UpdateFile=@/path/to/FIRMWARE.EXE;type=application/octet-stream"

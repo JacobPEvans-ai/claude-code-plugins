@@ -8,7 +8,7 @@ allowed-tools: Bash(git *), Bash(gh *), Bash(pre-commit *), Bash(npm run lint*),
 
 # Ship
 
-> ⛔ **NOT RESUMABLE.** Run from Step 0 on every `/ship` invocation. Never refer to
+> ⛔ **Not resumable.** Run from Step 0 on every `/ship` invocation. Never refer to
 > "the PR I just finalized" or "already verified" from an earlier message.
 
 ## Rate Limit Awareness
@@ -114,7 +114,7 @@ and scope boundaries. Use the [10-20 line template](references/ship-dispatch.md#
 
 ## Step 3: Aggregate Results
 
-Wait for all `/finalize-pr` agents to complete. **Re-verify live state before reporting
+Wait for all `/finalize-pr` invocations to complete. **Re-verify live state before reporting
 "Ready to merge".** For each PR reported ready in Step 2, run both /gh-cli-patterns gates.
 
 - **Gate 1**: the
@@ -149,4 +149,4 @@ PRs in the current repo, including unrelated ones.
 - merge-pr (github-workflows) — merge a PR after ship reports it ready
 - gh-cli-patterns (github-workflows) — command shapes, PR gate, code-scanning query
 - For branch creation and PR-branch sync, follow the
-  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+  [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).

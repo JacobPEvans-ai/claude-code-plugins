@@ -28,7 +28,7 @@ infrastructure.
    timestamp.
 
 4. **Attach virtual media through the path your generation actually
-   supports** (see the generation table above) — old firmware silently
+   supports** (see the generation table in [the parent skill](../SKILL.md)) — old firmware silently
    narrows this to NFS/CIFS only, or to nothing at all.
 
 5. **Set a one-time boot override before rebooting**, so the node doesn't

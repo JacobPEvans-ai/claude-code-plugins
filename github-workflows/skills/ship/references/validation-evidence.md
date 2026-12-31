@@ -3,8 +3,7 @@
 Reference detail for `ship` Step 3. Loaded on demand.
 
 After both gates pass for a PR, record the evidence so a later session can
-trust the change without re-verifying (refs
-dryvist/ai-assistant-instructions#749):
+trust the change without re-verifying:
 
 ```bash
 head_sha=$(gh pr view <PR_NUMBER> --json headRefOid --jq '.headRefOid')

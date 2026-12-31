@@ -80,12 +80,6 @@ become permanent tech debt if merged without acknowledgement. Four red flags:
 **Three or more red flags → recommend close, not merge.** Workarounds get an
 upstream issue and an exit criterion before merging, or they are rejected.
 
-Origin: 2026-05-22 `ansible-splunk` PRs #216 (asymmetric inline of 1 of 6
-imports, references a non-existent sync mechanism) and #218
-(cron-retrigger band-aid with no exit criterion). Both reached
-`mergeStateStatus: CLEAN` and would have merged under a mechanical-gate
-review.
-
 ## Issue-PR Bidirectional Linking
 
 Every PR body must include (bot PRs exempt):
@@ -100,8 +94,8 @@ Use `Related to #X` for partial.
 
 If the PR also resolves an operational incident, add a `Zammad: <full ticket
 URL>` line alongside `Closes #X`. GitHub's auto-close syntax does not reach
-Zammad — update the ticket separately (`zammad_update_ticket` when that MCP
-tool is available, otherwise the REST update in `track-followups` step 1).
+Zammad: ask the Zammad clerk through `ask-clerk` to update the ticket, or list the
+update in your report when the clerk is unavailable.
 
 ## AI Mention Policy
 
@@ -202,4 +196,4 @@ Every issue MUST have explicit, checkbox-format acceptance criteria.
 - **git-workflow-standards** (git-workflows) — Branch and worktree conventions that feed into PRs
 - **pr-stacks** (github-workflows) — stack submission and merge tracking
 - **gh-cli-patterns** (github-workflows) — Canonical default-branch detection (trunk vs git-flow)
-- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+- For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).

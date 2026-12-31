@@ -1,6 +1,4 @@
-# GraphQL Queries — Moved
+# GraphQL query reference
 
-<!-- This file has been consolidated into gh-cli-patterns. -->
-
-> **Moved**: All GraphQL query shapes (fetch-threads, count-unresolved, mutations) are now
-> in **`gh-cli-patterns` (github-workflows)**. Consult that skill for the canonical commands.
+Canonical GraphQL query shapes and mutations live in the
+[Review-Thread Queries section](../gh-cli-patterns/SKILL.md#canonical-review-thread-queries).

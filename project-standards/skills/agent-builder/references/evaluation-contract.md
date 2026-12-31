@@ -96,4 +96,4 @@ failed action-gate callback blocks the protected action, and that failure
 path is tested. Verify
 effective permissions in each harness: skill tool metadata alone is not a
 sandbox, and a final-output check cannot prevent an earlier tool side effect.
-Sources: A2, A18, O2, G2, O10, A22 in the [source register](skill-sources.md).
+Sources: A2, A18, O2, G2, O10, A22 in the [source register](sources.md).

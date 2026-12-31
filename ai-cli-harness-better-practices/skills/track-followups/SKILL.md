@@ -3,7 +3,6 @@ name: track-followups
 description: "Record triaged follow-up work where it'll be seen: create the item in Vikunja or Zammad (incidents), deduplicating first and reporting the id. Use when session work outlives it or items were triaged elsewhere. Never opens a GitHub issue."
 license: Apache-2.0
 metadata:
-  version: "1.2.0"
   author: "dryvist homelab"
   hermes: '{"category":"workflow","related_skills":["wrap-up"],"tags":["tracking","followups","triage"]}'
 ---
@@ -41,29 +40,9 @@ is a plain URL each way; there is no integration to configure.
 
 ### 1. Confirm the route is there
 
-Every tracker call goes through the app's clerk with the `ask-clerk` skill
-(jpe-ai-delegation): `agent-vikunja-clerk` for work items, `agent-zammad-clerk` for
-incidents. Never call `mcp__vikunja__*` tools or the Vikunja API directly. The clerk
-deduplicates, resolves the project, writes, and reads the write back, so steps 2 to 4
-are one request each, sent through `ask-clerk`.
-
-When the router answers `400` unknown model for `agent-zammad-clerk`, that clerk is
-switched off: reach Zammad over REST instead. It reads `ZAMMAD_URL` (already ending in `/api/v1`) and
-`ZAMMAD_HTTP_TOKEN` from the environment, for example a `.env` file loaded into
-the shell. Never print the token:
-
-```bash
-# zammad_api <api path> [curl args]
-zammad_api() { p=$1; shift; curl -sS \
-  -H "Authorization: Token token=$ZAMMAD_HTTP_TOKEN" -H "Content-Type: application/json" \
-  "$ZAMMAD_URL$p" "$@"; }
-zammad_api /tickets/search -G --data-urlencode limit=5 --data-urlencode expand=false \
-  --data-urlencode 'query=state.name:(new OR open) AND title:"<phrase>"'   # search
-zammad_api /tickets -X POST -d '<the step 4b ticket as JSON>'              # create
-zammad_api /tickets/<id> -X PUT -d '<fields>'                              # update / close
-```
-
-See [tracker API traps](references/tracker-api-traps.md) before making Zammad API calls.
+Work-item and incident calls go through their app clerk with `ask-clerk`.
+Never call an app's API, MCP tools, or web UI directly. If the clerk is
+unavailable or returns an unknown model, use the listing behavior below.
 
 No route available for a destination means this skill
 **falls back to listing** those items and says so in one line — it does not
@@ -80,7 +59,6 @@ Search the destination for an existing open item covering the same thing.
 ```text
 tracker:   ask-clerk vikunja: "List open tasks about <distinctive phrase>."
 incidents: ask-clerk zammad:  "List open tickets about <distinctive phrase>."
-           (or the REST search in step 1 when that clerk is off)
 ```
 
 A match means **update it** — add a comment carrying the new evidence — rather than
@@ -127,18 +105,9 @@ resolved_when: probe:<bounded query the reviewer can re-run>
              | ttl:<days, for hygiene only>
 ```
 
-```text
-mcp__zammad__zammad_create_ticket {
-  title:   "<what happened or what is weak — specific, not a category>",
-  group:   "<the incident group this Zammad install uses>",
-  article: { body: "<the type: / resolved_when: block above, then the full
-                      narrative — timeline, hosts, what depended on what>" },
-  tags:    ["type:<outage|weakness|hygiene>"]
-}
-```
-
-Then set these fields — inline on create if the tool accepts them, otherwise
-follow with `PUT /tickets/<id>` through the same `zammad_api` helper:
+Ask the Zammad clerk to create the ticket with the required fields and the
+`type` / `resolved_when` block in its first article. Require readback of the
+created ticket and its required fields.
 
 - `detection_method`: `probe` | `user-report` | `alert` | `agent` | `other`
   — a Claude session filing its own finding uses `agent`.
@@ -153,9 +122,9 @@ Closure differs by `type`, and it is never "looks fixed":
 | --- | --- | --- |
 | `outage` | a probe confirms recovery | re-run the `resolved_when` probe, then close |
 | `weakness` | the linked PR merges or the linked task is done | verify the link, then close |
-| `hygiene` | its `ttl` elapses | move to **pending close** (`state_id: 6` + `pending_time`) at the ttl — never straight to `closed` on "probably fine" |
+| `hygiene` | `ttl` elapses | Ask the clerk to set pending close; do not close on "probably fine". |
 
-Every close sets `root_cause` in the same `PUT`, whichever type it is.
+Every close request asks the clerk to set `root_cause`, whichever type it is.
 
 For plain work items with no incident shape, use step 4 (Vikunja) instead —
 this step is for the incident destination only.

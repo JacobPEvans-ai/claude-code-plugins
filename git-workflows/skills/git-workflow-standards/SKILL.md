@@ -5,9 +5,9 @@ description: Use for branch hygiene, merge conflict resolution, and worktree cle
 
 # Git Workflow Standards
 
-For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/v1/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
+For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).
 
-Every branch with commits MUST have an associated PR.
+Every branch with commits must have an associated PR.
 Orphaned branches must get a PR or be deleted.
 
 **Stale branch** (worktree-paired, bare local, or remote-only — see
@@ -26,7 +26,7 @@ worktree-paired branches — Git blocks removal of dirty worktrees — and
 
 ## Merge Conflict Resolution
 
-**NEVER assume newer is correct.** Analyze both versions.
+Never assume newer is correct. Analyze both versions.
 
 1. **Understand** — read full file, check `git log --oneline -10 -- <file>`
 2. **Analyze** — identify what each side changed and why, check compatibility
