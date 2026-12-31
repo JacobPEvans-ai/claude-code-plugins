@@ -6,7 +6,7 @@ export type Verdict = { verdict: 'safe' | 'unsafe'; reason: string }
 export type Sandbox = 'read-only' | 'workspace-write'
 export type Family = 'luna'
 export type Route = { family: Family; effort: string }
-export type AgyFamily = 'helium'
+export type AgyFamily = 'helium' | 'sonnet'
 export type AgyRoute = { family: AgyFamily }
 
 // 'bulk-complex' comes before 'bulk' and 'complex' so `pickLabel` matches the longer word first.
@@ -24,8 +24,9 @@ export const CODEX: Record<Label, Route> = {
   deep: { family: 'luna', effort: 'xhigh' },
 }
 
-// The launcher supplies the agy model; automatic routing has no model fallback.
+// AGY_MODEL supplies agy's Gemini model; an exhausted weekly quota sends non-review work to its Sonnet pool.
 export const AGY_MODEL_ENV = 'AGY_MODEL'
+export const AGY_SONNET_MODEL = 'claude-sonnet-latest'
 
 export const AGY: Record<Label, AgyRoute> = {
   bulk: { family: 'helium' },
@@ -39,8 +40,8 @@ export const AGY: Record<Label, AgyRoute> = {
 // Plan and deep judgment is advice: it never writes.
 export const isAdvisory = (label: Label): boolean => label === 'plan' || label === 'deep'
 
-// Claude models are banned for delegated work by operator order. There is no Claude rung: a spawn no non-Claude
-// executor answers is refused, and no executor row may name a Claude model.
+// Claude models of the session's subscription are banned for delegated work by operator order; Sonnet inside agy is the
+// one exception. A spawn no executor answers is refused, and no executor row may name a Claude model.
 export const CLAUDE_MODEL_NAMES = ['haiku', 'sonnet', 'opus', 'fable'] as const
 
 export const CLASSIFIER = `Classify the delegated task into one word. Go down this list and take the first line that is true.
@@ -355,11 +356,11 @@ export function agyAnswer(stdout: string): { text?: string; status?: string } {
 // The only way to build an `agy` command. Reject mismatched families, effort flags, and forbidden models.
 export function agyArgv(sandbox: Sandbox, route: AgyRoute, model: string | undefined, prompt: string, cwd?: string): string[] {
   const { family } = route as { family: string; effort?: unknown }
-  if (family !== 'helium') throw new Error(`agy model must be the helium family, got ${family}`)
+  if (family !== 'helium' && family !== 'sonnet') throw new Error(`agy model family must be helium or sonnet, got ${family}`)
   if ('effort' in route) throw new Error('agy model does not use an effort flag')
   const configuredModel = model?.trim()
   if (!configuredModel) throw new Error(`${AGY_MODEL_ENV} is required; configure the agy model in the environment`)
-  if (forbiddenModel(configuredModel)) throw new Error('agy model must not be a Claude model')
+  if (family === 'sonnet' ? model !== AGY_SONNET_MODEL : forbiddenModel(configuredModel)) throw new Error('agy model must not be a Claude model')
   if (!prompt.trim()) throw new Error('agy prompt is required')
   const mode = sandbox === 'read-only' ? 'plan' : 'accept-edits'
   return ['agy', '--model', configuredModel, '--mode', mode, '--sandbox', '--output-format', 'stream-json', ...(cwd ? ['--add-dir', cwd] : []), `--print=${prompt}`]
