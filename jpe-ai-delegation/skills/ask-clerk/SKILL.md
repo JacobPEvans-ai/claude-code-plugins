@@ -22,10 +22,15 @@ loaded alone.
 - Never retry a `refused` request with other wording, and never reach the app
   another way after `unavailable`. Report it.
 - Never bundle different searches or changes into one request. The same change
-  on several YouTrack issues is one request with their keys, at most 25. The
-  Vikunja and Zammad clerks change one record per request.
+  on several YouTrack issues is one request with their keys, at most 25: the
+  clerk returns a batch ID, the operator approves it in Slack, and a second
+  request applies that batch. The Vikunja and Zammad clerks change one record
+  per request; a link between two records counts as one.
 - Never wait for a clerk while other work is open. Send, go on, and read the
-  answer later. Answer the operator first.
+  answer later; run `ask-agent` in the background. Tell the operator what is
+  still open.
+- Never send a write again because its answer is missing or malformed. Ask the
+  clerk to read the record first. Never split a batch into single writes.
 
 ## How to call it
 
@@ -60,8 +65,7 @@ Send one request in plain words per `a2a_send_message` call, in `text`. Omit
 The reply text uses the same JSON envelope described under
 [Reading the answer](#reading-the-answer). A send can return before the
 answer: send all requests first, then read each task with `a2a_get_task` and
-`refresh: true`. Never send a request again because its answer is missing; its
-task still runs.
+`refresh: true`. A task without an answer still runs.
 
 If the MCP server is missing or a call returns `401` or `403`, report it.
 Never access the app directly.
@@ -87,9 +91,10 @@ One JSON object, every key always present:
   hold that clerk: report it. `400` naming an unknown model means that clerk is
   switched off on this router: report it; there is no fallback path to the app.
   A `5xx` or a timeout usually means the request did too much for the clerk's
-  time limit: split it into one request per topic or record once, then report.
+  time limit: split a read into one request per topic or record once, then
+  report.
 - Exit 2 prints an error envelope with code `malformed_envelope`: the clerk did
-  not answer in its contract. Send a smaller request once, then report.
+  not answer in its contract. Send a smaller read once, then report.
 
 ## From the router's chat UI
 
