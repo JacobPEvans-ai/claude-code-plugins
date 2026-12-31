@@ -50,7 +50,8 @@ work only while that key's remaining budget is fresh and above zero.
 
 ## Fixed rules
 
-- No Claude model runs a spawn, whatever the caller, the agent definition or the isolation mode asks for.
+- No Claude model runs a spawn, whatever the caller, the agent definition or the isolation mode asks for. The one
+  exception is Sonnet inside `agy`, once its Gemini week is used up, and never for advice or a review.
 - `Explore`, `Plan`, `plan` and `deep` work stays in a read-only sandbox. Custom-agent instructions are kept; a missing
   definition stops dispatch.
 - The permission judge uses the on-host `medium` alias. A failure or an unclear verdict leaves the dialog open for the

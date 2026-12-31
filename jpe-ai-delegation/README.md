@@ -22,7 +22,8 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Codex eligibility** - The hook skips Codex whenever the native `codex-quota` command refuses, whatever the metrics
   feed says. It keeps each answer for ten minutes. When the feed has no fresh Codex row, Codex runs only if
   `codex-quota` exits 0 below the 100-percent used threshold
-- **No Claude rung** - No spawn runs on a Claude model: native custom agents take the executor ladder, and when no
+- **No Claude rung** - No spawn runs on a Claude model of the session's subscription. The one Claude model is Sonnet inside
+  `agy`, from its own pool, once agy's Gemini week is used up, and never for advice or a review. Native custom agents take the executor ladder, and when no
   non-Claude executor answers the spawn is refused with `no non-Claude executor answered; nothing ran`, or, when an
   executor was cut off at its time limit, with that executor named as timed out and likely to have left partial work;
   every result and route line names each tried-and-failed executor with its reason; an

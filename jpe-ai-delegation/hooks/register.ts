@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, credentialWords, holdsListedName, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, networkTask, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
+import { AGY, AGY_HEADLESS_PROMPT, AGY_MODEL_ENV, AGY_SONNET_MODEL, CLASSIFIER, CLASSIFIER_ALIAS, CODEX, QUOTA_EXHAUSTED_PERCENT, CODEX_SHIP_PROMPT, JUDGE, JUDGE_ALIAS, JUDGE_OUTPUT_TOKENS, LOCAL_OUTPUT_TOKENS, QUOTA_SELECTOR, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, CHILD_TERM_GRACE_MS, EXECUTOR_TABLE, agyAnswer, agyArgv, attemptCooldownEnd, attemptEnd, attemptHistory, budgetsFromMetrics, codexArgv, codexFailure, codingTask, credentialBrief, credentialWords, holdsListedName, jobNeeds, eligibleRows, endAnchor, estimateTokens, explicitLabel, forbiddenModel, hasChatTemplateLeak, isAdvisory, isGenericType, isShellCAsk, jobCooldownEnd, jobHistory, jobState, newRowQueue, recentAttemptFailures, recentFailures, localTask, simpleTask, mandatoryLabel, networkTask, newestModel, mergeExecutorRows, metricsResult, parseCodexQuota, parseRetiredAgents, parseVerdict, pickLabel, pickLocal, quotaFromMetrics, rankRows, repositoryFromOrigin, retiredAgent, reviewOnly, safePayload, scoreWindows, taggedText, usageFromChatResponse, KIND_CLASSIFIER, parseKind, subagentRunsDeniedCommand, launchEvent, launchOutcome } from './lib/policy'
 import { AGY_DAILY_PERCENT, CODEX_SHIP_ENV_SCRUB, agyDay, agyUsage, claudeUsage, isOwnModel, promptPaths, publishesByRepository, repositoryTag, usageMetrics, utcDay, type AgyDay } from './lib/policy'
 import type { AgyRoute, AttemptEnd, CodexQuotaRead, Executor, ExecutorRow, JobOutcome, JobRecord, JobState, Label, Need, QuotaReason, QuotaRow, Route, Sandbox, Score, SkipReason, Kind, TokenUsage, UsageWindow, Verdict } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
@@ -636,9 +636,10 @@ async function runCodex($: Engine, codexRoute: Route, sandbox: Sandbox, prompt: 
 
 // One headless Antigravity (`agy`) run.
 async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: string, timeoutMs: number, cwd?: string, job?: string): Promise<ChildAttempt> {
+  const sonnet = agyRoute.family === 'sonnet'
   let model: string | undefined
   try {
-    model = await $.env.get('AGY_MODEL')
+    model = sonnet ? AGY_SONNET_MODEL : await $.env.get('AGY_MODEL')
   } catch (err) {
     return { reason: `${AGY_MODEL_ENV} could not be read: ${errText(err)}` }
   }
@@ -650,7 +651,8 @@ async function runAgy($: Engine, agyRoute: AgyRoute, sandbox: Sandbox, prompt: s
   } catch {
     return { reason: 'not installed', notInstalled: true }
   }
-  const hold = await agyHold($)
+  // The daily share protects the Gemini week; Sonnet has its own pool.
+  const hold = sonnet ? undefined : await agyHold($)
   if (hold) return { reason: hold }
   let failure: string | undefined
   let reason: string | undefined
@@ -927,9 +929,11 @@ async function runRoutedAgy($: Engine, e: AgentCall, route: string, agyRoute: Ag
 // The one sandbox decision both subscription rungs share: advisory classes, Explore and Plan types, a read-only custom
 // agent, and a task that asks for a review, audit or verdict without asking for any change never write.
 function routedSandbox(e: AgentCall, label: Label, customSandbox: Sandbox | undefined): Sandbox {
-  const advisory = isAdvisory(label) || isAdvisory(explicitLabel(e.description, e.prompt) ?? label)
-  return advisory || e.subagent_type === 'Explore' || e.subagent_type === 'Plan' || customSandbox === 'read-only' || reviewOnly(`${e.description ?? ''}\n${e.prompt}`) ? 'read-only' : 'workspace-write'
+  return adviceOnly(e, label) || e.subagent_type === 'Explore' || e.subagent_type === 'Plan' || customSandbox === 'read-only' ? 'read-only' : 'workspace-write'
 }
+
+const adviceOnly = (e: AgentCall, label: Label): boolean =>
+  isAdvisory(label) || isAdvisory(explicitLabel(e.description, e.prompt) ?? label) || reviewOnly(`${e.description ?? ''}\n${e.prompt}`)
 
 // The Codex rung: classify, pick the sandbox, run. No result on any failure so routing continues, with the reason
 // recorded. The label comes from the shared per-spawn classifier, so a rung that runs after another asks no second
@@ -946,7 +950,12 @@ async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | unde
   const label = await rungLabel()
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
-  return runRoutedAgy($, e, label, AGY[label], sandbox, `class ${label}`, until)
+  // Once the Gemini week is used up, agy runs Sonnet from its other pool, never for advice or a review.
+  // A kept reading counts only until its week resets.
+  const today = await agyToday($)
+  const usedUp = today !== undefined && today.used >= QUOTA_EXHAUSTED_PERCENT && ((await clockNow($)) ?? Infinity) < Date.parse(today.resetsAt ?? '')
+  if (usedUp && adviceOnly(e, label)) return { reason: 'weekly quota used' }
+  return runRoutedAgy($, e, label, usedUp ? { family: 'sonnet' } : AGY[label], sandbox, `class ${label}`, until)
 }
 
 // The routed result the session sees. `counted` carries the usage the executor's own final output reported; without
@@ -1660,20 +1669,26 @@ async function readAgyUsage($: Engine): Promise<void> {
     const result = await withTimeout($, $.process.run(['agy', 'usage'], { timeoutMs: CODEX_QUOTA_TIMEOUT_MS, env: { PATH: await childPath($) } }), CODEX_QUOTA_TIMEOUT_MS)
     if (result.exitCode !== 0) return
     const windows = agyUsage(result.stdout)
-    const used = windows.find((w) => w.window === 'gemini_weekly')?.used
-    if (used !== undefined) await $.store.set(AGY_DAY_KEY, agyDay((await $.store.get(AGY_DAY_KEY)) as AgyDay | undefined, used, now))
+    const week = windows.find((w) => w.window === 'gemini_weekly')
+    if (week) await $.store.set(AGY_DAY_KEY, { ...agyDay((await $.store.get(AGY_DAY_KEY)) as AgyDay | undefined, week.used, now), resetsAt: week.resetsAt })
     await exportUsage($, windows)
   } catch {
     // No agy, or no answer in time: the last reading stays.
   }
 }
 
-// Why Antigravity must not run now, or undefined. Without a reading from today its daily share is unknown.
-async function agyHold($: Engine): Promise<string | undefined> {
+// Today's reading of agy's Gemini week, or undefined.
+async function agyToday($: Engine): Promise<AgyDay | undefined> {
   await readAgyUsage($)
   const now = await clockNow($)
   const kept = (await $.store.get(AGY_DAY_KEY).catch(() => undefined)) as AgyDay | undefined
-  if (now === null || kept?.day !== utcDay(now)) return 'usage unknown'
+  return now !== null && kept?.day === utcDay(now) ? kept : undefined
+}
+
+// Why Antigravity must not run on Gemini now, or undefined. Without a reading from today its daily share is unknown.
+async function agyHold($: Engine): Promise<string | undefined> {
+  const kept = await agyToday($)
+  if (!kept) return 'usage unknown'
   return kept.used - kept.from >= AGY_DAILY_PERCENT ? `daily share of ${AGY_DAILY_PERCENT}% of its week used` : undefined
 }
 

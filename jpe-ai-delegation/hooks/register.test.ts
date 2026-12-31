@@ -4,7 +4,7 @@ import { CODEX_SHIP_ENV_SCRUB, CODEX_SHIP_PROMPT, credentialWords, repositoryTag
 import { attemptCooldownEnd, attemptEnd, attemptHistory, endAnchor, hasChatTemplateLeak, jobHistory, jobState, recentAttemptFailures, recentFailures, launchEvent, launchOutcome } from './lib/policy'
 import { register } from './register'
 import { AGY, AGY_HEADLESS_PROMPT, CODEX, CLASSIFIER, CLAUDE_MODEL_NAMES, QUOTA_EXHAUSTED_PERCENT, ENGINE_TOOL_CALL_LIMIT_MS, EXECUTOR_TABLE, FOREGROUND_ROUTE_LIMIT_MS, ROUTED_CHILD_TIMEOUT_MS, CHILD_START_MS, CHECKIN_INTERVAL_MS, CHILD_LONG_RUN_MS, CHILD_BACKSTOP_MS, agyAnswer, agyArgv, codexArgv, codexShipArgs, eligibleRows, jobNeeds, mergeExecutorRows, metricsResult, newRowQueue, parseCodexQuota, QUOTA_SELECTOR, quotaFromMetrics, rankRows, repositoryFromOrigin, reviewOnly, rowOffers, validRow, estimateTokens, explicitLabel, forbiddenModel, isAdvisory, codingTask, credentialBrief, localTask, networkTask, mandatoryLabel, newestModel, parseVerdict, parseRetiredAgents, retiredAgent, pickLocal, safePayload, scoreWindows, budgetsFromMetrics, forbiddenRowModel, KIND_CLASSIFIER, parseKind, peakMultiplier, SUBAGENT_DENIED_COMMANDS, subagentRunsDeniedCommand, usageFromChatResponse } from './lib/policy'
-import { AGY_MODEL_ENV } from './lib/policy'
+import { AGY_MODEL_ENV, AGY_SONNET_MODEL } from './lib/policy'
 import { customAgentSandbox, parseAgentDefinition } from './lib/agent-definition'
 import { RECORDED_QUOTA } from './fixtures/quota-instant-query'
 
@@ -72,6 +72,7 @@ function world(w: World = {}) {
   const writes: string[] = []
   const storeMap = new Map<string, unknown>()
   let agyLeft = 79
+  let agyResets = '2026-12-26T22:44:13Z'
   const fetches: { url: string; body?: string }[] = []
   const quotaFetches: string[] = []
   const quotaHeaders: Record<string, string>[] = []
@@ -265,7 +266,7 @@ function world(w: World = {}) {
         if (argv[1] === 'qwen' || argv[1] === 'opencode' || (argv[1] !== undefined && w.localCliAvailable?.includes(argv[1]))) return { ...RAN, exitCode: w.localCliAvailable?.includes(argv[1] ?? '') ? 0 : 1 }
         return { ...RAN, exitCode: w.sandboxAvailable === false ? 1 : 0 }
       }
-      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: `Gemini Models\tWeekly Limit Remaining\t${agyLeft}%\t2026-12-26T22:44:13Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n` }
+      if (argv[0] === 'agy' && argv[1] === 'usage') return { ...RAN, stdout: `Gemini Models\tWeekly Limit Remaining\t${agyLeft}%\t${agyResets}\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\n` }
       if (argv[0] === 'agy' || (argv[0] === '/bin/sh' && argv[5] === 'agy')) {
         clockNow += w.agyElapsedMs ?? 0
         const stdout = [
@@ -416,7 +417,7 @@ function world(w: World = {}) {
       return handler.caught($, e, next)
     }
   }
-  return { setAgyLeft: (left: number) => { agyLeft = left }, agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
+  return { setAgyLeft: (left: number, resets = agyResets) => { agyLeft = left; agyResets = resets }, agentSpawns, submitted, appended, spawned, killed, signals, cacheWrites, calls, writes, storeMap, fetches, quotaFetches, quotaHeaders, allFetches, fsTouches, fsReads, fsStats, modelCalls, nextCalls, logs, invoke, setNow: (ms: number) => { clockNow = ms },
     childCounts, childPeaks, timers, releaseChild: (program?: string) => {
       const index = program ? heldReleases.findIndex((held) => held.program === program) : 0
       if (index >= 0) heldReleases.splice(index, 1)[0]?.release()
@@ -4285,6 +4286,26 @@ describe('subscription usage', () => {
     expect(await spawnAt(2, 65)).toContain('agy: daily share of 14% of its week used')
     expect(await spawnAt(24, 65)).toContain('agy ok')
   })
+
+  const change = { description: '[class: standard]', prompt: 'Change the parser.' }
+  for (const [name, left, task, model, now, resets] of [
+    ['quota left', 1, change, TEST_AGY_MODEL],
+    ['quota used up', 0, change, AGY_SONNET_MODEL],
+    ['quota used up, review', 0, { description: '[class: standard]', prompt: 'Review the parser.' }, undefined],
+    ['quota unknown', NaN, change, undefined],
+    ['quota used up, week over', 0, change, TEST_AGY_MODEL, Date.parse('2026-12-26T23:00:00Z')],
+    ['quota used up, no reset time', 0, change, TEST_AGY_MODEL, undefined, ''],
+  ] as const) {
+    test(`agy model with ${name}`, async () => {
+      const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok', ...(now ? { now } : {}) })
+      w.setAgyLeft(left, resets)
+      const answer = text(await w.agent(task))
+      const run = w.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')
+      expect(run?.argv[run.argv.indexOf('--model') + 1]).toBe(model)
+      if (model === AGY_SONNET_MODEL) expect(answer).toContain('[routed: agy sonnet')
+      if (left === 0 && !model) expect(answer).toContain('agy: weekly quota used')
+    })
+  }
 })
 
 describe('route telemetry failures', () => {
@@ -4783,6 +4804,8 @@ describe('Antigravity (agy) rung', () => {
     expect(() => agyArgv('read-only', { family: 'neon' as any }, model, 'x')).toThrow('helium')
     expect(() => agyArgv('read-only', { family: 'helium', effort: 'high' } as any, model, 'x')).toThrow('effort flag')
     expect(() => agyArgv('read-only', { family: 'helium' }, undefined, 'x')).toThrow('AGY_MODEL is required')
+    expect(() => agyArgv('read-only', { family: 'helium' }, AGY_SONNET_MODEL, 'x')).toThrow('Claude model')
+    expect(() => agyArgv('read-only', { family: 'sonnet' }, 'claude-sonnet-other', 'x')).toThrow('Claude model')
     expect(() => agyArgv('read-only', { family: 'helium' }, model, '   ')).toThrow('prompt')
   })
 
@@ -4831,7 +4854,7 @@ describe('Antigravity (agy) rung', () => {
   test('agy fails closed with a clear error when AGY_MODEL is unset', async () => {
     const missing = world({ sandboxAvailable: false, quota: 1, env: { AGY_MODEL: '' }, agyAvailable: true, repository: { visibility: 'private', private: true } })
     expect(text(await missing.agent(coding))).toContain('AGY_MODEL is required')
-    expect(missing.calls.some((call) => call.argv[0] === 'agy')).toBe(false)
+    expect(missing.calls.some((call) => call.argv[0] === 'agy' && call.argv[1] !== 'usage')).toBe(false)
   })
 
   test('an empty agy answer names the first stderr line in its fall-through reason', async () => {
