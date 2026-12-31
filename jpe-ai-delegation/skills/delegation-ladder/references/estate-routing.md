@@ -34,8 +34,9 @@ work only while that key's remaining budget is fresh and above zero.
    Antigravity. Codex joins the other subscriptions while it is more than 14 points over its pace line. Headroom against
    pace, then price, orders the rows inside a tier. Simple work starts at our own model. Antigravity uses at most 14% of
    its week per UTC day and does not run while its usage is unknown.
-5. **Fall through.** Failure or an empty answer moves to the next row. Only a forbidden model, a retired agent type, a
-   prohibited payload, a cancelled job or a sandbox job that might still open a PR stops routing early.
+5. **Fall through.** Failure or an empty answer moves to the next row. A forbidden model, a retired agent type, a
+   prohibited payload, a shipping request for advisory work, a cancelled job or a sandbox job that might still open a PR
+   stops routing early.
 
 ## Limits and cooldowns
 
@@ -51,6 +52,8 @@ work only while that key's remaining budget is fresh and above zero.
 ## Fixed rules
 
 - No Claude model runs a spawn, whatever the caller, the agent definition or the isolation mode asks for.
+- Codex runs `plan` and `deep` on Astra and all other classes on Luna, both at `xhigh`. The `agent_launch` line records
+  the family in `tier`. Both families share the Codex quota and cooldown. A missing family skips to the next executor.
 - `Explore`, `Plan`, `plan` and `deep` work stays in a read-only sandbox. Custom-agent instructions are kept; a missing
   definition stops dispatch.
 - The permission judge uses the on-host `medium` alias. A failure or an unclear verdict leaves the dialog open for the

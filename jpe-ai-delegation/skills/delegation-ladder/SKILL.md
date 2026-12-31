@@ -23,7 +23,8 @@ eligible executors and falls through on failure. A tag wins over what the hook r
   to `standard`; explicit advisory classes and a brief without this tag keep their class.
 - `[class: text]`: Text work with all input in the prompt; the model has no tools.
 - `[class: simple]`: Small coding with a clear check; trusted local models go first.
-- `[class: plan]`, `[class: deep]`: Design or architecture review in a read-only sandbox.
+- `[class: plan]`, `[class: deep]`: Design or architecture review in a read-only sandbox. The hook refuses a request
+  to push with either class.
 - `[class: bulk-complex]`: Complicated bulk work. The hook adds it itself for auth, secrets, router,
   memory and cluster topics.
 

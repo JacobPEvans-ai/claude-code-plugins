@@ -4,7 +4,7 @@ export type Label = 'bulk' | 'bulk-complex' | 'standard' | 'complex' | 'plan' | 
 export type Need = 'local' | 'ship' | 'web'
 export type Verdict = { verdict: 'safe' | 'unsafe'; reason: string }
 export type Sandbox = 'read-only' | 'workspace-write'
-export type Family = 'luna'
+export type Family = 'luna' | 'astra'
 export type Route = { family: Family; effort: string }
 export type AgyFamily = 'helium'
 export type AgyRoute = { family: AgyFamily }
@@ -12,16 +12,15 @@ export type AgyRoute = { family: AgyFamily }
 // 'bulk-complex' comes before 'bulk' and 'complex' so `pickLabel` matches the longer word first.
 export const LABELS: readonly Label[] = ['bulk-complex', 'bulk', 'standard', 'complex', 'plan', 'deep']
 
-// Codex workers run Luna at xhigh (ai-llm-prompts AGENTS.md, 'Delegation routing').
-export const CODEX_EFFORTS: Record<Family, readonly string[]> = { luna: ['xhigh'] }
+export const CODEX_EFFORTS: Record<Family, readonly string[]> = { luna: ['xhigh'], astra: ['xhigh'] }
 
 export const CODEX: Record<Label, Route> = {
   bulk: { family: 'luna', effort: 'xhigh' },
   'bulk-complex': { family: 'luna', effort: 'xhigh' },
   standard: { family: 'luna', effort: 'xhigh' },
   complex: { family: 'luna', effort: 'xhigh' },
-  plan: { family: 'luna', effort: 'xhigh' },
-  deep: { family: 'luna', effort: 'xhigh' },
+  plan: { family: 'astra', effort: 'xhigh' },
+  deep: { family: 'astra', effort: 'xhigh' },
 }
 
 // The launcher supplies the agy model; automatic routing has no model fallback.
@@ -323,8 +322,8 @@ export function codexShipArgs(home: string): string[] {
 // The only way to build a `codex exec` command. Reject mismatched families and unsupported efforts;
 // a missing model throws too, because `codex` would then fall back to its configured default.
 export function codexArgv(sandbox: Sandbox, route: Route, model: string | undefined, outputFile: string, ship?: { home: string }): string[] {
-  const { family, effort } = route as { family: string; effort: string }
-  if (family !== 'luna') throw new Error(`codex model must be the luna family, got ${family}`)
+  const { family, effort } = route
+  if (typeof family !== 'string' || !Object.hasOwn(CODEX_EFFORTS, family)) throw new Error(`unsupported codex model family: ${family}`)
   if (!model || !model.endsWith(`-${family}`)) throw new Error(`codex model must be the ${family} family, got ${model ?? 'none'}`)
   const allowed = CODEX_EFFORTS[family]
   if (!allowed.includes(effort)) throw new Error(`codex ${family} effort must be one of ${allowed.join(', ')}, got ${effort}`)

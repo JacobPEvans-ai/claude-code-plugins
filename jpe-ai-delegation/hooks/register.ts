@@ -1894,6 +1894,10 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   let labelPromise: Promise<Label> | undefined
   const rungLabel = (): Promise<Label> => (labelPromise ??= classify($, e).then((label) =>
     label === 'plan' && e.subagent_type !== 'Plan' && codingTask(e.description, e.prompt) && !explicitLabel(e.description, e.prompt) ? 'standard' : label))
+  // Shipping replaces the read-only sandbox with write permissions on the named repository.
+  if (needs.includes('ship') && isAdvisory(explicitLabel(e.description, e.prompt) ?? await rungLabel())) {
+    return stopRoute($, e, event, 'read-only work cannot ship')
+  }
   const ranked = rankRows(rows, scores, now)
   // Simple work goes to our own model before any subscription.
   const own = new Set(rows.filter(isOwnModel).map((r) => r.id))

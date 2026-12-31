@@ -71,22 +71,24 @@ eligible executor. Add `scripts/` to `PATH` to invoke it as `agent-route`.
 `AGENT_ROUTE_CODEX_QUOTA=available|exhausted` replaces the Codex quota check
 for tests.
 
-Add `--command` to print the reported executor's worker command as one shell-quoted
+Add `--command` to print the reported executor's writing command as one shell-quoted
 line after the route, with `<prompt-file>`, `<output-file>`, `<owner/repo>`, `<prompt>`
-and `<luna-model>` placeholders. Resolve `<luna-model>` at dispatch time from
-`codex debug models`: select `visibility=list`, an exact `-luna` suffix, and the
-highest stable semantic version (major-only versions count). Exclude mini and
-preview variants. If the catalog fails or has no match, stop or take the next
-eligible ladder executor; never read `config.toml`, a cache file, or pin a version.
-Codex reads its prompt from stdin. The command uses the
-writing sandbox (`-s workspace-write`, `--mode accept-edits`); read-only work uses
+and `<luna-model>` placeholders. The command uses the writing sandbox
+(`-s workspace-write`, `--mode accept-edits`). Read-only work uses
 `-s read-only` and `--mode plan`. Executors without a worker CLI print
 `no worker command: <executor>`.
 
+The Codex worker hook runs `plan` and `deep` on Astra in a read-only sandbox and
+all other classes on Luna, both at `xhigh`. At dispatch time it reads
+`codex debug models` and selects the highest stable semantic version with
+`visibility=list` and the exact family suffix (`-astra` or `-luna`). Major-only
+versions count. Mini and preview variants do not. If the catalog fails or has
+no match, the hook tries the next eligible executor. It never switches families,
+reads `config.toml` or a model cache, or pins a version. Codex reads its prompt from stdin.
+
 The externally launched Codex lead uses the latest listed stable Sol at `xhigh`,
 resolved from `codex debug models` with the same version and visibility rules and
-an exact `-sol` suffix. The worker hook launches Luna at `xhigh`; it never launches
-Sol. The executor ladder still selects workers.
+an exact `-sol` suffix. The worker hook never launches Sol.
 
 ## License
 

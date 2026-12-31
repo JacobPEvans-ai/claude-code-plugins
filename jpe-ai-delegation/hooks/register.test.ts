@@ -13,6 +13,10 @@ const TEST_AGY_MODEL = 'test-agy-model'
 const CATALOG = JSON.stringify({ models: [
   { slug: 'gpt-6.9-luna', visibility: 'list', priority: 0 },
   { slug: 'gpt-6.10-luna', visibility: 'list', priority: 4 },
+  { slug: 'gpt-7.9-astra', visibility: 'list', priority: 0 },
+  { slug: 'gpt-7.10-astra', visibility: 'list', priority: 4 },
+  { slug: 'gpt-99-astra', visibility: 'hide', priority: 0 },
+  { slug: 'gpt-99-preview-astra', visibility: 'list', priority: 0 },
   { slug: 'gpt-6.10-fixture', visibility: 'list', priority: 1 },
   { slug: 'gpt-99-luna', visibility: 'hide', priority: 0 },
 ] })
@@ -586,8 +590,9 @@ describe('launch events', () => {
 
 describe('policy', () => {
   test('exact class routes and newest listed model per family', () => {
-    expect(CODEX).toEqual({ bulk: { family: 'luna', effort: 'xhigh' }, 'bulk-complex': { family: 'luna', effort: 'xhigh' }, standard: { family: 'luna', effort: 'xhigh' }, complex: { family: 'luna', effort: 'xhigh' }, plan: { family: 'luna', effort: 'xhigh' }, deep: { family: 'luna', effort: 'xhigh' } })
+    expect(CODEX).toEqual({ bulk: { family: 'luna', effort: 'xhigh' }, 'bulk-complex': { family: 'luna', effort: 'xhigh' }, standard: { family: 'luna', effort: 'xhigh' }, complex: { family: 'luna', effort: 'xhigh' }, plan: { family: 'astra', effort: 'xhigh' }, deep: { family: 'astra', effort: 'xhigh' } })
     expect(newestModel(CATALOG, 'luna')).toBe('gpt-6.10-luna')
+    expect(newestModel(CATALOG, 'astra')).toBe('gpt-7.10-astra')
     expect(newestModel(CATALOG, 'fixture')).toBe('gpt-6.10-fixture')
     expect(newestModel(CATALOG, 'missing')).toBeUndefined()
     expect(CLAUDE_MODEL_NAMES).toEqual(['haiku', 'sonnet', 'opus', 'fable'])
@@ -617,9 +622,12 @@ describe('policy', () => {
       expect(argv.slice(-3)).toEqual(['-o', '/tmp/out', '-'])
     })
   }
-  test('command builder rejects any non-Luna family, unsupported efforts and missing output', () => {
-    for (const effort of ['', 'ultra', 'high', 'medium', 'max']) expect(() => codexArgv('read-only', { family: 'luna', effort }, 'gpt-luna', '/tmp/out')).toThrow()
-    for (const model of [undefined, '', 'gpt-sol', 'gpt-luna-mini']) expect(() => codexArgv('read-only', CODEX.bulk, model, '/tmp/out')).toThrow()
+  test('command builder rejects unknown families, mismatched models, unsupported efforts and missing output', () => {
+    for (const { family } of [CODEX.bulk, CODEX.plan]) {
+      for (const effort of ['', 'ultra', 'high', 'medium', 'max']) expect(() => codexArgv('read-only', { family, effort }, `gpt-${family}`, '/tmp/out')).toThrow()
+    }
+    for (const model of [undefined, '', 'gpt-sol', 'gpt-luna-mini', 'gpt-7.10-astra']) expect(() => codexArgv('read-only', CODEX.bulk, model, '/tmp/out')).toThrow()
+    expect(() => codexArgv('read-only', CODEX.plan, 'gpt-6.10-luna', '/tmp/out')).toThrow('must be the astra family')
     expect(() => codexArgv('read-only', { family: 'sol', effort: 'xhigh' } as never, 'gpt-7-sol', '/tmp/out')).toThrow()
     expect(() => codexArgv('read-only', { family: 'terra', effort: 'high' } as never, 'gpt-terra', '/tmp/out')).toThrow()
     expect(() => codexArgv('read-only', CODEX.bulk, 'gpt-terra', '/tmp/out')).toThrow()
@@ -1085,14 +1093,22 @@ describe('custom agent tool authority', () => {
 })
 
 describe('Codex rung', () => {
-  for (const [label, route] of Object.entries(CODEX)) {
-    test(`${label} executes its assigned model and sandbox`, async () => {
+  for (const label of ['bulk', 'bulk-complex', 'standard', 'complex', 'plan', 'deep'] as const) {
+    const advisory = label === 'plan' || label === 'deep'
+    const family = advisory ? 'astra' : 'luna'
+    const model = advisory ? 'gpt-7.10-astra' : 'gpt-6.10-luna'
+    test(`${label} executes ${family} at xhigh in its assigned sandbox`, async () => {
       const w = world()
-      expect(text(await w.agent({ description: `[class: ${label}]` }))).toContain(`codex ${route.family} ${route.effort}`)
-      expect(runs(w)).toHaveLength(1)
-      expect(runs(w)[0].argv).toContain(`gpt-6.10-${route.family}`)
-      expect(runs(w)[0].argv).toContain(isAdvisory(label as never) ? 'read-only' : 'workspace-write')
-      expect(runs(w)[0].timeoutMs).toBe(ROUTED_CHILD_TIMEOUT_MS)
+      expect(text(await w.agent({ description: `[class: ${label}]` }))).toContain(`[routed: codex ${family} xhigh, class ${label}]`)
+      const children = runs(w)
+      expect(children).toHaveLength(1)
+      expect(isAdvisory(label)).toBe(advisory)
+      expect(children[0]?.argv).toEqual([
+        'codex', 'exec', '--json', '-s', advisory ? 'read-only' : 'workspace-write', '-c', 'model_reasoning_effort="xhigh"',
+        '--skip-git-repo-check', '-m', model, '-o', '/tmp/final-1', '-',
+      ])
+      expect(routeEvents(w).find((line) => line.event === 'agent_launch')).toMatchObject({ executor: 'codex', tier: family, outcome: 'ok' })
+      expect(children[0]?.timeoutMs).toBe(ROUTED_CHILD_TIMEOUT_MS)
       expect(w.quotaFetches).toEqual([QUERY_URL])
       expect(w.nextCalls).toEqual([])
     })
@@ -1139,14 +1155,40 @@ describe('Codex rung', () => {
     expect(JSON.parse(labelClassifyCalls(w)[0].body!).chat_template_kwargs).toEqual({ enable_thinking: false })
     expect(w.quotaFetches).toEqual([QUERY_URL])
   })
-  for (const subagent_type of ['Explore', 'Plan']) {
-    test(`${subagent_type} remains read-only on Luna xhigh`, async () => {
+  for (const [subagent_type, model] of [['Explore', 'gpt-6.10-luna'], ['Plan', 'gpt-7.10-astra']] as const) {
+    test(`${subagent_type} remains read-only on ${model} at xhigh`, async () => {
       const w = world()
       await w.agent({ description: 'advisory', subagent_type })
-      expect(runs(w)[0].argv).toContain('read-only')
-      expect(runs(w)[0].argv).toContain('gpt-6.10-luna')
+      const argv = runs(w)[0]?.argv
+      expect(argv).toContain('read-only')
+      expect(argv).toContain(model)
+      expect(argv).toContain('model_reasoning_effort="xhigh"')
     })
   }
+  for (const [label, family, other] of [['plan', 'astra', 'luna'], ['deep', 'astra', 'luna'], ['standard', 'luna', 'astra']] as const) {
+    test(`${label} falls through without launching Codex when only ${other} is listed`, async () => {
+      const catalog = JSON.stringify({ models: [{ slug: `gpt-7-${other}`, visibility: 'list' }] })
+      const w = world({ catalog, agyAvailable: true, agyAnswer: 'fallback answer' })
+      expect(text(await w.agent({ description: `[class: ${label}]` }))).toContain('fallback answer')
+      expect(runs(w)).toEqual([])
+      expect(routeEvents(w).at(-1)).toMatchObject({
+        chosen: 'agy', fell_through_from: ['codex'], skipped: { codex: 'failed' },
+        reasons: { codex: `codex exec invocation or output read failed: codex model must be the ${family} family, got none` },
+      })
+    })
+  }
+  test('missing Astra counts against the shared Codex cooldown when no executor answers', async () => {
+    const logTail: unknown[] = []
+    const w = world({ catalog: '{"models":[{"slug":"gpt-7-luna","visibility":"list"}]}', logTail })
+    const note = 'codex: codex exec invocation or output read failed: codex model must be the astra family, got none'
+    for (const label of ['plan', 'deep', 'plan']) {
+      expect(text(await w.agent({ description: `[class: ${label}]` }))).toBe(refusedWith(note))
+      logTail.push(routeEvents(w).filter((line) => line.event === 'outcome' && line.executor === 'codex').at(-1))
+    }
+    await w.agent({ description: '[class: standard]' })
+    expect(routeEvents(w).at(-1)).toMatchObject({ ...refusedRoute, skipped: { codex: 'recent_failures' } })
+    expect(runs(w)).toEqual([])
+  })
   test('each Codex dispatch reads the native catalog and never a model configuration or cache', async () => {
     const w = world({ catalog: JSON.stringify({ models: [{ slug: 'gpt-7-luna', visibility: 'list' }] }) })
     await w.agent()
@@ -3221,6 +3263,16 @@ describe('routed Codex child', () => {
     expect(Object.keys(child?.env ?? {}).sort()).toEqual(['HOME', 'PATH'])
     expect(child?.env?.HOME).toBe('/home/test')
     expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'codex' })
+  })
+
+  test('an explicit shipping need cannot give advisory classes a writable Codex child', async () => {
+    for (const label of ['plan', 'deep']) {
+      const w = world({ files: { [CODEX_SHIP_OVERRIDE]: JSON.stringify([{ id: 'codex', ship: ['mint-run'] }]) } })
+      await w.agent({ description: `[class: ${label}] [needs: network] [repo: octo/demo]`, prompt: 'Assess the design.' })
+      expect(w.spawned).toEqual([])
+      expect(w.calls.some((call) => call.argv[0] === 'untrusted-job')).toBe(false)
+      expect(routeEvents(w).at(-1)).toMatchObject({ chosen: 'stopped', reason: 'read-only work cannot ship' })
+    }
   })
 
   test('a coding task uses the Codex launcher only for one tagged public repository without an explicit need', async () => {
