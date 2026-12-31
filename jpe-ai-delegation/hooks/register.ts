@@ -951,7 +951,9 @@ async function runAgyRung($: Engine, e: AgentCall, customSandbox: Sandbox | unde
   const sandbox = routedSandbox(e, label, customSandbox)
   if (mandatoryLabel(`${e.description ?? ''}\n${e.prompt}`)) e = { ...e, description: `${e.description ?? ''} [class: bulk-complex]` }
   // Once the Gemini week is used up, agy runs Sonnet from its other pool, never for advice or a review.
-  const usedUp = ((await agyToday($))?.used ?? 0) >= QUOTA_EXHAUSTED_PERCENT
+  // A kept reading counts only until its week resets.
+  const today = await agyToday($)
+  const usedUp = today !== undefined && today.used >= QUOTA_EXHAUSTED_PERCENT && ((await clockNow($)) ?? Infinity) < Date.parse(today.resetsAt ?? '')
   if (usedUp && adviceOnly(e, label)) return { reason: 'weekly quota used' }
   return runRoutedAgy($, e, label, usedUp ? { family: 'sonnet' } : AGY[label], sandbox, `class ${label}`, until)
 }
@@ -1667,8 +1669,8 @@ async function readAgyUsage($: Engine): Promise<void> {
     const result = await withTimeout($, $.process.run(['agy', 'usage'], { timeoutMs: CODEX_QUOTA_TIMEOUT_MS, env: { PATH: await childPath($) } }), CODEX_QUOTA_TIMEOUT_MS)
     if (result.exitCode !== 0) return
     const windows = agyUsage(result.stdout)
-    const used = windows.find((w) => w.window === 'gemini_weekly')?.used
-    if (used !== undefined) await $.store.set(AGY_DAY_KEY, agyDay((await $.store.get(AGY_DAY_KEY)) as AgyDay | undefined, used, now))
+    const week = windows.find((w) => w.window === 'gemini_weekly')
+    if (week) await $.store.set(AGY_DAY_KEY, { ...agyDay((await $.store.get(AGY_DAY_KEY)) as AgyDay | undefined, week.used, now), resetsAt: week.resetsAt })
     await exportUsage($, windows)
   } catch {
     // No agy, or no answer in time: the last reading stays.

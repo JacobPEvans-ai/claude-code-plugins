@@ -4287,14 +4287,15 @@ describe('subscription usage', () => {
   })
 
   const change = { description: '[class: standard]', prompt: 'Change the parser.' }
-  for (const [name, left, task, model] of [
+  for (const [name, left, task, model, now] of [
     ['quota left', 1, change, TEST_AGY_MODEL],
     ['quota used up', 0, change, AGY_SONNET_MODEL],
     ['quota used up, review', 0, { description: '[class: standard]', prompt: 'Review the parser.' }, undefined],
     ['quota unknown', NaN, change, undefined],
+    ['quota used up, week over', 0, change, TEST_AGY_MODEL, Date.parse('2026-12-26T23:00:00Z')],
   ] as const) {
     test(`agy model with ${name}`, async () => {
-      const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok' })
+      const w = world({ quota: 1, agyAvailable: true, agyAnswer: 'agy ok', ...(now ? { now } : {}) })
       w.setAgyLeft(left)
       const answer = text(await w.agent(task))
       const run = w.calls.find((c) => c.argv[0] === 'agy' && c.argv[1] !== 'usage')

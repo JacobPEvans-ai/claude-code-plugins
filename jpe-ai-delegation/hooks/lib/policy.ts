@@ -903,7 +903,7 @@ export const agyUsage = (stdout: string): UsageWindow[] => stdout.split('\n').fl
 // Antigravity may use at most this share of its week per UTC day.
 export const AGY_DAILY_PERCENT = 14
 // The first reading of the day is the baseline. A lower reading means the week was reset, so it becomes the baseline.
-export type AgyDay = { day: string; from: number; used: number }
+export type AgyDay = { day: string; from: number; used: number; resetsAt?: string }
 export const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 export const agyDay = (kept: AgyDay | undefined, used: number, ms: number): AgyDay =>
   ({ day: utcDay(ms), from: kept?.day === utcDay(ms) ? Math.min(kept.from, used) : used, used })
