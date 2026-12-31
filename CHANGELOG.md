@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.121.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.120.0...v6.121.0) (2026-12-31)
+
+
+### Features
+
+* **jpe-ai-delegation:** run Sonnet inside agy once its Gemini week is used up ([#1200](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1200)) ([de082f4](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/de082f4673f1609c9e66303b5afb0de8f195b4f9))
+
 ## [6.120.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.119.0...v6.120.0) (2026-12-30)
 
 
