@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.122.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.1...v6.122.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **github-workflows:** point rebase-pr to merge-pr ([#1206](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1206)) ([66467f1](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/66467f14543440bf1ed276f0edd518151d46a8c9))
+
 ## [6.122.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.0...v6.122.1) (2026-12-31)
 
 

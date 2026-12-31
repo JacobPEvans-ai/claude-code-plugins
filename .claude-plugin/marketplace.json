@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.122.1"
+    "version": "6.122.2"
   },
   "plugins": [
     {
@@ -58,7 +58,7 @@
       "name": "git-guards",
       "source": "./git-guards",
       "description": "Combined git security and workflow protection via PreToolUse hooks - merges git-permission-guard and main-branch-guard functionality",
-      "version": "6.4.0",
+      "version": "6.4.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -76,7 +76,7 @@
       "name": "git-workflows",
       "source": "./git-workflows",
       "description": "Local Git standards and pre-commit architecture",
-      "version": "6.6.3",
+      "version": "6.6.4",
       "author": {
         "name": "JacobPEvans"
       }
@@ -85,7 +85,7 @@
       "name": "github-workflows",
       "source": "./github-workflows",
       "description": "PR management, multi-repo PR finalization, and issue shaping with Shape Up methodology",
-      "version": "6.21.1",
+      "version": "6.21.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -184,7 +184,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture",
-      "version": "6.18.1",
+      "version": "6.18.2",
       "author": {
         "name": "JacobPEvans"
       }
