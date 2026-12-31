@@ -169,8 +169,10 @@ all_pass &= check("git restore", "git restore some/file.txt", "silent_allow")
 # git clean - no decision: removes untracked files
 all_pass &= check("git clean", "git clean -fd", "silent_allow")
 
-# git reset - no decision: can lose uncommitted work
-all_pass &= check("git reset", "git reset --hard HEAD", "silent_allow")
+# git reset --hard - DENY: can lose uncommitted work; --keep stops instead
+all_pass &= check("git reset --hard", "git reset -q --hard origin/main", "deny")
+all_pass &= check("git reset --h", "git reset --h origin/main", "deny")
+all_pass &= check("git reset --keep", "git reset -q --keep origin/main", "silent_allow")
 
 # git push --force origin main - must DENY (DENY_GIT_ONLY: any force-push is denied)
 all_pass &= check("git push --force origin main", "git push --force origin main", "deny")
@@ -294,7 +296,7 @@ all_pass &= check("ls command", "ls -la", "silent_allow")
 # git -C <path> tests: subcommand extracted correctly before DENY checks
 all_pass &= check("git -C rm plain", "git -C ~/git/.github/main rm .github/workflows/file.yml", "silent_allow")
 all_pass &= check("git -C commit --no-verify", 'git -C /some/path commit -m "msg" --no-verify', "deny")
-all_pass &= check("git -C reset --hard", "git -C /some/path reset --hard HEAD", "silent_allow")
+all_pass &= check("git -C reset --hard", "git -C /some/path reset --hard HEAD", "deny")
 all_pass &= check("git -C -c core.hooksPath deny", "git -C /some/path -c core.hooksPath=/dev/null commit -m test", "deny")
 all_pass &= check("git --git-dir push --force", "git --git-dir /some/path/.git push --force", "deny")
 all_pass &= check("git clone -c core.hooksPath", "git clone -c core.hooksPath=/dev/null /some/path", "deny")
