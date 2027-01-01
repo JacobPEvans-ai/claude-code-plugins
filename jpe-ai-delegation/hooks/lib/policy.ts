@@ -161,9 +161,11 @@ export function jobNeeds(input: { description?: string; prompt: string; egress?:
   const needs: Need[] = []
   if (network) needs.push(tagValue(description, prompt, 'repo') ? 'ship' : 'web')
   const text = `${description ?? ''}\n${prompt}`
-  const localPath = promptPaths(text.replace(/\[repo: [^\]\s]+\]/g, '')).some((path) =>
-    reviewOnly(text) || ['/Users/', '/home/', '/private/', '/tmp/', '/var/', '~/'].some((prefix) => path.startsWith(prefix)),
-  )
+  const paths = promptPaths(text.replace(/\[repo: [^\]\s]+\]/g, ''))
+  // A review reads the files it names, so every path in a review-only job needs local access, not only an absolute one.
+  const localPath = reviewOnly(text)
+    ? paths.length > 0
+    : paths.some((path) => ['/Users/', '/home/', '/private/', '/tmp/', '/var/', '~/'].some((prefix) => path.startsWith(prefix)))
   if (isolation || localPath) needs.push('local')
   return needs
 }
