@@ -28,8 +28,9 @@ unrecoverable CI, >100 review threads.
 - Invoke `/finalize-pr` for soft blocks; abort on hard stops with the reason. PR metadata updates are `/finalize-pr`'s responsibility.
 - Squash or rebase into `main` on a git-flow repo: never (Step 0). A plain merge
   commit into `main` IS allowed — that is the `/promote-release` path.
-- In a stack, merging lands every unmerged layer below it atomically and a partial
-  merge auto-retargets the layers above — not orphans; see the `gh-stack` skill.
+- Merge a stack with `gh stack merge` (see the `gh-stack` skill), not with this skill. It
+  lands every unmerged layer below it atomically, and a partial merge auto-retargets the
+  layers above — not orphans.
 
 ## Step 0: Refuse Squash/Rebase Into Main On Git-Flow Repos
 

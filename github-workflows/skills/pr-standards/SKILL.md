@@ -19,8 +19,13 @@ repo (see `gh-cli-patterns`, github-workflows, for detection).
 
 Stacked PRs are not exempt: the guards and standards below apply to every layer.
 Because `gh stack submit` creates the PRs (rather than `gh pr create`), run the
-guards before submitting and apply the body rules afterward. See `gh-stack`
-([github/gh-stack](https://github.com/github/gh-stack)).
+guards before submitting and apply the body rules afterward. Follow `gh-stack`
+([github/gh-stack](https://github.com/github/gh-stack)) with these additions:
+
+- Keep every layer in the same repository.
+- Nix provides `gh stack`. Never run `gh extension install`.
+- Submit with `--open`. Never leave a layer as a draft.
+- Merge with `gh stack merge`. `gh pr merge` cannot merge a stack.
 
 **Guard 1 — Check for merged twin** (prevents zombie PRs):
 
