@@ -1841,7 +1841,7 @@ async function route($: Engine, e: AgentCall, foreground = false): Promise<unkno
   else event.kind = { value: await classifyKind($, e), source: 'classifier' }
 
   // Self-contained text work: the only work the local rung and router-chat rows take.
-  const textOnly = genericRung && event.kind.value === 'text'
+  const textOnly = genericRung && event.kind.value === 'text' && !event.needs.includes('local')
   const base = (await $.env.get('LITELLM_LOCAL_BASE_URL'))?.replace(/\/+$/, '')
 
   // Local rung: small, checkable, self-contained text on an on-host alias.
