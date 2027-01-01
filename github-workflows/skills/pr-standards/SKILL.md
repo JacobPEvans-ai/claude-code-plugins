@@ -19,8 +19,8 @@ repo (see `gh-cli-patterns`, github-workflows, for detection).
 
 Stacked PRs are not exempt: the guards and standards below apply to every layer.
 Because `gh stack submit` creates the PRs (rather than `gh pr create`), run the
-guards before submitting and apply the body rules afterward. See `pr-stacks`
-(github-workflows).
+guards before submitting and apply the body rules afterward. See `gh-stack`
+([github/gh-stack](https://github.com/github/gh-stack)).
 
 **Guard 1 — Check for merged twin** (prevents zombie PRs):
 
@@ -193,6 +193,6 @@ Every issue MUST have explicit, checkbox-format acceptance criteria.
 
 - **finalize-pr** (github-workflows) — Finalize PR state before merging
 - **git-workflow-standards** (git-workflows) — Branch and worktree conventions that feed into PRs
-- **pr-stacks** (github-workflows) — stack submission and merge tracking
+- **gh-stack** ([github/gh-stack](https://github.com/github/gh-stack)) — stack submission and merge tracking
 - **gh-cli-patterns** (github-workflows) — Canonical default-branch detection (trunk vs git-flow)
 - For branch creation and PR-branch sync, follow the [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).

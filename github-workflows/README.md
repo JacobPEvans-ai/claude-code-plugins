@@ -1,6 +1,6 @@
 # github-workflows
 
-Claude Code plugin for PR management and issue shaping with Shape Up methodology.
+Claude Code plugin for PR management.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams and the master ship pipeline.
 
@@ -13,10 +13,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams and the master s
 - **`/merge-pr`** - Validate PR readiness and merge into its base branch. Merge commit by default,
   `--squash`/`-s` to squash instead. Refuses squash/rebase into main on git-flow repos
 - **`/promote-release`** - Drive the shared workflow's `promote/<version>` promotion PR into `main` on git-flow repos, where release-please tags the promoted commit
-- **`/pr-stacks`** - Split a large change into an ordered chain of dependent PRs with `gh stack`: layering, cascading rebase, and stack-aware merge
 - **`/resolve-pr-threads`** - Orchestrate resolution of PR review threads (requires the agentops plugin)
 - **`/gh-cli-patterns`** - Canonical reference for gh CLI command shapes used by other skills in this plugin, including trunk-vs-git-flow default-branch detection
-- **`/shape-issues`** - Shape raw ideas into actionable GitHub Issues using Shape Up methodology
 - **`/trigger-ai-reviews`** - Trigger Claude, Gemini, and Copilot reviews on a PR
 - **`/shared-workflow-org-refs`** - Literal current-owner `uses:` references for
   reusable workflows; shared-CI homes under JacobPEvans
@@ -42,9 +40,7 @@ plugin name is `github-workflows`.
 /merge-pr                 # Validate and merge (merge commit by default)
 /merge-pr 42 --squash     # Validate and squash merge specific PR
 /promote-release          # Drive the promote/<version> promotion PR into main (git-flow repos)
-/pr-stacks                # Split a large change into an ordered chain of dependent PRs
 /resolve-pr-threads       # Batch resolve review threads
-/shape-issues             # Shape ideas into GitHub issues
 /trigger-ai-reviews       # Trigger Claude, Gemini, Copilot reviews
 ```
 

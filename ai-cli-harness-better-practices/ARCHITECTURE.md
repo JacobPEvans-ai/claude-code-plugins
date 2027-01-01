@@ -117,8 +117,7 @@ not silently take the "no" path and skip a check that would otherwise have run.
 
 ## agentops composition
 
-`/session-status`, `/replan` and `/wrap-up-docs` are shims that point to
-agentops skills. `/goal` is a wrapper: it derives the focus from the session,
+`/session-status` and `/replan` are shims that point to agentops skills. `/goal` is a wrapper: it derives the focus from the session,
 runs trailofbits `goal-prompt` (or `/agentops:craft-goal` for campaigns), and
 returns the measured character count that `/wrap-up` needs. `/wrap-up`
 composes those skills and keeps only what is specific here: the completion

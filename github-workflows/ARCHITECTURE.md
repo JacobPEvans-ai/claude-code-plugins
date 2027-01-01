@@ -25,8 +25,7 @@ graph LR
 ## 1. Skill Dependency Map
 
 All skills and their cross-plugin dependencies. `/refresh-repo`,
-`/prune-branches`, `/merge-pr`, `/promote-release`,
-`/pr-stacks`, and
+`/prune-branches`, `/merge-pr`, `/promote-release`, and
 `/gh-cli-patterns` are local to this plugin (no cross-plugin hop) —
 `/merge-pr` and
 `/promote-release` both consume the canonical PR-readiness gate and the
@@ -47,7 +46,6 @@ flowchart TD
     PBR["/prune-branches"]:::ai
     GCP["/gh-cli-patterns"]:::ai
     TAR["/trigger-ai-reviews"]:::ai
-    SI["/shape-issues"]:::ai
 
     CPR["Commit + /simplify + validate\n+ push + PR create (inline)"]:::ai
     RCQ["/resolve-codeql\n(codeql-resolver)"]:::external
@@ -85,9 +83,6 @@ flowchart TD
     classDef ai fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
     classDef external fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
 ```
-
-`/shape-issues` is standalone — uses Shape Up methodology with no runtime dependency
-on other plugins.
 
 ---
 

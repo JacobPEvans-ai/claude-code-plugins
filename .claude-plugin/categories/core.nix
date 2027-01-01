@@ -49,7 +49,6 @@
     "rebase-pr"
     "merge-pr"
     "resolve-pr-threads"
-    "shape-issues"
     "ship"
     "trigger-ai-reviews"
     # jacobpevans git-workflows

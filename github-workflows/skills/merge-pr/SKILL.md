@@ -29,7 +29,7 @@ unrecoverable CI, >100 review threads.
 - Squash or rebase into `main` on a git-flow repo: never (Step 0). A plain merge
   commit into `main` IS allowed — that is the `/promote-release` path.
 - In a stack, merging lands every unmerged layer below it atomically and a partial
-  merge auto-retargets the layers above — not orphans; see `/pr-stacks`.
+  merge auto-retargets the layers above — not orphans; see the `gh-stack` skill.
 
 ## Step 0: Refuse Squash/Rebase Into Main On Git-Flow Repos
 

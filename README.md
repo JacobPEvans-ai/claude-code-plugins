@@ -64,11 +64,11 @@ Local Git standards and pre-commit architecture.
 
 ### github-workflows
 
-PR finalization, merge, review thread resolution, and issue shaping.
+PR finalization, merge, and review thread resolution.
 
 - **Type**: Command/Skill-based plugin
-- **Skills**: `/finalize-pr`, `/merge-pr`, `/pr-stacks`, `/resolve-pr-threads`, `/pr-standards`, `/shape-issues`, `/trigger-ai-reviews`, `/shared-workflow-org-refs`
-- **Purpose**: GitHub PR/issue management workflows
+- **Skills**: `/finalize-pr`, `/merge-pr`, `/resolve-pr-threads`, `/pr-standards`, `/trigger-ai-reviews`, `/shared-workflow-org-refs`
+- **Purpose**: GitHub PR management workflows
 
 ### infra-orchestration
 
@@ -113,15 +113,6 @@ Cleanup orphaned MCP server processes on session exit.
 - **Type**: PostToolUse hook
 - **Purpose**: Workaround for upstream MCP orphan-process bug (#1935)
 
-### testing
-
-Dispatches browser and UI test work to specialized testing agents.
-
-- **Type**: Skill-based plugin
-- **Skills**: `/test`
-- **Purpose**: Pick one dedicated agent (ui-smoke, spec-author, healer, perf-debug, explorer) so Playwright and
-  Browser Use load only inside that agent, never the main session
-
 ## Installation
 
 ### From Marketplace
@@ -154,7 +145,6 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 - `process-cleanup`
 - `project-standards`
 - `splunk`
-- `testing`
 
 ### Local Development
 
@@ -177,7 +167,6 @@ claude plugins link ./infra-standards
 claude plugins link ./jpe-ai-delegation
 claude plugins link ./process-cleanup
 claude plugins link ./project-standards
-claude plugins link ./testing
 ```
 
 ## Usage
