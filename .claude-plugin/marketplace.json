@@ -84,7 +84,7 @@
     {
       "name": "homelab-ops",
       "source": "./homelab-ops",
-      "description": "High-level operational runbooks for homelab management: DR-node power management, DNS ingress convergence, and secrets-engine identity bring-up",
+      "description": "High-level operational runbooks for homelab management: DR-node power management, DNS ingress convergence, secrets-engine identity bring-up, monitoring-first state checks, Terrakube operations, and LLM router operations",
       "version": "1.3.1",
       "author": {
         "name": "JacobPEvans"

@@ -1,7 +1,7 @@
 {
   "name": "homelab-ops",
   "version": "1.3.1",
-  "description": "Operational runbooks for infrastructure state, maintenance, and recovery: monitoring-first checks, Proxmox VE cluster operations, DNS ingress convergence, secrets-engine identity bring-up, Terrakube operations, PXE netboot installs, LLM router operations, workstation off-box backup, Dell iDRAC BMC operations, and resumable ZFS transfers",
+  "description": "Operational runbooks for infrastructure state, maintenance, and recovery: monitoring-first checks, DNS ingress convergence, secrets-engine identity bring-up, Terrakube operations, and LLM router operations",
   "author": {
     "name": "JacobPEvans"
   },
@@ -16,13 +16,8 @@
   ],
   "skills": [
     "./skills/homelab-runbooks",
-    "./skills/proxmox-cluster-ops",
     "./skills/monitoring-first",
     "./skills/terrakube-ops",
-    "./skills/pxe-netboot",
-    "./skills/llm-router-ops",
-    "./skills/workstation-offbox-backup",
-    "./skills/dell-idrac-bmc-ops",
-    "./skills/zfs-resumable-transfers"
+    "./skills/llm-router-ops"
   ]
 }

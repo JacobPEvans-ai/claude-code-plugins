@@ -124,7 +124,5 @@ the ordinary 0-destroy apply gate meaningful.
 
 ## Related
 
-- **proxmox-cluster-ops** (this plugin) — the guest-level operations this
-  IaC layer should be the only thing changing.
 - **infrastructure-standards** (infra-standards) — the inventory contract a
   producer workspace's outputs typically feed.

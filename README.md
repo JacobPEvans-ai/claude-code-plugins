@@ -96,8 +96,8 @@ On-demand skill-based plugins that load specific standards as context.
 High-level operational runbooks for homelab management.
 
 - **Type**: Skill-based plugin
-- **Skills**: `/homelab-runbooks`
-- **Purpose**: DR-node power management, DNS ingress convergence, secrets-engine identity bring-up
+- **Skills**: `/homelab-runbooks`, `/monitoring-first`, `/terrakube-ops`, `/llm-router-ops`
+- **Purpose**: DR-node power management, DNS ingress convergence, secrets-engine identity bring-up, state checks, Terrakube and LLM router operations
 
 ### attention-notify
 
