@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.122.10](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.9...v6.122.10) (2027-01-02)
+
+
+### Bug Fixes
+
+* **wrap-up:** clean up only when every request, task and plan item is done ([#1225](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1225)) ([f0f4c62](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f0f4c629389ac74dd4728588ce47a62cbc7ea586))
+
 ## [6.122.9](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.8...v6.122.9) (2027-01-02)
 
 
