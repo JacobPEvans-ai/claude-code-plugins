@@ -143,7 +143,8 @@ cscount() {  # $1 = <OWNER>/<REPO>
 }
 ```
 
-The count must be `0`. For open alerts, invoke `/resolve-codeql fix`.
+The count must be `0`. Fix each open alert in the code that it
+names, one commit per alert or file; never dismiss one to reach `0`.
 Never collapse every error to `0`. For HTTP 403, check the message.
 `Code Security must be enabled...` means scanning is off (`0`).
 `Resource not accessible by integration` means missing scope. **Fail loudly.**

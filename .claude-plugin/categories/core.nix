@@ -29,7 +29,6 @@
     "attention-notify@jacobpevans-cc-plugins"
     "ai-delegation@jacobpevans-cc-plugins"
     "jpe-ai-delegation@jacobpevans-cc-plugins"
-    "codeql-resolver@jacobpevans-cc-plugins"
     # claude-plugins-official — owns commit-commands, whose synthesized
     # skill names appear in claudeCommands below
     "commit-commands@claude-plugins-official"
@@ -59,9 +58,6 @@
     "replan"
     "wrap-up"
     "track-followups"
-    # jacobpevans codeql-resolver
-    "codeql-permission-classification"
-    "github-workflow-security-patterns"
     # jacobpevans content-guards
     "validate-readme"
     # jacobpevans infra-standards

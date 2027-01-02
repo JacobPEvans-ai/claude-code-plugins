@@ -28,15 +28,6 @@
       }
     },
     {
-      "name": "codeql-resolver",
-      "source": "./codeql-resolver",
-      "description": "Systematic CodeQL alert analysis and resolution for GitHub Actions workflows",
-      "version": "6.3.1",
-      "author": {
-        "name": "JacobPEvans"
-      }
-    },
-    {
       "name": "content-guards",
       "source": "./content-guards",
       "description": "Content validation and guards: markdown and README validators, credential and leakage guards, and script guards",
@@ -192,6 +183,7 @@
   ],
   "renames": {
     "testing": null,
-    "infra-orchestration": null
+    "infra-orchestration": null,
+    "codeql-resolver": null
   }
 }

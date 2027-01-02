@@ -19,7 +19,6 @@ flowchart TD
     subgraph governed["All plugin development"]
         GW["git-workflows\nskills"]:::external
         GHW["github-workflows\nskills"]:::external
-        CQR["codeql-resolver\nagents + skills"]:::external
         CS["code-standards\nskills"]:::external
         GWS["git-workflows & github-workflows\nstandards skills"]:::external
         OTHER["Every other plugin..."]:::external

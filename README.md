@@ -30,14 +30,6 @@ This plugin is specific to the maintainer's own setup and is not intended for ge
 - **Purpose**: Apply the maintainer-specific executor ladder, eligibility rules and verification steps, plus the
   Semaphore converge-agent and app-clerk caller contracts
 
-### codeql-resolver
-
-Systematic CodeQL alert analysis and resolution for GitHub Actions workflows.
-
-- **Type**: Command/Skill/Agent-based plugin
-- **Command**: `/resolve-codeql`
-- **Purpose**: Resolve CodeQL security alerts in GitHub Actions workflows
-
 ### content-guards
 
 Combined content validation and guard plugin.
@@ -122,7 +114,6 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 - `ask-default`
 - `attention-notify`
 - `code-standards`
-- `codeql-resolver`
 - `content-guards`
 - `cribl`
 - `estate-lsp`
@@ -147,7 +138,6 @@ cd claude-code-plugins
 claude plugins link ./ai-cli-harness-better-practices
 claude plugins link ./ai-delegation
 claude plugins link ./code-standards
-claude plugins link ./codeql-resolver
 claude plugins link ./content-guards
 claude plugins link ./git-guards
 claude plugins link ./git-workflows
@@ -174,7 +164,6 @@ invocation. Skill-based plugins provide slash commands:
 /wrap-up                  # Session-completion verdict + forward artifact
 /track-followups          # File follow-ups in the task or incident tracker
 /work-management start <card> # Start work from a tracker card
-/resolve-codeql           # Fix CodeQL security alerts
 /agentops:orchestrate    # Dispatch and result checks
 /delegation-ladder        # Maintainer-specific executor ladder
 /premium-agent-orchestration # Preserve premium reasoning and delegate checkable work

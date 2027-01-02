@@ -103,21 +103,6 @@
         }
       ]
     },
-    "codeql-resolver": {
-      "component": "codeql-resolver",
-      "extra-files": [
-        {
-          "type": "json",
-          "path": ".claude-plugin/plugin.json",
-          "jsonpath": "$.version"
-        },
-        {
-          "type": "json",
-          "path": "/.claude-plugin/marketplace.json",
-          "jsonpath": "$.plugins[?(@.name==\"codeql-resolver\")].version"
-        }
-      ]
-    },
     "content-guards": {
       "component": "content-guards",
       "extra-files": [
