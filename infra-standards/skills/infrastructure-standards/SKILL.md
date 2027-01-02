@@ -35,9 +35,7 @@ Terraform outputs feed Ansible dynamic inventory:
 - Terraform owns IP assignment (derived from VMID) and port assignment
 - Ansible consumes but never overrides these values
 - Changes to IPs/ports must originate in tofu-proxmox
-
-## Related Skills
-
-- **orchestrate-infra** (infra-orchestration) — Master orchestrator for cross-repo infrastructure with dependency graph dispatch
-- **sync-inventory** (infra-orchestration) — Export Terraform inventory and distribute to Ansible repositories
-- **test-e2e** (infra-orchestration) — End-to-end infrastructure pipeline validation across Terraform and Ansible repos
+- OpenTofu changes land before the Ansible changes that read them; a failed OpenTofu stage stops the rest, a failed
+  Ansible repository stops only itself
+- Plan and check only what the change touches: `-target` for its modules, `--limit` for its hosts
+- Never write or copy the inventory by hand: that bypasses the schema gate and creates drift. Publish it with an apply

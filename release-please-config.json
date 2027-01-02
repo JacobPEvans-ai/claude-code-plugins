@@ -193,21 +193,6 @@
         }
       ]
     },
-    "infra-orchestration": {
-      "component": "infra-orchestration",
-      "extra-files": [
-        {
-          "type": "json",
-          "path": ".claude-plugin/plugin.json",
-          "jsonpath": "$.version"
-        },
-        {
-          "type": "json",
-          "path": "/.claude-plugin/marketplace.json",
-          "jsonpath": "$.plugins[?(@.name==\"infra-orchestration\")].version"
-        }
-      ]
-    },
     "jpe-ai-delegation": {
       "component": "jpe-ai-delegation",
       "extra-files": [

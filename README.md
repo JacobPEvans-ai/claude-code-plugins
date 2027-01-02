@@ -70,14 +70,6 @@ PR finalization, merge, and review thread resolution.
 - **Skills**: `/finalize-pr`, `/merge-pr`, `/resolve-pr-threads`, `/pr-standards`, `/trigger-ai-reviews`, `/shared-workflow-org-refs`
 - **Purpose**: GitHub PR management workflows
 
-### infra-orchestration
-
-Cross-repo infrastructure orchestration for Terraform and Ansible workflows.
-
-- **Type**: Skill-based plugin
-- **Skills**: `/orchestrate-infra`, `/sync-inventory`, `/test-e2e`
-- **Purpose**: Coordinate infrastructure changes across multiple repositories
-
 ### Standards Plugins
 
 On-demand skill-based plugins that load specific standards as context.
@@ -138,7 +130,6 @@ claude plugin install <plugin-name>@jacobpevans-cc-plugins
 - `git-workflows`
 - `github-workflows`
 - `homelab-ops`
-- `infra-orchestration`
 - `infra-standards`
 - `jpe-ai-delegation`
 - `openbao`
@@ -162,7 +153,6 @@ claude plugins link ./git-guards
 claude plugins link ./git-workflows
 claude plugins link ./github-workflows
 claude plugins link ./homelab-ops
-claude plugins link ./infra-orchestration
 claude plugins link ./infra-standards
 claude plugins link ./jpe-ai-delegation
 claude plugins link ./process-cleanup
