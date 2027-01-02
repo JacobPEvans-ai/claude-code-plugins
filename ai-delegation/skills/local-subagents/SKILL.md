@@ -1,6 +1,8 @@
 ---
 name: local-subagents
 description: Superseded by /ai-delegation:fast-subagent. Use that skill instead.
+metadata:
+  version: "1.0.0"
 ---
 
 # local-subagents
