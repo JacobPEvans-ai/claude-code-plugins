@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.122.6"
+    "version": "6.122.7"
   },
   "plugins": [
     {
@@ -103,7 +103,7 @@
       "name": "infra-standards",
       "source": "./infra-standards",
       "description": "Infrastructure standards for Proxmox, Terraform, Ansible including deployment pipeline, IP addressing, and secrets management",
-      "version": "6.3.0",
+      "version": "6.3.1",
       "author": {
         "name": "JacobPEvans"
       }
@@ -166,7 +166,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Skills/tools registry lookup, Nix tool policy, and app config capture",
-      "version": "6.18.4",
+      "version": "6.18.5",
       "author": {
         "name": "JacobPEvans"
       }
