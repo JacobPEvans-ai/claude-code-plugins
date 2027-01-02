@@ -17,7 +17,6 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | Nix tool policy | `/nix-tool-policy` | `project-standards` | No ad-hoc installs |
 | Manage your PR | `/finalize-pr` | `github-workflows` | PR author flow (`all`/`org` for multi-repo) |
 | Resolve PR threads | `/resolve-pr-threads` | `github-workflows` | Thread resolution |
-| Resolve CodeQL alerts | `/resolve-codeql` | `codeql-resolver` | Fix alerts |
 | Pick the next wave of work | `/agentops:navigate` | `agentops` | Finds work |
 | Delegate to AI models | `/agentops:orchestrate` | `agentops` | Packet and result checks |
 | Multi-model review | `/agentops:council` | `agentops` | Independent judges |

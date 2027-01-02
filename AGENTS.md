@@ -53,7 +53,6 @@ tables, examples).
 |--------|------|--------|------|
 | **ai-cli-harness-better-practices** | Skill | `/goal`, `/session-status`, `/replan`, `/wrap-up` (incl. `purge-pr` mode), `/reset-session`, `/track-followups`, `/work-management` | Harness-agnostic session continuity: capped goal statements, done-vs-remaining snapshots, verify-before-trust resume, stale-plan repair, and end-of-session wrap-up. Runs without a git repository |
 | **ai-delegation** | Skill | `/premium-agent-orchestration`, `/fast-subagent`, `/openrouter-models` (shims: `/delegate-to-ai`, `/local-subagents`) | Lean orchestrator mode on top of `/agentops:orchestrate`, and routing of checkable work to local, free or cheap models |
-| **codeql-resolver** | Command/Skill/Agent | `/resolve-codeql` | Resolve CodeQL security alerts in GitHub Actions workflows |
 | **content-guards** | Pre/PostToolUse | Bash, Write, Edit | Markdown/README validation, public-repo leakage guard, credential guard, script guards |
 | **git-guards** | PreToolUse | Bash, Edit, Write, NotebookEdit | Blocks dangerous git/gh commands and file edits on main branch |
 | **git-workflows** | Command/Skill | `/git-workflow-standards`, `/pre-commit-architecture` | Branch and worktree hygiene, merge-conflict conventions, and pre-commit architecture. For branch creation and PR-branch sync, follow the Git Town rule in the shared instructions repository (`auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md`). |

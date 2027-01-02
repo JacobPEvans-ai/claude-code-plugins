@@ -13,7 +13,7 @@ allowed-tools: Bash(git *), Bash(gh *), Bash(pre-commit *), Bash(npm run lint*),
 
 ## Rate Limit Awareness
 
-`/finalize-pr` fans out to `/resolve-codeql`, `/resolve-pr-threads`, `/simplify`, and
+`/finalize-pr` fans out to `/resolve-pr-threads`, `/simplify`, and
 metadata, so:
 
 - Process PRs **sequentially** — never dispatch parallel subagents for multiple PRs.

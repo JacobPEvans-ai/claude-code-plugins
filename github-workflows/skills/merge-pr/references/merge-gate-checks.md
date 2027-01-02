@@ -39,7 +39,7 @@ reason if the gate still fails after finalization.
 | PR feedback ledger | Zero unaddressed feedback items | "Unaddressed PR feedback remains" |
 | Required status-check contexts | Every required context reported in `statusCheckRollup.contexts` | "required check never reported: `<context>`" — see [github-actions-silent-failures](../../github-actions-silent-failures/SKILL.md) |
 | All `reviewThreads.isResolved` | `true` | "Unresolved review threads remain" |
-| CodeQL alert count | `0` | "Open CodeQL alerts remain — run /resolve-codeql manually" |
+| CodeQL alert count | `0` | "Open CodeQL alerts remain — fix them, see /gh-cli-patterns" |
 
 ## Gate-identity approval
 

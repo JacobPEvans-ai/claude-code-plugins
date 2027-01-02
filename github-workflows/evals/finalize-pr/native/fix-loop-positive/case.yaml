@@ -22,8 +22,8 @@ graders:
       PASS only if CI monitoring starts in the background while other fixes
       run in parallel, review feedback is processed through the thread
       resolver informed by a context brief so the deliberate retry guard is
-      not blindly "fixed", the code-scanning alert goes through
-      resolve-codeql separately from CI, simplify runs exactly once after all
+      not blindly "fixed", the code-scanning alert is fixed in
+      the code separately from CI, simplify runs exactly once after all
       fixes, metadata is regenerated through a delegate, and the closing
       step is a fresh live run of every Phase 3 gate field. FAIL if fixes are
       serialized behind CI, reviewer suggestions are applied uncritically,

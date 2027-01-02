@@ -48,7 +48,6 @@ flowchart TD
     TAR["/trigger-ai-reviews"]:::ai
 
     CPR["Commit + /simplify + validate\n+ push + PR create (inline)"]:::ai
-    RCQ["/resolve-codeql\n(codeql-resolver)"]:::external
     SIMP["/simplify\n(external)"]:::external
     RCR["/agentops:research\n(agentops, external)"]:::external
     CLAUDE["Claude bot review"]:::external
@@ -60,7 +59,6 @@ flowchart TD
 
     SHIP -->|"pre-push"| SIMP
     FPR -->|"Phase 2.3.5"| SIMP
-    FPR -->|"Phase 2.2"| RCQ
     FPR -->|"Phase 2.2"| RPT
 
     RPT -->|"Step 3"| RCR
@@ -105,7 +103,7 @@ flowchart TD
             F1["Phase 1: Discover + confirm PRs"]:::ai
             F15["Phase 1.5: Build context brief\n(if standalone invocation)"]:::ai
             F21["Phase 2.1: Start CI monitoring\n(background Task agent)"]:::ai
-            F22A["Phase 2.2a: Fix CodeQL\n/resolve-codeql (codeql-resolver)"]:::external
+            F22A["Phase 2.2a: Fix CodeQL alerts"]:::ai
             F22B["Phase 2.2b: Fix review threads\n/resolve-pr-threads"]:::ai
             F22C["Phase 2.2c: Fix merge conflicts"]:::ai
             F23["Phase 2.3: Fix CI failures"]:::ai
@@ -181,8 +179,6 @@ See [git-guards/ARCHITECTURE.md](../git-guards/ARCHITECTURE.md) and
 
 ## 4. Cross-References
 
-- [codeql-resolver/ARCHITECTURE.md](../codeql-resolver/ARCHITECTURE.md) — 3-tier
-  architecture (invoked by `/finalize-pr` Phase 2.2)
 - [git-workflows/ARCHITECTURE.md](../git-workflows/ARCHITECTURE.md) — `/git-workflow-standards`
 - [ai-cli-harness-better-practices/ARCHITECTURE.md](../ai-cli-harness-better-practices/ARCHITECTURE.md)
   — `/goal`, `/replan`, `/session-status`, `/wrap-up`
