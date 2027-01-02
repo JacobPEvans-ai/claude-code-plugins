@@ -1,6 +1,6 @@
 {
   "name": "project-standards",
-  "version": "6.18.3",
+  "version": "6.18.4",
   "description": "Skills/tools registry lookup, Nix tool policy, and app config capture",
   "author": {
     "name": "JacobPEvans"

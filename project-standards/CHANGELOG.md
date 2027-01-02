@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.18.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.3...project-standards-v6.18.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **project-standards:** leave building agents to the agents' own documents ([#1217](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1217)) ([5cfd497](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5cfd4979e4c7f5ca571147ca1c57d4c6e90879e7))
+* **project-standards:** remove the agent-builder skill ([5cfd497](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5cfd4979e4c7f5ca571147ca1c57d4c6e90879e7))
+
 ## [6.18.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.2...project-standards-v6.18.3) (2027-01-02)
 
 
