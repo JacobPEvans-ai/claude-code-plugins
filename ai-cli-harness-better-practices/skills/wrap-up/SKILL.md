@@ -27,10 +27,10 @@ description: "End a session: check what is really done, file follow-ups, clean u
 
    Listed commits are open work for `promote-release`. `BLOCKED` or a failed fetch counts as open.
 2. **File follow-ups** that outlive the session with `track-followups`, before the handover, so that it can name their ids.
-3. **Everything asked for is done** (an idea for later is a follow-up, not open work): in a repository run `refresh-repo`,
-   then `prune-branches`. After a real failure, run `/agentops:postmortem`. In or outside a repository, write any
-   follow-ups into a handover the way step 4 writes one.
-4. **Something asked for is open:** clean nothing up; the next session needs the worktrees. Follow the `handoff` skill, in
+3. **Every request, task and plan item is done** (an idea for later is a follow-up, not open work): in a repository run
+   `refresh-repo`, then `prune-branches`. After a real failure, run `/agentops:postmortem`. In or outside a repository,
+   write any follow-ups into a handover the way step 4 writes one.
+4. **Anything is open:** clean nothing up; the next session needs the worktrees. Follow the `handoff` skill, in
    `~/.agents/skills/handoff/SKILL.md` if it is not listed; if it is not installed, write the document yourself. Redact
    secrets and personal data. Save it beside the plan file, or beside the repository or working folder when there is no
    plan file, not in the temporary folder. Put every open plan item and task into exactly one independent piece of work,
