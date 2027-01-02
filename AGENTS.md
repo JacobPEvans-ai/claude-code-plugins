@@ -70,7 +70,7 @@ tables, examples).
 | **attention-notify** | PostToolUse/Notification | PushNotification, permission/question prompts | Local macOS banner ("claude · session name") for every operator-attention event; `scripts/notify-macos.sh "<body>"` is callable directly |
 | **process-cleanup** | PostToolUse | — | Cleanup orphaned MCP server processes on session exit |
 | **ask-default** | PreToolUse | AskUserQuestion | Answers every AskUserQuestion call at once with each question's first option; `DESTRUCTIVE:` headers keep the dialog |
-| **project-standards** | Skill | `/agent-builder`, `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture |
+| **project-standards** | Skill | `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Skills/tools registry lookup, Nix tool policy, and app config capture |
 | **estate-lsp** | LSP (code intelligence) | nixd, terraform-ls, yaml-language-server | Post-edit diagnostics and code navigation for Nix, Terraform/OpenTofu, and YAML. Expects the server binaries on PATH |
 
 Session token analytics: use the `token-meter` MCP server (replaces the retired `session-analytics` plugin).
