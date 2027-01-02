@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.18.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.5...project-standards-v6.18.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* **codeql-resolver:** remove the plugin ([#1221](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1221)) ([aa51e71](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aa51e7143ad7481fb28e8e24955c492c872d80a8))
+
 ## [6.18.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.4...project-standards-v6.18.5) (2027-01-02)
 
 

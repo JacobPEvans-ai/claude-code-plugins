@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.122.8](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.7...v6.122.8) (2027-01-02)
+
+
+### Bug Fixes
+
+* **codeql-resolver:** remove the plugin ([#1221](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1221)) ([aa51e71](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aa51e7143ad7481fb28e8e24955c492c872d80a8))
+
 ## [6.122.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.6...v6.122.7) (2027-01-02)
 
 
