@@ -3314,6 +3314,12 @@ describe('routed Codex child', () => {
     expect(runs(w)[0].argv).toContain('read-only')
     expect(runs(w)[0].argv).not.toContain('workspace-write')
   })
+  test('a review of a relative path is refused, not answered as text, when no local executor is available', async () => {
+    expect(jobNeeds({ prompt: 'Review [repo: owner/project] and report the findings.' })).not.toContain('local')
+    const w = world({ quota: 1, sandboxAvailable: false, env: gateways })
+    const result = await w.agent({ description: '[class: text]', prompt: 'Review hooks/register.ts and report the findings.' })
+    expect(text(result)).toStartWith('FAIL | router |')
+  })
   test('a review ask that also requests a change keeps the write sandbox', async () => {
     const w = world({ env: gateways })
     expect(text(await w.agent({ prompt: 'Review the supplied diff, then implement the fixes.' }))).toContain('codex luna xhigh')
