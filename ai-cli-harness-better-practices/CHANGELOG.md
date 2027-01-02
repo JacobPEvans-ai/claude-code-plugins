@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.3...ai-cli-harness-better-practices-v4.37.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **wrap-up:** clean up only when every request, task and plan item is done ([#1225](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1225)) ([f0f4c62](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f0f4c629389ac74dd4728588ce47a62cbc7ea586))
+
 ## [4.37.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.2...ai-cli-harness-better-practices-v4.37.3) (2027-01-02)
 
 
