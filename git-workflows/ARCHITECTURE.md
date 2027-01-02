@@ -54,7 +54,6 @@ flowchart LR
         finalize_pr["/finalize-pr"]:::external
         merge_pr["/merge-pr"]:::external
         resolve_threads["/resolve-pr-threads"]:::external
-        shape_issues["/shape-issues"]:::external
         trigger_reviews["/trigger-ai-reviews"]:::external
     end
 

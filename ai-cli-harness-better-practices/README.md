@@ -26,9 +26,9 @@ The default `/wrap-up` does not.
   incident system; `/agentops:triage` decides untriaged items first.
 - **`/work-management`** — Start work from a tracker card, rank a card or epic,
   or run the weekly review by the work management standard.
-- **Superseded shims** — `/session-status` and `/wrap-up-docs` (use
-  `/agentops:doc`), `/replan` (use `/agentops:plan`).
-  `/resume` is removed; use `/agentops:doc`.
+- **Superseded shims** — `/session-status` (use `/agentops:doc`), `/replan`
+  (use `/agentops:plan`). `/resume` and `/wrap-up-docs` are removed; use
+  `/agentops:doc`.
 
 ## Usage
 

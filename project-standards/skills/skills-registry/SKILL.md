@@ -16,7 +16,6 @@ description: Use when looking up available tools, skills, commands, agents, or p
 | Shared workflow org refs | `/shared-workflow-org-refs` | `github-workflows` | Literal `uses:` owners |
 | Nix tool policy | `/nix-tool-policy` | `project-standards` | No ad-hoc installs |
 | Manage your PR | `/finalize-pr` | `github-workflows` | PR author flow (`all`/`org` for multi-repo) |
-| Create GitHub issues | `/shape-issues` | `github-workflows` | Shape Up method |
 | Resolve PR threads | `/resolve-pr-threads` | `github-workflows` | Thread resolution |
 | Resolve CodeQL alerts | `/resolve-codeql` | `codeql-resolver` | Fix alerts |
 | Pick the next wave of work | `/agentops:navigate` | `agentops` | Finds work |

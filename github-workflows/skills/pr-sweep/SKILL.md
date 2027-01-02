@@ -114,8 +114,8 @@ Exactly one verdict per PR; rank up when unsure.
 | **HANDOFF(session)** | A live session owns the branch. | Message, require ack; track until closed. |
 | **ESCALATE** | Human judgment or a gate required. | One batched ask per round; keep tracked. |
 
-CLOSE never rests on age or "could not reproduce"; use the same positive
-evidence bar as **issue-sweep** (github-workflows).
+CLOSE never rests on age or "could not reproduce". A linked merged PR counts only when it
+settles the claim, and a person's statement that the claim still holds keeps the item open.
 
 ## Never auto-merge
 

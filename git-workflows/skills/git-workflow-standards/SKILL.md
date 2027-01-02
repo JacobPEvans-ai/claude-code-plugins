@@ -57,6 +57,6 @@ contradictions, or security-sensitive code.
 
 - **refresh-repo** (github-workflows) — PR readiness and local default-branch fast-forward
 - **prune-branches** (github-workflows) — Stale branch and worktree cleanup
-- **pr-stacks** (github-workflows) — PR stack submission and merge tracking
+- **gh-stack** ([github/gh-stack](https://github.com/github/gh-stack)) — PR stack submission and merge tracking
 - **gh-cli-patterns** (github-workflows) — Canonical default-branch detection (trunk vs git-flow)
 - **pr-standards** (github-workflows) — PR creation guards, issue linking, and review standards
