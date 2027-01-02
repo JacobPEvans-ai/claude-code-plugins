@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.122.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.4...v6.122.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **github-workflows:** leave gh command shapes to GitHub's gh skill ([#1214](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1214)) ([8e8cabc](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8e8cabc0fd1c60819db23d87cc6bd060e3765bee))
+* remove six runbook skills that the operations docs hold ([#1215](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1215)) ([a97264e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a97264eec4b2d222b66afa9bf1f1b52e4512b3b1))
+
 ## [6.122.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.3...v6.122.4) (2027-01-02)
 
 

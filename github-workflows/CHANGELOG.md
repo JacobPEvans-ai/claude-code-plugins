@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.21.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.4...github-workflows-v6.21.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **github-workflows:** leave gh command shapes to GitHub's gh skill ([#1214](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1214)) ([8e8cabc](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/8e8cabc0fd1c60819db23d87cc6bd060e3765bee))
+
 ## [6.21.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.3...github-workflows-v6.21.4) (2027-01-02)
 
 

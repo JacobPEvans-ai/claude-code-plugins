@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.3.2...homelab-ops-v1.3.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* remove six runbook skills that the operations docs hold ([#1215](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1215)) ([a97264e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a97264eec4b2d222b66afa9bf1f1b52e4512b3b1))
+
 ## [1.3.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/homelab-ops-v1.3.1...homelab-ops-v1.3.2) (2027-01-02)
 
 
