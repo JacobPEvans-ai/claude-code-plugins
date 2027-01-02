@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.1...ai-cli-harness-better-practices-v4.37.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* remove skills that other tools replace ([#1210](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1210)) ([0d09b55](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0d09b552b6214168588594cdaae9f85d37670615))
+
 ## [4.37.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.0...ai-cli-harness-better-practices-v4.37.1) (2026-12-31)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.18.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.2...project-standards-v6.18.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* remove skills that other tools replace ([#1210](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1210)) ([0d09b55](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/0d09b552b6214168588594cdaae9f85d37670615))
+
 ## [6.18.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/project-standards-v6.18.1...project-standards-v6.18.2) (2026-12-31)
 
 
