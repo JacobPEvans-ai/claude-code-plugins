@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.21.4](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.3...github-workflows-v6.21.4) (2027-01-02)
+
+
+### Bug Fixes
+
+* **skills:** state the version of three bundled skills ([#1212](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1212)) ([f627d55](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/f627d55fe6254198228c22f0c2b6d63c5002bbb0))
+
 ## [6.21.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.2...github-workflows-v6.21.3) (2027-01-02)
 
 
