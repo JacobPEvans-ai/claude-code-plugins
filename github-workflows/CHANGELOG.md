@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.21.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.5...github-workflows-v6.21.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* **codeql-resolver:** remove the plugin ([#1221](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1221)) ([aa51e71](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/aa51e7143ad7481fb28e8e24955c492c872d80a8))
+
 ## [6.21.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/github-workflows-v6.21.4...github-workflows-v6.21.5) (2027-01-02)
 
 
