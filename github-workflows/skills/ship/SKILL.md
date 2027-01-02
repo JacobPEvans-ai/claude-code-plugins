@@ -147,6 +147,6 @@ PRs in the current repo, including unrelated ones.
 
 - finalize-pr (github-workflows) — drives each PR to mergeable state
 - merge-pr (github-workflows) — merge a PR after ship reports it ready
-- gh-cli-patterns (github-workflows) — command shapes, PR gate, code-scanning query
+- gh-cli-patterns (github-workflows) — PR gate, code-scanning query
 - For branch creation and PR-branch sync, follow the
   [Git Town rule](https://github.com/jpe-ai-agents/ai-llm-prompts/blob/main/auto-ai-agent/instructions/agentsmd/rules/on-demand/git-flow.md).

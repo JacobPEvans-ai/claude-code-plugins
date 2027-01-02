@@ -14,7 +14,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for integration diagrams and the master s
   `--squash`/`-s` to squash instead. Refuses squash/rebase into main on git-flow repos
 - **`/promote-release`** - Drive the shared workflow's `promote/<version>` promotion PR into `main` on git-flow repos, where release-please tags the promoted commit
 - **`/resolve-pr-threads`** - Orchestrate resolution of PR review threads (requires the agentops plugin)
-- **`/gh-cli-patterns`** - Canonical reference for gh CLI command shapes used by other skills in this plugin, including trunk-vs-git-flow default-branch detection
+- **`/gh-cli-patterns`** - Canonical queries and gates used by other skills in this plugin, including trunk-vs-git-flow default-branch detection
 - **`/trigger-ai-reviews`** - Trigger Claude, Gemini, and Copilot reviews on a PR
 - **`/shared-workflow-org-refs`** - Literal current-owner `uses:` references for
   reusable workflows; shared-CI homes under JacobPEvans

@@ -161,8 +161,7 @@ Delegate [metadata updates](references/phase-4-metadata.md) per core AGENTS.md
 to keep the diff out of main context. Regenerate the title (conventional commit
 format, <70 chars) and description (Summary/Changes/Test Plan sections).
 Link related issues/PRs (`Closes #X` or `Related: #X`) and carry forward any
-existing Zammad reference verbatim. Apply both together via the /gh-cli-patterns
-heredoc pattern.
+existing Zammad reference verbatim. Apply both together.
 
 Re-read live ruleset adoption after metadata changes. Non-adopters proceed to
 Phase 5 without classification, gate-identity approval, or arming auto-merge.

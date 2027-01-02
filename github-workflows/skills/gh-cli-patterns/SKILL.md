@@ -1,15 +1,18 @@
 ---
 name: gh-cli-patterns
 description: >-
-  Canonical reference for gh CLI command shapes used by skills in this plugin:
-  placeholder convention, default-branch (trunk vs git-flow) detection, allowed
-  --json fields, GraphQL fallback rules, -f/-F/--raw-field flag semantics, the
-  PR-readiness gate, required status contexts, feedback ledger, code-scanning
-  alert query, review-thread fetch/count/resolve mutations, heredoc bodies.
-  Prevents Unknown JSON field errors and divergent query shapes.
+  Canonical GitHub queries and gates shared by skills in this plugin:
+  placeholder convention, default-branch (trunk vs git-flow) detection, GraphQL
+  fallback rules, the PR-readiness gate, required status contexts, feedback
+  ledger, code-scanning alert query, review-thread fetch/count/resolve
+  mutations. For any other gh command, use GitHub's own `gh` skill.
 ---
 
 # gh CLI Canonical Patterns — github-workflows
+
+GitHub's [`gh` skill](https://github.com/cli/cli/tree/trunk/skills/gh) covers flags,
+JSON output and message bodies. Where it differs from the operator's rules, the rules win: use the
+token in `GH_TOKEN` and never sign `gh` in, and open no issue, discussion or artifact.
 
 ## Placeholder Convention
 
@@ -54,12 +57,6 @@ workflow). Always use a merge commit. See `/promote-release`.
 **Rule**: if `gh pr view --json` returns no value for a field, use `gh api graphql` —
 other GraphQL-only fields and per-operation routing:
 [query-shapes.md](references/query-shapes.md).
-
-## Flag Semantics
-
-`-f` binds a string; `-F` auto-types `Int!`/`Boolean!`; `--raw-field` is literal,
-no `$var` expansion — table:
-[query-shapes.md](references/query-shapes.md#flag-semantics).
 
 **Never interpolate shell `$VARS` inside a GraphQL query string.** Bind typed
 variables with `-f`/`-F`.
@@ -179,11 +176,6 @@ Do NOT define local output formats in individual skills — one authoritative fo
 covers all PR status output: titles, emoji mapping, status tags, data queries,
 "affected repos", merge command:
 [pr-status-summary.md](references/pr-status-summary.md).
-
-## Heredoc Body Pattern
-
-Heredoc bodies for `gh pr edit`, `gh pr create`, `gh issue comment`; never
-`--body-file`: [query-shapes.md](references/query-shapes.md#heredoc-body-pattern).
 
 ## Related Skills
 

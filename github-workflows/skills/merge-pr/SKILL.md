@@ -155,4 +155,4 @@ After a confirmed merge only: `git switch <BASE_BRANCH>`, `git pull origin
 
 - finalize-pr (github-workflows) — auto-invoked when blockers are found
 - promote-release (github-workflows) — `promote/<version>` → `main`; calls this skill, never squashes
-- gh-cli-patterns (github-workflows) — command shapes, placeholder convention, readiness gate, default-branch detection
+- gh-cli-patterns (github-workflows) — placeholder convention, readiness gate, default-branch detection
