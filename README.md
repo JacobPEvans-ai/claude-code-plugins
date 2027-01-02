@@ -89,7 +89,7 @@ On-demand skill-based plugins that load specific standards as context.
 | **ansible** | `/ansible-conventions`, `/ansible-failure-paths` | Ansible repository layout, role inputs, linting, testing, releases and secrets; tasks that stay safe when a step fails |
 | **cribl** | `/cribl-pack-conventions` | Cribl pack structure, validation, tests, releases, and secrets |
 | **splunk** | `/splunk-app-conventions` | Splunk app and deployment layout, validation, releases, and secrets |
-| **project-standards** | `/agent-builder`, `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Agent builder, skills registry, Nix tool policy, and app config capture |
+| **project-standards** | `/skills-registry`, `/nix-tool-policy`, `/capture-app-config` | Skills registry, Nix tool policy, and app config capture |
 
 ### homelab-ops
 

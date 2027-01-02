@@ -174,7 +174,7 @@
     {
       "name": "project-standards",
       "source": "./project-standards",
-      "description": "Agent builder, skills/tools registry lookup, Nix tool policy, and app config capture",
+      "description": "Skills/tools registry lookup, Nix tool policy, and app config capture",
       "version": "6.18.3",
       "author": {
         "name": "JacobPEvans"
