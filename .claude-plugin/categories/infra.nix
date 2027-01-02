@@ -14,17 +14,12 @@
 
   claudePlugins = [
     "homelab-ops@jacobpevans-cc-plugins"
-    "infra-orchestration@jacobpevans-cc-plugins"
     "infra-standards@jacobpevans-cc-plugins"
     "ansible-workflows@lunar-claude"
   ];
 
   skills = [
     "monitoring-first"
-    # jacobpevans infra-orchestration
-    "orchestrate-infra"
-    "sync-inventory"
-    "test-e2e"
     # ansible-workflows@lunar-claude (verified deployed names)
     "ansible-fundamentals"
     "ansible-playbook-design"
@@ -40,7 +35,7 @@
     # No commands here — neither jacobpevans-cc-plugins nor lunar-claude is
     # passed to discoverClaudeCommands today. If/when they are, add the
     # synthesized "<plugin>-<command>" entries (e.g. "ansible-workflows-lint",
-    # "infra-orchestration-orchestrate-infra") and the agent-skills wire-up
+    # "homelab-ops-monitoring-first") and the agent-skills wire-up
     # in nix-ai will start filtering them.
   ];
 }
