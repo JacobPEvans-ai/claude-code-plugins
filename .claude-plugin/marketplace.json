@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.122.5"
+    "version": "6.122.6"
   },
   "plugins": [
     {
@@ -103,7 +103,7 @@
       "name": "jpe-ai-delegation",
       "source": "./jpe-ai-delegation",
       "description": "Specific to the maintainer's own setup and not intended for general use",
-      "version": "1.62.1",
+      "version": "1.62.2",
       "author": {
         "name": "JacobPEvans"
       }
@@ -175,7 +175,7 @@
       "name": "project-standards",
       "source": "./project-standards",
       "description": "Skills/tools registry lookup, Nix tool policy, and app config capture",
-      "version": "6.18.3",
+      "version": "6.18.4",
       "author": {
         "name": "JacobPEvans"
       }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.62.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.62.1...jpe-ai-delegation-v1.62.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **delegation:** place a review of relative paths with an executor that can open files ([#1209](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1209)) ([7255b5e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/7255b5ea5d35ecaf565512fbebd735ddbd3bc147))
+
 ## [1.62.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/jpe-ai-delegation-v1.62.0...jpe-ai-delegation-v1.62.1) (2026-12-31)
 
 

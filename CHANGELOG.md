@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.122.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.5...v6.122.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* **delegation:** place a review of relative paths with an executor that can open files ([#1209](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1209)) ([7255b5e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/7255b5ea5d35ecaf565512fbebd735ddbd3bc147))
+* **project-standards:** leave building agents to the agents' own documents ([#1217](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1217)) ([5cfd497](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5cfd4979e4c7f5ca571147ca1c57d4c6e90879e7))
+* **project-standards:** remove the agent-builder skill ([5cfd497](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/5cfd4979e4c7f5ca571147ca1c57d4c6e90879e7))
+
 ## [6.122.5](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.4...v6.122.5) (2027-01-02)
 
 
