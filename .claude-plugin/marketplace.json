@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Claude Code plugins and hooks by JacobPEvans",
-    "version": "6.122.3"
+    "version": "6.122.4"
   },
   "plugins": [
     {
       "name": "ai-delegation",
       "source": "./ai-delegation",
       "description": "Delegate tasks to AI models, orchestrate premium-model work, and run autonomous maintenance loops",
-      "version": "6.24.2",
+      "version": "6.24.3",
       "author": {
         "name": "JacobPEvans"
       }
@@ -76,7 +76,7 @@
       "name": "github-workflows",
       "source": "./github-workflows",
       "description": "PR management and multi-repo PR finalization",
-      "version": "6.21.3",
+      "version": "6.21.4",
       "author": {
         "name": "JacobPEvans"
       }
@@ -85,7 +85,7 @@
       "name": "homelab-ops",
       "source": "./homelab-ops",
       "description": "High-level operational runbooks for homelab management: DR-node power management, DNS ingress convergence, secrets-engine identity bring-up, monitoring-first state checks, Terrakube operations, and LLM router operations",
-      "version": "1.3.1",
+      "version": "1.3.2",
       "author": {
         "name": "JacobPEvans"
       }
