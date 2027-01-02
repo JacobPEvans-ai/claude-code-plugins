@@ -226,5 +226,5 @@ Omit "Threads:" when zero threads; omit "Feedback:" when no feedback items exist
 - finalize-pr (github-workflows) — orchestrator that invokes resolve-pr-threads as part of PR finalization
 - trigger-ai-reviews (github-workflows) — triggers AI reviewers whose feedback is resolved by this skill
 - pr-standards (github-workflows) — PR authoring and review standards
-- gh-cli-patterns (github-workflows) — canonical gh CLI command shapes, fetch/resolve/reply patterns, placeholder
+- gh-cli-patterns (github-workflows) — canonical fetch/resolve/reply patterns, placeholder
   convention, and [PR feedback ledger](../gh-cli-patterns/references/pr-feedback-ledger.md)

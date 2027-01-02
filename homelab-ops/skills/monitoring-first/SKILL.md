@@ -2,6 +2,7 @@
 name: monitoring-first
 description: Read system state from monitoring and close telemetry gaps.
 metadata:
+  version: "1.0.0"
   author: Dryvist
 ---
 

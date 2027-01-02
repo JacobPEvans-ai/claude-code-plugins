@@ -1,7 +1,7 @@
-# Query Shapes and Flag Semantics
+# Query Shapes
 
-Reference detail for `gh-cli-patterns`. Read it when writing a gh REST or GraphQL
-call, choosing between `-f`, `-F`, and `--raw-field`, or sending a multi-line PR body.
+Reference detail for `gh-cli-patterns`. Read it when filling a placeholder or
+choosing between REST and GraphQL.
 
 ## Placeholder Values
 
@@ -14,17 +14,6 @@ call, choosing between `-f`, `-F`, and `--raw-field`, or sending a multi-line PR
 <THREAD_ID>      → PRRT_* node ID from the fetch-threads query (string)
 <DATABASE_ID>    → numeric comment ID from the fetch-threads query
 ```
-
-## Flag Semantics
-
-| Flag | Use |
-|---|---|
-| `-f key=value` | String — for the `-f query='...'` GraphQL body and string variables |
-| `-F key=value` | Auto-typed — for `Int!` and `Boolean!` GraphQL variables |
-| `--raw-field 'key=value'` | Literal string, no `$var` expansion — for queries using inline `<PLACEHOLDER>` substitution |
-
-**Never interpolate shell `$VARS` inside a GraphQL query string.** Declare typed
-variables with `-f`/`-F` instead.
 
 ## REST vs GraphQL Operation Routing
 
@@ -40,14 +29,3 @@ status.
 | Reply to a thread | GraphQL (`addPullRequestReviewThreadReply`) or REST (simpler for markdown/special chars) |
 | Reply to a PR-level comment | REST `repos/<OWNER>/<REPO>/issues/<PR_NUMBER>/comments` |
 | PR state fields (`state`, `mergeable`, `mergeStateStatus`, etc.) | `gh pr view --json` if listed; else GraphQL |
-
-## Heredoc Body Pattern
-
-```bash
-gh pr edit <PR_NUMBER> --body "$(cat <<'EOF'
-body content here
-EOF
-)"
-```
-
-Same pattern for `gh pr create` and `gh issue comment`. Never use `--body-file`.
