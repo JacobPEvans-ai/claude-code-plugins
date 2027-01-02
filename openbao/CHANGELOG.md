@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.22.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/openbao-v4.22.2...openbao-v4.22.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* remove six runbook skills that the operations docs hold ([#1215](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1215)) ([a97264e](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/a97264eec4b2d222b66afa9bf1f1b52e4512b3b1))
+
 ## [4.22.2](https://github.com/dryvist/claude-code-plugins/compare/openbao-v4.22.1...openbao-v4.22.2) (2026-11-14)
 
 
