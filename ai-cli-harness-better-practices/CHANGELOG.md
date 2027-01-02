@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.3](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.2...ai-cli-harness-better-practices-v4.37.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ai-cli-harness-better-practices:** write the wrap-up handover with handoff ([#1222](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1222)) ([e9298ad](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/e9298adc6be39845dbf8c36330cfd8285f048fe0))
+
 ## [4.37.2](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/ai-cli-harness-better-practices-v4.37.1...ai-cli-harness-better-practices-v4.37.2) (2027-01-02)
 
 
