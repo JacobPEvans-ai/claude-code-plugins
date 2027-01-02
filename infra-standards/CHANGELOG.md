@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.3.1](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/infra-standards-v6.3.0...infra-standards-v6.3.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **infra-orchestration:** remove the plugin ([#1219](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1219)) ([159dba6](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/159dba6a076e350f814b37cf979e0231032c23da))
+
 ## [6.3.0](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/infra-standards-v6.2.1...infra-standards-v6.3.0) (2026-12-23)
 
 

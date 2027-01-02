@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.122.7](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.6...v6.122.7) (2027-01-02)
+
+
+### Bug Fixes
+
+* **infra-orchestration:** remove the plugin ([#1219](https://github.com/JacobPEvans-ai/claude-code-plugins/issues/1219)) ([159dba6](https://github.com/JacobPEvans-ai/claude-code-plugins/commit/159dba6a076e350f814b37cf979e0231032c23da))
+
 ## [6.122.6](https://github.com/JacobPEvans-ai/claude-code-plugins/compare/v6.122.5...v6.122.6) (2027-01-02)
 
 
