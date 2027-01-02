@@ -7,18 +7,13 @@ Every skill here runs without a git repository. When the working directory
 happens to be one, the skills enrich their output with branch and PR state —
 but none of them require it, and none of them fail without it.
 
-One documented exception: `/wrap-up purge-pr` closes a named PR and deletes its
-branch and worktree. That is a repository operation by definition and needs one.
-The default `/wrap-up` does not.
-
 ## Skills
 
 - **`/goal`** — Emit one `/goal` line for the work in flight, under 4,000
   characters. It derives the focus from the session and wraps trailofbits
   `goal-prompt`; campaign-sized work goes to `/agentops:craft-goal`.
-- **`/wrap-up`** — Decide whether the plan is actually complete, then emit the
-  right forward artifact for either answer. It composes `/goal`,
-  `/agentops:research`, `/agentops:postmortem` and `/agentops:doc`.
+- **`/wrap-up`** — Check what is really done, file follow-ups, and clean up or
+  hand the rest over with the `handoff` skill of `mattpocock/skills`.
 - **`/reset-session`** — Write a handoff, clear the session and start it again
   from the handoff with the same model, effort and permission mode. In Herdr it
   runs by itself; elsewhere it prints the two lines to send.
@@ -34,7 +29,6 @@ The default `/wrap-up` does not.
 
 ```bash
 /wrap-up                               # end-of-session verdict + forward artifact
-/wrap-up purge-pr 123                  # close one PR and purge its local state
 /reset-session                         # handoff, clear, continue in the same pane
 /track-followups                       # file follow-ups in the right tracker
 /work-management start <card>          # start work from a tracker card

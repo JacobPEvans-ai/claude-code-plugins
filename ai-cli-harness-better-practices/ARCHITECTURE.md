@@ -119,7 +119,6 @@ not silently take the "no" path and skip a check that would otherwise have run.
 
 `/session-status` and `/replan` are shims that point to agentops skills. `/goal` is a wrapper: it derives the focus from the session,
 runs trailofbits `goal-prompt` (or `/agentops:craft-goal` for campaigns), and
-returns the measured character count that `/wrap-up` needs. `/wrap-up`
-composes those skills and keeps only what is specific here: the completion
-verdict, the git-flow promotion gate, the Path B resume blocks, and `purge-pr`
-mode. `/track-followups` keeps the tracker routing and creation mechanics.
+returns the measured character count. `/wrap-up` keeps only what is specific
+here: the completion verdict and the git-flow promotion gate; `handoff` writes the
+handover. `/track-followups` keeps the tracker routing and creation mechanics.

@@ -146,8 +146,8 @@ target lands.
 
 ## Related Skills
 
-- **wrap-up** (this plugin) — calls this skill at Path A step A2.5 so follow-ups
-  are recorded before the handoff artifact is built.
+- **wrap-up** (this plugin) — calls this skill before the handover, so that the
+  handover can name the ids.
 - **`/agentops:triage`** — decides take, ask for more, or close for untriaged items.
 - **`/goal`** (this plugin) — supplies the objective for the session-sized bucket
   carried in the next-session prompt rather than tracked here.
