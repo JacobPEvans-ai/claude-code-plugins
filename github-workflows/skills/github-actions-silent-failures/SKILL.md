@@ -124,5 +124,5 @@ before/after count.
 
 ## Related
 
-- **gh-cli-patterns** (this plugin) — canonical `gh` CLI command shapes;
+- **gh-cli-patterns** (this plugin) — canonical GitHub queries;
   useful when building the `referenced_workflows` audit above.

@@ -24,7 +24,7 @@ Steps 4.1 and 4.2 run sequentially within the agent. Step 4.3 runs after both.
 ## 4.3 Apply Updates
 
 After 4.1 and 4.2 complete, apply title and body together — no temp files.
-Use the heredoc body pattern from /gh-cli-patterns:
+Use a quoted heredoc:
 
 ```bash
 gh pr edit <PR_NUMBER> --title "generated title" --body "$(cat <<'EOF'
