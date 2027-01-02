@@ -25,7 +25,7 @@ guards before submitting and apply the body rules afterward. Follow `gh-stack`
 - Keep every layer in the same repository.
 - Nix provides `gh stack`. Never run `gh extension install`.
 - Submit with `--open`. Never leave a layer as a draft.
-- Merge with `gh stack merge`. `gh pr merge` cannot merge a stack.
+- Merge with `gh stack merge <target> --yes`. `gh pr merge` cannot merge a stack.
 
 **Guard 1 — Check for merged twin** (prevents zombie PRs):
 
