@@ -22,9 +22,12 @@ hardcoded IP: an address goes stale the moment a guest moves.
 
 Some DR/standby nodes in a Dell PowerEdge estate sleep nightly to save power
 and are woken on demand via their iDRAC BMC (`ipmitool`), same procedure for
-any node in the class:
+any node in the class. First read the chassis serial and compare it with the
+node you mean; if it does not match, or you cannot get one, **do not issue a
+power command**:
 
 ```bash
+ipmitool -I lanplus -H <node>-bmc -U "$IDRAC_USERNAME" -E fru
 ipmitool -I lanplus -H <node>-bmc -U "$IDRAC_USERNAME" -E chassis power on
 ```
 
